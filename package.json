@@ -4,7 +4,10 @@
   "description": "A small React alternative with first-class concurrent rendering",
   "license": "MIT",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/compat/setup.js",
+    "./src/compat/setup.ts"
+  ],
   "files": [
     "dist"
   ],
@@ -20,19 +23,61 @@
     "./jsx-dev-runtime": {
       "types": "./dist/jsx-runtime.d.ts",
       "default": "./dist/jsx-runtime.js"
+    },
+    "./compat": {
+      "types": "./dist/compat/index.d.ts",
+      "default": "./dist/compat/index.js"
+    },
+    "./compat/jsx-runtime": {
+      "types": "./dist/compat/jsx-runtime.d.ts",
+      "default": "./dist/compat/jsx-runtime.js"
+    },
+    "./compat/jsx-dev-runtime": {
+      "types": "./dist/compat/jsx-runtime.d.ts",
+      "default": "./dist/compat/jsx-runtime.js"
+    },
+    "./compat/dom": {
+      "types": "./dist/compat/dom.d.ts",
+      "default": "./dist/compat/dom.js"
+    },
+    "./compat/client": {
+      "types": "./dist/compat/client.d.ts",
+      "default": "./dist/compat/client.js"
+    },
+    "./compat/test-utils": {
+      "types": "./dist/compat/test-utils.d.ts",
+      "default": "./dist/compat/test-utils.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.compat-tests.json",
     "test": "vitest run",
-    "size": "node scripts/size.mjs"
+    "size": "node scripts/size.mjs",
+    "size:check": "node scripts/size.mjs --check",
+    "test:unit": "vitest run --project unit",
+    "test:compat": "vitest run --project compat",
+    "test:react": "vitest run --project react",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
+    "@reduxjs/toolkit": "^2.16.0",
+    "@tanstack/react-query": "^5.108.7",
     "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
+    "jotai": "^3.1.0",
     "jsdom": "^31.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-error-boundary": "^6.1.7",
+    "react-hook-form": "^7.93.0",
+    "react-redux": "^9.3.1",
+    "react-router": "^8.5.3",
+    "swr": "^2.5.1",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zustand": "^5.1.0"
   }
 }

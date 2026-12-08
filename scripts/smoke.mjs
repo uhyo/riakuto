@@ -1,0 +1,52 @@
+// Checks the built package the way an application consumes it: a small app written against
+// `react` / `react-dom` is bundled with those names aliased to dist/compat, then run in jsdom.
+// Run `npm run build` first.
+import { build } from 'esbuild'
+import { JSDOM } from 'jsdom'
+import { fileURLToPath } from 'node:url'
+
+const dist = (p) => fileURLToPath(new URL(`../dist/${p}`, import.meta.url))
+const app = `
+  import React, { Component, useState } from 'react'
+  import { createRoot } from 'react-dom/client'
+  import { flushSync } from 'react-dom'
+  import { jsx } from 'react/jsx-runtime'
+
+  class Hello extends Component {
+    render() {
+      return jsx('b', { children: 'hi ' + this.props.name })
+    }
+  }
+  let set, native
+  function App() {
+    const [n, setN] = useState(1)
+    set = setN
+    return jsx('p', { onClick: (e) => (native = e.nativeEvent === e), children: jsx(Hello, { name: n }) })
+  }
+  const el = document.createElement('div')
+  document.body.append(el)
+  flushSync(() => createRoot(el).render(React.createElement(App)))
+  flushSync(() => set(2))
+  el.querySelector('p').click()
+  globalThis.result = [el.innerHTML, native, React.version.split('.')[0]].join(' | ')
+`
+const out = await build({
+  stdin: { contents: app, resolveDir: dist('.'), loader: 'js' },
+  bundle: true,
+  write: false,
+  format: 'iife',
+  alias: {
+    react: dist('compat/index.js'),
+    'react-dom': dist('compat/dom.js'),
+    'react-dom/client': dist('compat/client.js'),
+    'react/jsx-runtime': dist('compat/jsx-runtime.js'),
+  },
+})
+const dom = new JSDOM('<body></body>', { runScripts: 'outside-only' })
+dom.window.eval(out.outputFiles[0].text)
+const expected = '<p><b>hi 2</b></p> | true | 19'
+if (dom.window.result !== expected) {
+  console.error(`smoke test failed\n  expected: ${expected}\n  received: ${dom.window.result}`)
+  process.exit(1)
+}
+console.log('smoke test passed: dist/compat works as an alias for react and react-dom')

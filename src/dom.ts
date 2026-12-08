@@ -1,9 +1,13 @@
 // DOM host: element creation, prop diffing and events.
 // Events use native listeners attached directly to the node (no synthetic event system).
 
-/** Shared with the reconciler: `ev` is the lane forced while a DOM event handler runs. */
-export const S = { ev: 0 }
+/**
+ * Shared with the reconciler: `ev` is the lane forced while a DOM event handler runs.
+ * `on`, when set (by the compat layer), sees every event before its handler does.
+ */
+export const S: { ev: number; on: ((e: Event) => void) | null } = { ev: 0, on: null }
 
+const isArray = Array.isArray
 const HTML = 'http://www.w3.org/1999/xhtml'
 const SVG = 'http://www.w3.org/2000/svg'
 const MATH = 'http://www.w3.org/1998/Math/MathML'
@@ -46,6 +50,7 @@ const fire = (node: any, e: Event, id: string) => {
   const prev = S.ev
   S.ev = 1 // updates inside DOM event handlers are synchronous-priority
   try {
+    if (S.on) S.on(e)
     return node._l[id](e)
   } finally {
     S.ev = prev
@@ -79,7 +84,7 @@ function setProp(node: any, key: string, value: any, old: any) {
     name = name.toLowerCase()
     name = EVENT_ALIAS[name] || name
     // React's onChange fires on every edit, which is the native `input` event.
-    if (name === 'change' && node.form !== undefined) name = 'input'
+    if (name === 'change' && /^(in|te)/.test(node.localName)) name = 'input'
     const listeners = node._l || (node._l = {})
     const id = capture ? name + '!' : name
     if (typeof value === 'function') {
@@ -90,6 +95,12 @@ function setProp(node: any, key: string, value: any, old: any) {
       listeners[id] = null
     }
   } else if (typeof value !== 'function') {
+    if (node.localName === 'select' && /alue$/.test(key)) {
+      // value / defaultValue of a select: its options exist by now (children are built first).
+      if (key === 'value' || old === undefined)
+        for (const o of node.options) o.selected = isArray(value) ? value.includes(o.value) : o.value == value
+      return
+    }
     const svg = node.ownerSVGElement !== undefined
     if (svg) {
       if (key === 'className') key = 'class'
@@ -103,6 +114,8 @@ function setProp(node: any, key: string, value: any, old: any) {
       }
       try {
         node[key] = value == null ? '' : value
+        // Clearing a property can leave an empty attribute behind (`id=""`).
+        if (value == null) node.removeAttribute(key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key)
         return
       } catch {}
     }

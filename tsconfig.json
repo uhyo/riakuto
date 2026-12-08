@@ -3,17 +3,34 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "strict": true,
     "skipLibCheck": true,
     "isolatedModules": false,
     "jsx": "react-jsx",
     "jsxImportSource": "riakuto",
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "paths": {
-      "riakuto": ["./src/index.ts"],
-      "riakuto/jsx-runtime": ["./src/jsx-runtime.ts"]
+      "riakuto": [
+        "./src/index.ts"
+      ],
+      "riakuto/jsx-runtime": [
+        "./src/jsx-runtime.ts"
+      ]
     }
   },
-  "include": ["src", "test"]
+  "include": [
+    "src",
+    "test"
+  ],
+  "exclude": [
+    "test/conformance",
+    "test/ecosystem"
+  ]
 }

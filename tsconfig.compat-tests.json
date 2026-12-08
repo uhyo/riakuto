@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "jsxImportSource": "react",
+    "noEmit": true,
+    "paths": {}
+  },
+  "include": [
+    "test/conformance",
+    "test/ecosystem"
+  ],
+  "exclude": []
+}
