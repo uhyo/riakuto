@@ -2,14 +2,55 @@ import { defineConfig } from 'vitest/config'
 import { fileURLToPath } from 'node:url'
 
 const src = (p: string) => fileURLToPath(new URL(`./src/${p}`, import.meta.url))
+const test = (p: string) => fileURLToPath(new URL(`./test/${p}`, import.meta.url))
+
+// Tests written against the React API (test/conformance, test/ecosystem) run twice: once on real
+// React, which proves the test itself is right, and once with `react` aliased to riakuto/compat.
+const shared = ['test/conformance/**/*.test.tsx', 'test/ecosystem/**/*.test.tsx']
+const reactJsx = { jsx: { runtime: 'automatic' as const, importSource: 'react' } }
 
 export default defineConfig({
-  oxc: { jsx: { runtime: 'automatic', importSource: 'riakuto' } },
-  resolve: {
-    alias: [
-      { find: /^riakuto\/jsx-(dev-)?runtime$/, replacement: src('jsx-runtime.ts') },
-      { find: /^riakuto$/, replacement: src('index.ts') },
+  test: {
+    projects: [
+      {
+        oxc: { jsx: { runtime: 'automatic', importSource: 'riakuto' } },
+        resolve: {
+          alias: [
+            { find: /^riakuto\/jsx-(dev-)?runtime$/, replacement: src('jsx-runtime.ts') },
+            { find: /^riakuto$/, replacement: src('index.ts') },
+          ],
+        },
+        test: { name: 'unit', environment: 'jsdom', include: ['test/*.test.tsx'] },
+      },
+      {
+        oxc: reactJsx,
+        define: { __RIAKUTO__: 'true' },
+        resolve: {
+          // Prefer ES module builds, as a bundler would: only those can be aliased.
+          mainFields: ['module', 'main'],
+          alias: [
+            { find: /^react\/jsx-(dev-)?runtime$/, replacement: src('compat/jsx-runtime.ts') },
+            { find: /^react$/, replacement: src('compat/index.ts') },
+            { find: /^react-dom\/client$/, replacement: src('compat/client.ts') },
+            { find: /^react-dom\/test-utils$/, replacement: src('compat/test-utils.ts') },
+            { find: /^react-dom$/, replacement: src('compat/dom.ts') },
+            { find: /^use-sync-external-store(\/.*)?$/, replacement: test('ecosystem/shims/use-sync-external-store.ts') },
+          ],
+        },
+        test: {
+          name: 'compat',
+          environment: 'jsdom',
+          include: shared,
+          setupFiles: ['test/conformance/setup.ts', 'test/conformance/guard.ts'],
+          // Dependencies must go through Vite so that their `react` imports are aliased too.
+          server: { deps: { inline: true } },
+        },
+      },
+      {
+        oxc: reactJsx,
+        define: { __RIAKUTO__: 'false' },
+        test: { name: 'react', environment: 'jsdom', include: shared, setupFiles: ['test/conformance/setup.ts'] },
+      },
     ],
   },
-  test: { environment: 'jsdom' },
 })

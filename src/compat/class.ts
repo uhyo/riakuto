@@ -1,0 +1,186 @@
+// Class components, for libraries that still ship one (usually an error boundary).
+// The core has no notion of classes: each class is wrapped, once, in a function component that
+// drives an instance with hooks. State lives in a reducer hook, so class updates take part in
+// lanes, transitions and rebasing like any other update.
+//
+// Supported: constructor, state, setState (object / updater / callback), forceUpdate, render,
+// componentDidMount, componentDidUpdate, componentWillUnmount, shouldComponentUpdate,
+// PureComponent, static contextType, static defaultProps, static getDerivedStateFromProps,
+// static getDerivedStateFromError, componentDidCatch, and `ref` to the instance.
+// Not supported: getSnapshotBeforeUpdate, UNSAFE_* lifecycles, legacy context, string refs.
+import { ErrorBoundary, jsx } from '../element'
+import { flushSync, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef } from '../core'
+
+export const Component: any = function (this: any, props: any, context: any) {
+  this.props = props
+  this.context = context
+  this.refs = {}
+}
+Component.prototype.isReactComponent = {}
+Component.prototype.setState = function (update: any, callback?: () => void) {
+  const dispatch = this._d
+  if (!dispatch) return // called from the constructor
+  if (callback) this._cb.push(callback)
+  dispatch(update)
+  const reset = this._r
+  if (reset) {
+    // This instance is a boundary that caught an error: a state change retries its content.
+    this._r = null
+    this._rs = true
+    reset()
+  }
+}
+Component.prototype.forceUpdate = function (callback?: () => void) {
+  if (!this._f) return
+  if (callback) this._cb.push(callback)
+  this._f()
+}
+
+export const PureComponent: any = function (this: any, props: any, context: any) {
+  Component.call(this, props, context)
+}
+PureComponent.prototype = Object.create(Component.prototype)
+PureComponent.prototype.constructor = PureComponent
+PureComponent.prototype.isPureReactComponent = true
+
+const is = Object.is
+const shallowEqual = (a: any, b: any) => {
+  if (is(a, b)) return true
+  if (!a || !b) return false
+  for (const k in a) if (!(k in b)) return false
+  for (const k in b) if (!is(a[k], b[k])) return false
+  return true
+}
+const inc = (x: number) => x + 1
+
+/** Rendered in place of a class boundary's content when something below it threw. */
+const Caught = ({ i, e, r, C }: any) => {
+  // The boundary was just asked to retry and its content failed again: let the error go up.
+  if (i._rs) throw e
+  useLayoutEffect(() => {
+    flushSync(() => {
+      i._r = r
+      if (C.getDerivedStateFromError) i.setState(C.getDerivedStateFromError(e))
+      if (i.componentDidCatch) i.componentDidCatch(e, { componentStack: '' })
+    })
+  }, [e])
+  return null
+}
+/** Committed together with a boundary's content: marks a retry as successful. */
+const Ok = ({ i }: any) => {
+  useLayoutEffect(() => {
+    i._rs = false
+  })
+  return null
+}
+
+function make(C: any) {
+  const proto = C.prototype
+  const boundary = C.getDerivedStateFromError || proto.componentDidCatch
+  const W = (all: any) => {
+    let props: any = {}
+    for (const k in all) if (k !== 'ref') props[k] = all[k]
+    const defaults = C.defaultProps
+    if (defaults) for (const k in defaults) if (props[k] === undefined) props[k] = defaults[k]
+
+    const ctx = C.contextType ? useContext(C.contextType) : undefined
+    const holder = useRef<any>(null)
+    let inst = holder.current
+    if (!inst) {
+      inst = holder.current = new C(props, ctx)
+      inst._cb = []
+    }
+    const [tick, force] = useReducer(inc, 0)
+    const [base, dispatch] = useReducer(
+      (s: any, u: any) => {
+        const partial = typeof u === 'function' ? u.call(inst, s, props) : u
+        return partial == null ? s : { ...s, ...partial }
+      },
+      null,
+      () => (inst.state === undefined ? null : inst.state),
+    )
+    inst._d = dispatch
+    inst._f = force
+    let forced = false
+    useMemo(() => {
+      forced = true
+    }, [tick])
+
+    // getDerivedStateFromProps: derived state is persisted with a render-phase update, which
+    // re-runs this function once. `_g` carries what the first pass knew over to the second.
+    let state = base
+    let skip = false
+    const derive = C.getDerivedStateFromProps
+    const second = inst._g
+    inst._g = 0
+    if (second === 2) forced = true
+    if (derive) {
+      const d = derive(props, state)
+      if (d != null) {
+        const merged = { ...state, ...d }
+        if (!shallowEqual(merged, state)) {
+          if (second) state = merged
+          else {
+            inst._g = forced ? 2 : 1
+            skip = true
+            dispatch(d)
+          }
+        }
+      }
+    }
+
+    const c = inst._c // what is on screen: { p: props, s: state, x: context, o: output }
+    let update = true
+    if (!skip) {
+      if (c && !forced && ctx === c.x) {
+        inst.props = c.p
+        inst.state = c.s
+        update = inst.shouldComponentUpdate
+          ? !!inst.shouldComponentUpdate(props, state, ctx)
+          : !proto.isPureReactComponent || !shallowEqual(c.p, props) || !shallowEqual(c.s, state)
+      }
+      inst.props = props
+      inst.state = state
+      inst.context = ctx
+    }
+    let out = skip ? null : update ? inst.render() : c.o
+    if (boundary && update && !skip)
+      out = jsx(ErrorBoundary, {
+        fallback: (e: any, r: any) => jsx(Caught, { i: inst, e, r, C }),
+        children: [out, jsx(Ok, { i: inst })],
+      })
+
+    useLayoutEffect(() => {
+      const c = inst._c
+      inst._c = { p: props, s: state, x: ctx, o: out }
+      inst.props = props
+      inst.state = state
+      inst.context = ctx
+      if (!c) {
+        if (inst.componentDidMount) inst.componentDidMount()
+      } else if (update && inst.componentDidUpdate) inst.componentDidUpdate(c.p, c.s)
+      const callbacks = inst._cb
+      inst._cb = []
+      for (const cb of callbacks) cb.call(inst)
+    })
+    useLayoutEffect(
+      () => () => {
+        if (inst.componentWillUnmount) inst.componentWillUnmount()
+      },
+      [],
+    )
+    useImperativeHandle(all.ref, () => inst, [])
+    return out
+  }
+  W.displayName = C.displayName || C.name
+  return W
+}
+
+const wrappers = new WeakMap<any, any>()
+/** Maps a class component to its function wrapper; everything else is returned as is. */
+export const wrap = (type: any) => {
+  if (typeof type !== 'function' || !type.prototype || !type.prototype.isReactComponent) return type
+  let w = wrappers.get(type)
+  if (!w) wrappers.set(type, (w = make(type)))
+  return w
+}

@@ -1,15 +1,27 @@
-// Bundles the public entry point and reports its minified / gzipped / brotli size.
+// Bundles the public entry points and reports their minified / gzipped / brotli size.
+// With --check, fails when an entry point exceeds its gzip budget.
 import { build } from 'esbuild'
 import { gzipSync, brotliCompressSync } from 'node:zlib'
 
-const out = await build({
-  entryPoints: ['src/index.ts'],
-  bundle: true,
-  minify: true,
-  format: 'esm',
-  target: 'es2022',
-  write: false,
-})
-const code = out.outputFiles[0].contents
+/** Gzip budgets in bytes. Raise one deliberately, in the same change that needs it. */
+const entries = [
+  { name: 'riakuto', file: 'src/index.ts', budget: 8200 },
+  // Everything an app aliased to riakuto/compat loads: react + react-dom + react-dom/client + jsx-runtime.
+  { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 9800 },
+]
+
+const check = process.argv.includes('--check')
 const kb = (n) => (n / 1024).toFixed(2) + ' kB'
-console.log(`min: ${kb(code.length)}  gzip: ${kb(gzipSync(code).length)}  brotli: ${kb(brotliCompressSync(code).length)}`)
+let failed = false
+for (const { name, file, budget } of entries) {
+  const out = await build({ entryPoints: [file], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false })
+  const code = out.outputFiles[0].contents
+  const gzip = gzipSync(code).length
+  const over = gzip > budget
+  failed ||= over
+  console.log(
+    `${name.padEnd(22)} min: ${kb(code.length)}  gzip: ${kb(gzip)}  brotli: ${kb(brotliCompressSync(code).length)}` +
+      (check ? `  budget: ${kb(budget)} ${over ? 'EXCEEDED' : 'ok'}` : ''),
+  )
+}
+if (check && failed) process.exit(1)
