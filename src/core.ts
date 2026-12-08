@@ -1,0 +1,1219 @@
+// The reconciler: fibers, lanes, the interruptible work loop, commit, and hooks.
+//
+// Design notes
+// - Double-buffered fiber tree (`alt`), so a render never touches what is on screen and can be
+//   thrown away or resumed at any point.
+// - Lanes: Sync (DOM events, flushed in a microtask), Default (everything else urgent),
+//   16 transition lanes, Retry (Suspense retries) and Deferred (useDeferredValue).
+//   Only non-urgent lanes are time-sliced.
+// - Context is read by walking up the fiber parents, so there is no stack to unwind.
+import { ELEMENT, PORTAL, Fragment, Suspense, StrictMode, Profiler, ErrorBoundary, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
+import { S, createNode, updateProps } from './dom'
+import { Form } from './form'
+
+// Root, Host and Portal come first: `tag < 3` means "owns a DOM container".
+const enum T { Root, Host, Portal, Text, Func, Frag, Susp, Off, Prov, Cons, Err }
+const enum F { Placement = 1, Update = 2, Deletion = 4, Ref = 8, Layout = 16, Passive = 32, Visibility = 64, Capture = 128, Mutation = 95 }
+const enum L { Sync = 1, Default = 2, Urgent = 3, T1 = 4, Transitions = 0x3fffc, Retry = 1 << 18, Deferred = 1 << 19 }
+const enum E { Has = 1, Insertion = 2, Layout = 4, Passive = 8 }
+
+interface Fiber {
+  tag: number
+  type: any
+  key: string | null
+  props: any
+  /** Func: hook list. Host: ref cleanup. Susp: truthy while showing the fallback. Off: hidden base lanes. Err: `{error}`. */
+  state: any
+  /** Host/Text: DOM node. Root: the Root. Portal: container. Err: shared instance. */
+  node: any
+  parent: Fiber | null
+  child: Fiber | null
+  sibling: Fiber | null
+  index: number
+  alt: Fiber | null
+  flags: number
+  /** Flags of the subtree. */
+  sub: number
+  lanes: number
+  /** Lanes of the subtree. */
+  cl: number
+  del: Fiber[] | null
+  fx: Effect[] | null
+  deps: any[] | null
+  /** Off: subtree lanes to restore when leaving. */
+  pl: number
+}
+interface Root { c: any; cur: Fiber; el: any; pending: number; suspended: number; pinged: number }
+interface Effect { t: number; c: () => any; i: { d: any }; d: any[] | undefined }
+interface Update { l: number; a: any; r: number }
+interface Queue { p: Update[]; r: any; s: any; d: any }
+interface Hook { s: any; b: any; bq: Update[]; q: Queue | null; n: Hook | null }
+
+const is = Object.is
+const isArray = Array.isArray
+
+const mk = (tag: number, props: any, key: string | null, type?: any): Fiber => ({
+  tag, type, key, props, state: null, node: null, parent: null, child: null, sibling: null, index: 0,
+  alt: null, flags: 0, sub: 0, lanes: 0, cl: 0, del: null, fx: null, deps: null, pl: 0,
+})
+
+/** Returns the work-in-progress twin of a committed fiber, reset to mirror it. */
+function clone(cur: Fiber, props: any): Fiber {
+  let w = cur.alt
+  if (!w) {
+    w = mk(cur.tag, props, cur.key, cur.type)
+    w.alt = cur
+    cur.alt = w
+  } else {
+    w.props = props
+    w.flags = w.sub = 0
+    w.del = null
+  }
+  w.node = cur.node; w.state = cur.state; w.child = cur.child; w.lanes = cur.lanes; w.cl = cur.cl
+  w.fx = cur.fx; w.deps = cur.deps; w.index = cur.index
+  return w
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scheduling
+// ---------------------------------------------------------------------------------------------
+
+const roots = new Set<Root>()
+let wipRoot: Root | null = null
+let wip: Fiber | null = null
+let rootLanes = 0
+/** Lanes to render in the current subtree: rootLanes plus the base lanes of revealed hidden trees. */
+let subLanes = 0
+/** The render suspended in a way that must not be committed (a transition keeps the old UI). */
+let delayed = false
+let pinged = false
+let fatal: any[] | null = null
+let working = false
+/** Updates dispatched while a render is in progress; they join the queues once it finishes. */
+let interleaved: any[] = []
+let passiveRoot: Fiber | null = null
+let passiveDestroys: { d: any }[] = []
+let microQueued = false
+let macroQueued = false
+let deadline = 0
+let port: any
+
+let transition = false
+let nextT: number = L.T1
+let eventT = 0
+// Async action scope: every transition started while an async action is running shares one lane,
+// and that lane cannot commit until all of them have settled.
+let actionLane = 0
+let actionCount = 0
+let actionThenable: Promise<void> | null = null
+let actionDone: () => void
+
+const report = (e: any) => (typeof reportError === 'function' ? reportError(e) : console.error(e))
+
+const tLane = () => {
+  if (actionLane) return actionLane
+  if (!eventT) {
+    eventT = nextT
+    nextT <<= 1
+    if (!(nextT & L.Transitions)) nextT = L.T1
+    queueMicrotask(() => (eventT = 0)) // transitions of one event share a lane
+  }
+  return eventT
+}
+const requestLane = () => (transition ? tLane() : S.ev || L.Default)
+
+const markLanes = (f: Fiber, lane: number) => {
+  f.lanes |= lane
+  if (f.alt) f.alt.lanes |= lane
+  for (let p = f.parent; p; p = p.parent) {
+    p.cl |= lane
+    if (p.alt) p.alt.cl |= lane
+  }
+}
+const rootOf = (f: Fiber): Root | null => {
+  while (f.parent) f = f.parent
+  return f.tag === T.Root ? f.node : null // unmounted subtrees are detached from their parent
+}
+
+function scheduleUpdate(f: Fiber, lane: number, queue?: Queue, update?: Update) {
+  const root = rootOf(f)
+  if (!root) return
+  if (wipRoot) interleaved.push(f, lane, queue, update)
+  else {
+    if (queue) queue.p.push(update!)
+    markLanes(f, lane)
+  }
+  root.pending |= lane
+  root.suspended = root.pinged = 0
+  ensureScheduled(root)
+}
+const flushInterleaved = () => {
+  const q = interleaved
+  interleaved = []
+  for (let i = 0; i < q.length; i += 4) {
+    if (q[i + 2]) q[i + 2].p.push(q[i + 3])
+    markLanes(q[i], q[i + 1])
+  }
+}
+
+const ensureScheduled = (root: Root) => {
+  roots.add(root)
+  if (!microQueued) {
+    microQueued = true
+    queueMicrotask(() => {
+      microQueued = false
+      flush(true)
+    })
+  }
+}
+const tick = () => {
+  macroQueued = false
+  deadline = performance.now() + 5
+  flush(false)
+}
+const requestMacro = () => {
+  if (macroQueued) return
+  macroQueued = true
+  if (typeof setImmediate === 'function') setImmediate(tick)
+  else {
+    if (!port) {
+      const c = new MessageChannel()
+      c.port1.onmessage = tick
+      port = c.port2
+    }
+    port.postMessage(0)
+  }
+}
+
+const nextLanes = (root: Root): number => {
+  const u = root.pending & (~root.suspended | root.pinged)
+  // Transitions render one lane at a time, so one that is waiting for data never holds back another.
+  const t = u & L.Transitions
+  return u & L.Sync || u & L.Default || (t & -t) || u & L.Retry || u
+}
+
+function flush(sync: boolean) {
+  if (working) return
+  if (!sync) flushPassive()
+  for (const root of roots) {
+    for (;;) {
+      const lanes = nextLanes(root)
+      if (!lanes) {
+        roots.delete(root)
+        break
+      }
+      if (sync && !(lanes & L.Sync)) break
+      if (passiveRoot) flushPassive() // effects of the previous commit run before the next render
+      else if (!renderRoot(root, lanes, sync)) break
+    }
+  }
+  if (roots.size || passiveRoot) requestMacro()
+}
+
+function renderRoot(root: Root, lanes: number, sync: boolean): boolean {
+  if (wipRoot !== root || rootLanes !== lanes) {
+    wipRoot = root
+    rootLanes = subLanes = lanes
+    delayed = pinged = false
+    flushInterleaved()
+    wip = clone(root.cur, null)
+  }
+  const slice = !sync && !(lanes & L.Urgent)
+  working = true
+  for (;;) {
+    try {
+      while (wip && !(slice && performance.now() >= deadline)) {
+        const f: Fiber = wip
+        const next = begin(f)
+        if (next) wip = next
+        else completeUnit(f)
+      }
+      break
+    } catch (e) {
+      handleThrow(e)
+    }
+  }
+  working = false
+  if (wip) return false // yielded to the browser; resumed on the next tick
+  wipRoot = null
+  flushInterleaved()
+  if (fatal) {
+    // Nothing caught the error: report it and unmount the tree.
+    const e = fatal[0]
+    fatal = null
+    report(e)
+    root.el = null
+    scheduleUpdate(root.cur, L.Sync)
+  } else if (delayed) {
+    if (!pinged) {
+      root.suspended |= lanes
+      root.pinged &= ~lanes
+    }
+  } else commitRoot(root, root.cur.alt!, lanes)
+  return true
+}
+
+const pings = new WeakMap<any, Set<any>>()
+const attachPing = (thenable: any, root: Root, boundary: Fiber | null) => {
+  let s = pings.get(thenable)
+  if (!s) {
+    const set = (s = new Set())
+    pings.set(thenable, set)
+    const wake = () => {
+      pings.delete(thenable)
+      set.forEach((x) => {
+        if (x.tag === T.Susp) scheduleUpdate(x, L.Retry)
+        else {
+          if (x === wipRoot) pinged = true
+          x.pinged |= x.suspended
+          ensureScheduled(x)
+        }
+      })
+    }
+    thenable.then(wake, wake)
+  }
+  s.add(root)
+  if (boundary) s.add(boundary)
+}
+
+function handleThrow(e: any) {
+  rendering = null
+  const thenable = e && typeof e.then === 'function'
+  let b = wip
+  for (; b; b = b.parent) {
+    if (b.tag === T.Off) subLanes = b.pl
+    if (!(b.flags & F.Capture) && b.tag === (thenable ? T.Susp : T.Err)) break
+  }
+  if (thenable) {
+    attachPing(e, wipRoot!, b)
+    if (!b) {
+      // No boundary: wait for the data without committing anything.
+      delayed = true
+      wip = null
+      return
+    }
+    // A non-urgent render never hides content that is already visible; it waits instead.
+    // The rest of the tree keeps rendering so that sibling data requests start early.
+    if (!(rootLanes & L.Urgent) && b.alt && !b.alt.state) delayed = true
+  } else if (!b) {
+    fatal = [e]
+    wip = null
+    return
+  } else {
+    b.state = { error: e }
+    if (b.props.onError) b.props.onError(e)
+  }
+  b.flags = (b.flags & F.Placement) | F.Capture
+  b.del = null
+  wip = b
+}
+
+// ---------------------------------------------------------------------------------------------
+// Render phase
+// ---------------------------------------------------------------------------------------------
+
+const hostAt = (f: Fiber): any => {
+  for (;; f = f.parent!) if (f.tag < 3) return f.tag ? f.node : f.node.c
+}
+
+const tagOf = (type: any, props: any): number => {
+  const t =
+    typeof type === 'string' ? (type === 'form' && !props.$f ? T.Func : T.Host)
+    : typeof type === 'function' ? T.Func
+    : type === Fragment || type === StrictMode || type === Profiler ? T.Frag
+    : type === Suspense ? T.Susp
+    : type === ErrorBoundary ? T.Err
+    : type && (type.$$typeof === CONTEXT ? T.Prov : type.$$typeof === CONSUMER ? T.Cons : type.$$typeof === MEMO || type.$$typeof === LAZY ? T.Func : 0)
+  if (!t) throw Error('Invalid element type: ' + String(type))
+  return t
+}
+
+const shallowEqual = (a: any, b: any) => {
+  for (const k in a) if (!(k in b)) return false
+  for (const k in b) if (!is(a[k], b[k])) return false
+  return true
+}
+
+const readThenable = (t: any) => {
+  if (t.status === 'fulfilled') return t.value
+  if (t.status === 'rejected') throw t.reason
+  if (!t.status) {
+    t.status = 'pending'
+    t.then(
+      (v: any) => { t.status = 'fulfilled'; t.value = v },
+      (e: any) => { t.status = 'rejected'; t.reason = e },
+    )
+  }
+  throw t
+}
+
+const readLazy = (t: any) => {
+  if (t._s === 1) return t._r
+  if (t._s === 2) throw t._r
+  throw (t._p ||= t._l().then(
+    (m: any) => { t._s = 1; t._r = m.default },
+    (e: any) => { t._s = 2; t._r = e },
+  ))
+}
+
+const lookup = (f: Fiber, ctx: any) => {
+  for (let p = f.parent; p; p = p.parent) if (p.tag === T.Prov && p.type === ctx) return p.props.value
+  return ctx._v
+}
+
+/** Marks every consumer of `ctx` below `parent` as needing work, even behind memo bailouts. */
+function propagate(parent: Fiber, ctx: any, lanes: number): boolean {
+  let found = false
+  for (let f = parent.child; f; f = f.sibling) {
+    const self = !!f.deps && f.deps.includes(ctx)
+    if (self) {
+      f.lanes |= lanes
+      if (f.alt) f.alt.lanes |= lanes
+    }
+    const below = !(f.tag === T.Prov && f.type === ctx) && propagate(f, ctx, lanes)
+    if (below) {
+      f.cl |= lanes
+      if (f.alt) f.alt.cl |= lanes
+    }
+    found = found || self || below
+  }
+  return found
+}
+
+const cloneChildren = (f: Fiber) => {
+  let prev: Fiber | null = null
+  for (let c = f.child; c; c = c.sibling) {
+    const n = clone(c, c.props)
+    n.parent = f
+    n.sibling = null
+    if (prev) prev.sibling = n
+    else f.child = n
+    prev = n
+  }
+}
+
+function reconcile(parent: Fiber, kids: any) {
+  const cur = parent.alt
+  // Children of a brand-new parent are appended when the parent's DOM node is built.
+  const track = !!cur || parent.tag === T.Portal
+  let old: Fiber | null = cur ? cur.child : null
+  let map: Map<any, Fiber> | undefined
+  let first: Fiber | null = null
+  let prev: Fiber | null = null
+  let last = 0
+
+  if (kids && kids.$$typeof === ELEMENT && kids.type === Fragment && kids.key === null) kids = kids.props.children
+  if (!isArray(kids)) kids = [kids]
+
+  const take = (key: any, i: number): Fiber | null | undefined => {
+    if (!map) {
+      if (!old) return null
+      if (old.index === i && old.key === key) {
+        const o = old
+        old = o.sibling
+        return o
+      }
+      map = new Map()
+      for (; old; old = old.sibling) map.set(old.key ?? old.index, old)
+    }
+    const k = key ?? i
+    const o = map.get(k)
+    if (o) map.delete(k)
+    return o
+  }
+  const del = (o: Fiber) => {
+    ;(parent.del ||= []).push(o)
+    parent.flags |= F.Deletion
+  }
+
+  for (let i = 0; i < kids.length; i++) {
+    let c = kids[i]
+    let nf: Fiber | null = null
+    let o: Fiber | null | undefined
+    if (c && typeof c.then === 'function') c = readThenable(c)
+    const t = typeof c
+    if ((t === 'string' && c !== '') || t === 'number' || t === 'bigint') {
+      o = take(null, i)
+      nf = o && o.tag === T.Text ? clone(o, '' + c) : mk(T.Text, '' + c, null)
+    } else if (t === 'object' && c) {
+      if (c.$$typeof === ELEMENT) {
+        const tag = tagOf(c.type, c.props)
+        o = take(c.key, i)
+        nf = o && o.tag === tag && o.type === c.type ? clone(o, c.props) : mk(tag, c.props, c.key, c.type)
+      } else if (c.$$typeof === PORTAL) {
+        o = take(c.key, i)
+        const props = { children: c.children }
+        nf = o && o.tag === T.Portal && o.node === c.containerInfo ? clone(o, props) : mk(T.Portal, props, c.key)
+        nf.node = c.containerInfo
+      } else {
+        if (!c[Symbol.iterator]) throw Error('Objects are not valid as a child')
+        o = take(null, i)
+        const arr = isArray(c) ? c : Array.from(c)
+        nf = o && o.tag === T.Frag && !o.type ? clone(o, arr) : mk(T.Frag, arr, null)
+      }
+    }
+    if (!nf) continue
+    if (o && nf.alt === o) {
+      if (o.index < last) nf.flags |= F.Placement // moved
+      else last = o.index
+    } else {
+      if (o) del(o)
+      if (track) nf.flags |= F.Placement
+    }
+    nf.index = i
+    nf.parent = parent
+    nf.sibling = null
+    if (prev) prev.sibling = nf
+    else first = nf
+    prev = nf
+  }
+  if (map) map.forEach(del)
+  else for (; old; old = old.sibling) del(old)
+  parent.child = first
+}
+
+function beginSuspense(f: Fiber): Fiber {
+  const cur = f.alt
+  const props = f.props
+  const curP = cur && cur.child // the Offscreen fiber wrapping the primary content
+  const wasSuspended = cur && cur.state
+  let P: Fiber
+  if (!(f.flags & F.Capture)) {
+    // Try the content.
+    P = curP ? clone(curP, { children: props.children }) : mk(T.Off, { children: props.children }, null)
+    P.parent = f
+    P.sibling = null
+    f.child = P
+    f.state = null
+    if (wasSuspended) {
+      f.del = [curP!.sibling!]
+      f.flags |= F.Deletion
+    }
+    return P
+  }
+  // The content suspended: keep what was committed (hidden, state preserved) and render the fallback.
+  if (curP) {
+    P = clone(curP, curP.props)
+    P.state = curP.state | subLanes // remember which lanes still have to render in there
+    P.cl = curP.cl & ~subLanes
+    P.lanes = 0
+    if (!curP.state) P.flags |= F.Visibility
+  } else {
+    P = mk(T.Off, { children: null }, null)
+    P.state = subLanes
+  }
+  const fallbackProps = { children: props.fallback }
+  let Fb: Fiber
+  if (wasSuspended) Fb = clone(curP!.sibling!, fallbackProps)
+  else {
+    Fb = mk(T.Frag, fallbackProps, null, Fragment)
+    if (cur) Fb.flags |= F.Placement
+  }
+  P.parent = Fb.parent = f
+  P.sibling = Fb
+  Fb.sibling = null
+  Fb.index = 1
+  f.child = P
+  f.state = 1
+  return Fb
+}
+
+function begin(f: Fiber): Fiber | null {
+  const cur = f.alt
+  const type = f.type
+  if (f.tag === T.Off) f.pl = subLanes
+  if (cur && f.tag === T.Func && type.$$typeof === MEMO && cur.props !== f.props && (type.compare || shallowEqual)(cur.props, f.props))
+    f.props = cur.props
+  if (cur && cur.props === f.props && !(f.lanes & subLanes) && !(f.flags & F.Capture)) {
+    if (!(f.cl & subLanes)) return null
+    // A boundary showing its fallback retries its content whenever something inside has work.
+    if (f.tag !== T.Susp || !f.state) {
+      cloneChildren(f)
+      return f.child
+    }
+  }
+  f.lanes = 0
+  const props = f.props
+  let kids: any
+  switch (f.tag) {
+    case T.Root:
+      kids = f.node.el
+      break
+    case T.Host:
+      if (!f.node) f.node = createNode(type, props, hostAt(f.parent!))
+      kids = props.dangerouslySetInnerHTML ? null : props.children
+      break
+    case T.Text:
+      return null
+    case T.Func: {
+      let fn = type
+      if (fn === 'form') fn = Form
+      else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : readLazy(fn)
+      kids = renderWithHooks(f, fn, props)
+      if (cur && cur.props === props && !changed) {
+        // Nothing this component depends on changed: keep its children as they are.
+        cur.lanes &= ~subLanes
+        cloneChildren(f)
+        return f.child
+      }
+      break
+    }
+    case T.Frag:
+      kids = isArray(props) ? props : props.children
+      break
+    case T.Prov:
+      if (cur && !is(cur.props.value, props.value)) propagate(f, type, rootLanes)
+      kids = props.children
+      break
+    case T.Cons:
+      f.deps = [type._c]
+      kids = props.children(lookup(f, type._c))
+      break
+    case T.Err: {
+      const inst = f.node || (f.node = { p: undefined, f, r: null })
+      inst.f = f
+      if (inst.p !== undefined) {
+        f.state = inst.p
+        inst.p = undefined
+      }
+      if (f.state) {
+        const fb = props.fallback
+        inst.r ||= () => {
+          inst.p = null
+          scheduleUpdate(inst.f, requestLane())
+        }
+        kids = typeof fb === 'function' ? fb(f.state.error, inst.r) : fb
+      } else kids = props.children
+      break
+    }
+    case T.Susp:
+      return beginSuspense(f)
+    case T.Off:
+      if (cur && cur.state) {
+        // Revealing a hidden tree: also render what was skipped while it was hidden.
+        subLanes |= cur.state
+        f.flags |= F.Visibility
+      }
+      f.state = 0
+      kids = props.children
+      break
+    default:
+      kids = props.children
+  }
+  reconcile(f, kids)
+  return f.child
+}
+
+function complete(f: Fiber) {
+  const cur = f.alt
+  if (f.tag === T.Host) {
+    if (!cur) {
+      for (let c = f.child; c; c = c.sibling) insert(c, f.node, null)
+      updateProps(f.node, {}, f.props)
+    } else if (cur.props !== f.props) f.flags |= F.Update
+    if ((cur && cur.props.ref) != f.props.ref || (!cur && f.props.autoFocus)) f.flags |= F.Ref
+  } else if (f.tag === T.Text) {
+    if (!f.node) f.node = document.createTextNode(f.props)
+    else if (cur && cur.props !== f.props) f.flags |= F.Update
+  } else if (f.tag === T.Off) subLanes = f.pl
+  // Bubble flags and lanes. Children shared with the committed tree carry stale flags.
+  const shared = !!cur && cur.child === f.child
+  let sub = 0
+  let cl = 0
+  for (let c = f.child; c; c = c.sibling) {
+    cl |= c.lanes | c.cl
+    if (!shared) sub |= c.flags | c.sub
+  }
+  f.sub = sub
+  f.cl = cl
+}
+
+const completeUnit = (f: Fiber) => {
+  for (;;) {
+    wip = f
+    complete(f)
+    if (f.sibling) {
+      wip = f.sibling
+      return
+    }
+    if (!(f = f.parent!)) {
+      wip = null
+      return
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Commit phase
+// ---------------------------------------------------------------------------------------------
+
+const insert = (f: Fiber, parent: any, before: any) => {
+  if (f.tag === T.Host || f.tag === T.Text) parent.insertBefore(f.node, before)
+  else if (f.tag !== T.Portal) for (let c = f.child; c; c = c.sibling) insert(c, parent, before)
+}
+
+const hostSibling = (f: Fiber): any => {
+  outer: for (;;) {
+    while (!f.sibling) {
+      if (!f.parent || f.parent.tag < 3) return null
+      f = f.parent
+    }
+    f = f.sibling
+    while (f.tag !== T.Host && f.tag !== T.Text) {
+      if (f.flags & F.Placement || !f.child || f.tag === T.Portal) continue outer
+      f = f.child
+    }
+    if (!(f.flags & F.Placement)) return f.node
+  }
+}
+
+const commitError = (f: Fiber, e: any) => {
+  for (let b = f.parent; b; b = b.parent)
+    if (b.tag === T.Err && !b.state) {
+      b.node.p = { error: e }
+      if (b.props.onError) b.props.onError(e)
+      return scheduleUpdate(b, L.Sync)
+    }
+  report(e)
+  const root = rootOf(f)
+  if (root) {
+    root.el = null
+    scheduleUpdate(root.cur, L.Sync)
+  }
+}
+
+const runDestroy = (f: Fiber, t: number) => {
+  if (f.fx)
+    for (const e of f.fx)
+      if ((e.t & t) === t) {
+        const d = e.i.d
+        e.i.d = undefined
+        if (typeof d === 'function')
+          try {
+            d()
+          } catch (err) {
+            commitError(f, err)
+          }
+      }
+}
+const runCreate = (f: Fiber, t: number) => {
+  if (f.fx)
+    for (const e of f.fx)
+      if ((e.t & t) === t)
+        try {
+          e.i.d = e.c()
+        } catch (err) {
+          commitError(f, err)
+        }
+}
+
+const detachRef = (f: Fiber) => {
+  const r = f.props.ref
+  const cleanup = f.state
+  if (cleanup) {
+    f.state = null
+    cleanup()
+  } else if (typeof r === 'function') r(null)
+  else if (r) r.current = null
+}
+const attachRef = (f: Fiber) => {
+  const r = f.props.ref
+  if (typeof r === 'function') {
+    const c = r(f.node)
+    f.state = typeof c === 'function' ? c : null
+  } else if (r) r.current = f.node
+}
+
+function unmount(f: Fiber, host: any) {
+  if (f.fx)
+    for (const e of f.fx) {
+      if (e.t & E.Passive) passiveDestroys.push(e.i)
+      else {
+        const d = e.i.d
+        e.i.d = undefined
+        if (typeof d === 'function')
+          try {
+            d()
+          } catch (err) {
+            commitError(f, err)
+          }
+      }
+    }
+  const own = f.tag === T.Host || f.tag === T.Text
+  if (f.tag === T.Host) detachRef(f)
+  for (let c = f.child; c; c = c.sibling) unmount(c, f.tag === T.Portal ? f.node : own ? null : host)
+  if (own && host) host.removeChild(f.node)
+}
+
+const toggle = (f: Fiber, hide: boolean) => {
+  for (let c = f.child; c; c = c.sibling) {
+    if (c.tag === T.Host) c.node.style.display = hide ? 'none' : ((c.props.style && c.props.style.display) ?? '')
+    else if (c.tag === T.Text) c.node.data = hide ? '' : c.props
+    else if (c.tag !== T.Portal && !(c.tag === T.Off && c.state)) toggle(c, hide)
+  }
+}
+
+function mutate(f: Fiber) {
+  if (f.del) {
+    const host = hostAt(f)
+    for (const d of f.del) {
+      unmount(d, host)
+      d.parent = null
+      if (d.alt) d.alt.parent = null
+    }
+  }
+  if (f.sub & F.Mutation) for (let c = f.child; c; c = c.sibling) mutate(c)
+  const flags = f.flags
+  const cur = f.alt
+  if (flags & F.Placement) {
+    insert(f, hostAt(f.parent!), hostSibling(f))
+    f.flags &= ~F.Placement
+  }
+  if (flags & F.Ref && cur) detachRef(cur)
+  if (flags & F.Update) {
+    if (f.tag === T.Text) f.node.data = f.props
+    else updateProps(f.node, cur!.props, f.props)
+  }
+  if (flags & F.Layout) {
+    runDestroy(f, E.Insertion | E.Has)
+    runCreate(f, E.Insertion | E.Has)
+    runDestroy(f, E.Layout | E.Has)
+  }
+  if (flags & F.Visibility) toggle(f, !!f.state)
+}
+
+function layout(f: Fiber) {
+  if (f.sub & (F.Layout | F.Ref)) for (let c = f.child; c; c = c.sibling) layout(c)
+  if (f.flags & F.Layout) runCreate(f, E.Layout | E.Has)
+  if (f.flags & F.Ref) {
+    if (!f.alt && f.props.autoFocus) f.node.focus()
+    attachRef(f)
+  }
+}
+
+const passive = (f: Fiber, destroy: boolean) => {
+  if (f.sub & F.Passive) for (let c = f.child; c; c = c.sibling) passive(c, destroy)
+  if (f.flags & F.Passive) (destroy ? runDestroy : runCreate)(f, E.Passive | E.Has)
+}
+
+function flushPassive() {
+  const f = passiveRoot
+  if (!f) return
+  passiveRoot = null
+  const prev = working
+  working = true
+  const destroys = passiveDestroys
+  passiveDestroys = []
+  for (const i of destroys) {
+    const d = i.d
+    i.d = undefined
+    if (typeof d === 'function')
+      try {
+        d()
+      } catch (e) {
+        report(e)
+      }
+  }
+  passive(f, true)
+  passive(f, false)
+  working = prev
+}
+
+function commitRoot(root: Root, finished: Fiber, lanes: number) {
+  flushPassive()
+  root.pending = finished.lanes | finished.cl
+  root.suspended &= root.pending
+  root.pinged &= root.pending
+  working = true
+  mutate(finished)
+  root.cur = finished
+  layout(finished)
+  working = false
+  if ((finished.flags | finished.sub) & F.Passive || passiveDestroys.length) {
+    passiveRoot = finished
+    // Effects of a discrete event are flushed before the browser paints; others after.
+    if (lanes & L.Sync) flushPassive()
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------------------------
+
+let rendering: Fiber | null = null
+let src: Hook | null = null
+let last: Hook | null = null
+let tail: Hook | null = null
+let rerender = false
+/** Whether anything the rendering component reads (state, context, promise) changed. */
+let changed = false
+let ids = 0
+
+const renderWithHooks = (f: Fiber, fn: any, props: any) => {
+  let kids
+  let n = 0
+  changed = false
+  do {
+    if (n++ > 25) throw Error('Too many re-renders')
+    src = n > 1 ? f.state : f.alt ? f.alt.state : null
+    tail = null
+    rerender = false
+    rendering = f
+    f.state = f.fx = f.deps = null
+    f.flags &= ~(F.Layout | F.Passive)
+    kids = fn(props)
+  } while (rerender)
+  rendering = null
+  return kids
+}
+
+const nextHook = (): Hook => {
+  const s = (last = src)
+  const h: Hook = s ? { s: s.s, b: s.b, bq: s.bq, q: s.q, n: null } : { s: undefined, b: undefined, bq: [], q: null, n: null }
+  if (s) src = s.n
+  tail = tail ? (tail.n = h) : (rendering!.state = h)
+  return h
+}
+
+function dispatch(f: Fiber, q: Queue, action: any, lane?: number, revert?: number) {
+  const u: Update = { l: lane || requestLane(), a: action, r: revert || 0 }
+  if (rendering && (f === rendering || f.alt === rendering)) {
+    // Update during the component's own render: re-run it right away.
+    u.l = 0
+    q.p.push(u)
+    rerender = true
+    return
+  }
+  if (!revert && !wipRoot && !f.lanes && !(f.alt && f.alt.lanes) && !q.p.length)
+    try {
+      if (is(q.r(q.s, action), q.s)) return // same state: nothing to do
+    } catch {}
+  scheduleUpdate(f, u.l, q, u)
+}
+
+function processQueue(h: Hook, reducer: any) {
+  const q = h.q!
+  const f = rendering!
+  q.r = reducer
+  if (q.p.length) {
+    // Keep pending updates on the committed hook too, so a discarded render does not lose them.
+    last!.bq = h.bq = h.bq.concat(q.p)
+    q.p = []
+  }
+  if (h.bq.length) {
+    let st = h.b
+    let base: any
+    let act = false
+    const rest: Update[] = []
+    for (const u of h.bq) {
+      if ((subLanes & u.l) !== u.l) {
+        // Not part of this render: skip, and replay everything after it later.
+        if (!rest.length) base = st
+        rest.push(u)
+        f.lanes |= u.l
+        continue
+      }
+      if (u.r) {
+        // Optimistic update: dropped once its transition renders, kept on top until then.
+        if ((subLanes & u.r) === u.r) {
+          act = act || u.r === actionLane
+          continue
+        }
+        if (!rest.length) base = st
+        rest.push({ l: 0, a: u.a, r: u.r })
+        f.lanes |= u.r
+      } else {
+        if (rest.length) rest.push({ l: 0, a: u.a, r: 0 })
+        act = act || (u.l !== 0 && u.l === actionLane)
+      }
+      st = reducer(st, u.a)
+    }
+    // State written by a still-running async action cannot be shown yet.
+    if (act && actionThenable) throw actionThenable
+    if (!is(st, h.s)) changed = true
+    h.s = st
+    h.b = rest.length ? base : st
+    h.bq = rest
+  }
+  q.s = h.s
+}
+
+const basicReducer = (s: any, a: any) => (typeof a === 'function' ? a(s) : a)
+const lazyInit = (x: any) => (typeof x === 'function' ? x() : x)
+
+export function useReducer(reducer: any, arg?: any, init?: any): [any, (action?: any) => void] {
+  const h = nextHook()
+  if (!last) {
+    h.s = h.b = init ? init(arg) : arg
+    const f = rendering!
+    const q: Queue = (h.q = { p: [], r: reducer, s: h.s, d: null })
+    q.d = (a: any) => dispatch(f, q, a)
+  } else processQueue(h, reducer)
+  return [h.s, h.q!.d]
+}
+
+export const useState: <S = any>(initial?: S | (() => S)) => [S, (action: S | ((prev: S) => S)) => void] = (initial?: any) =>
+  useReducer(basicReducer, initial, lazyInit)
+
+export function useOptimistic(passthrough: any, reducer?: any): [any, (action: any) => void] {
+  const h = nextHook()
+  if (!last) {
+    h.s = h.b = passthrough
+    const f = rendering!
+    const q: Queue = (h.q = { p: [], r: basicReducer, s: passthrough, d: null })
+    q.d = (a: any) => dispatch(f, q, a, L.Sync, transition ? tLane() : L.Sync)
+  } else {
+    const prev = h.s
+    h.s = h.b = passthrough
+    processQueue(h, reducer || basicReducer)
+    if (!is(prev, h.s)) changed = true
+  }
+  return [h.s, h.q!.d]
+}
+
+const depsChanged = (a: any[], b: any[] | undefined) => !b || a.length !== b.length || a.some((x, i) => !is(x, b[i]))
+
+const effect = (tag: number, flag: number, create: () => any, deps?: any[]) => {
+  const h = nextHook()
+  const prev: Effect | undefined = h.s
+  if (!prev || !deps || depsChanged(deps, prev.d)) {
+    tag |= E.Has
+    rendering!.flags |= flag
+  }
+  ;(rendering!.fx ||= []).push((h.s = { t: tag, c: create, i: prev ? prev.i : { d: undefined }, d: deps }))
+}
+export const useEffect = (create: () => any, deps?: any[]) => effect(E.Passive, F.Passive, create, deps)
+export const useLayoutEffect = (create: () => any, deps?: any[]) => effect(E.Layout, F.Layout, create, deps)
+export const useInsertionEffect = (create: () => any, deps?: any[]) => effect(E.Insertion, F.Layout, create, deps)
+
+export function useMemo<V>(fn: () => V, deps?: any[]): V {
+  const h = nextHook()
+  const p = h.s
+  if (p && deps && !depsChanged(deps, p[1])) return p[0]
+  const v = fn()
+  h.s = [v, deps]
+  return v
+}
+export const useCallback = <F>(fn: F, deps?: any[]): F => useMemo(() => fn, deps)
+
+export function useRef<V = any>(initial?: V): { current: V } {
+  const h = nextHook()
+  return last ? h.s : (h.s = { current: initial as V })
+}
+
+const readContext = (ctx: any) => {
+  changed = true
+  ;(rendering!.deps ||= []).push(ctx)
+  return lookup(rendering!, ctx)
+}
+export const useContext = readContext
+
+export function use(usable: any): any {
+  if (usable.$$typeof === CONTEXT) return readContext(usable)
+  changed = true
+  return readThenable(usable)
+}
+
+export function useId(): string {
+  const h = nextHook()
+  return (h.s ||= '_r_' + (ids++).toString(32) + '_')
+}
+
+export function useImperativeHandle(ref: any, create: () => any, deps?: any[]) {
+  useLayoutEffect(
+    () => {
+      if (typeof ref === 'function') {
+        const c = ref(create())
+        return typeof c === 'function' ? c : () => ref(null)
+      }
+      if (ref) {
+        ref.current = create()
+        return () => (ref.current = null)
+      }
+    },
+    deps && deps.concat(ref),
+  )
+}
+
+export const useDebugValue = (_value?: any) => {}
+
+export function useEffectEvent<F extends (...args: any[]) => any>(fn: F): F {
+  const ref = useRef(fn)
+  useInsertionEffect(() => {
+    ref.current = fn
+  })
+  return useCallback(((...args: any[]) => ref.current(...args)) as F, [])
+}
+
+export function useDeferredValue<V>(value: V, initial?: V): V {
+  const h = nextHook()
+  const f = rendering!
+  if (!last) {
+    if (initial !== undefined && !(rootLanes & L.Deferred)) {
+      f.lanes |= L.Deferred
+      return (h.s = initial)
+    }
+    return (h.s = value)
+  }
+  if (is(value, h.s)) return value
+  if (rootLanes & L.Urgent) {
+    // Urgent render: keep showing the old value and catch up in the background.
+    f.lanes |= L.Deferred
+    return h.s
+  }
+  changed = true
+  return (h.s = value)
+}
+
+const inc = (x: number) => x + 1
+export function useSyncExternalStore<V>(subscribe: (cb: () => void) => () => void, getSnapshot: () => V, _getServerSnapshot?: () => V): V {
+  const value = getSnapshot()
+  const [, force] = useReducer(inc, 0)
+  const ref = useRef<any>(null)
+  const inst = (ref.current ||= { v: value, g: getSnapshot })
+  // External stores cannot be rendered concurrently, so a change always re-renders synchronously.
+  const check = () => {
+    if (!is(inst.v, inst.g())) {
+      const e = S.ev
+      const t = transition
+      S.ev = L.Sync
+      transition = false
+      try {
+        force()
+      } finally {
+        S.ev = e
+        transition = t
+      }
+    }
+  }
+  useLayoutEffect(() => {
+    inst.v = value
+    inst.g = getSnapshot
+    check() // the store may have changed between render and commit
+  }, [subscribe, value, getSnapshot])
+  useEffect(() => {
+    check()
+    return subscribe(check)
+  }, [subscribe])
+  return value
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transitions and actions
+// ---------------------------------------------------------------------------------------------
+
+export function startTransition(fn: () => any) {
+  const prev = transition
+  transition = true
+  try {
+    const r = fn()
+    if (r && typeof r.then === 'function') {
+      if (!actionCount++) {
+        actionLane = tLane()
+        actionThenable = new Promise((resolve) => (actionDone = resolve))
+      }
+      const done = () => {
+        if (!--actionCount) {
+          actionLane = 0
+          actionThenable = null
+          actionDone()
+        }
+      }
+      r.then(done, (e: any) => {
+        done()
+        report(e)
+      })
+    }
+  } finally {
+    transition = prev
+  }
+}
+
+export function useTransition(): [boolean, (fn: () => any) => void] {
+  // isPending is an optimistic update: true right away, reverted when the transition commits.
+  const [pending, setPending] = useOptimistic(false)
+  const [, setError] = useState()
+  const start = useCallback((fn: () => any) => {
+    // Errors of the action surface in the nearest error boundary.
+    const fail = (e: any) =>
+      setError(() => {
+        throw e
+      })
+    startTransition(() => {
+      setPending(true)
+      try {
+        const r = fn()
+        if (r && typeof r.then === 'function') return r.then(undefined, fail)
+      } catch (e) {
+        fail(e)
+      }
+    })
+  }, [])
+  return [pending, start]
+}
+
+export function useActionState<S, P = any>(action: (state: S, payload: P) => S | Promise<S>, initial: S, _permalink?: string): [S, (payload: P) => void, boolean] {
+  const [state, setState] = useState<S>(initial)
+  const [pending, start] = useTransition()
+  const ref = useRef<any>(null)
+  const inst = (ref.current ||= { a: action, q: Promise.resolve(initial) })
+  inst.a = action
+  const run = useCallback(
+    (payload: P) =>
+      start(
+        // Calls are queued: each one receives the state produced by the previous one.
+        () =>
+          (inst.q = inst.q.then(async (prev: S) => {
+            const next = await inst.a(prev, payload)
+            startTransition(() => setState(next))
+            return next
+          })),
+      ),
+    [],
+  )
+  return [state, run, pending]
+}
+
+// ---------------------------------------------------------------------------------------------
+// Roots
+// ---------------------------------------------------------------------------------------------
+
+export function createRoot(container: Element | DocumentFragment) {
+  const cur = mk(T.Root, null, null)
+  const root: Root = { c: container, cur, el: null, pending: 0, suspended: 0, pinged: 0 }
+  cur.node = root
+  container.textContent = ''
+  return {
+    render(element: any) {
+      root.el = element
+      scheduleUpdate(root.cur, requestLane())
+    },
+    unmount() {
+      root.el = null
+      scheduleUpdate(root.cur, L.Sync)
+      flush(true)
+    },
+  }
+}
+
+export function flushSync<R>(fn?: () => R): R | undefined {
+  const prev = S.ev
+  const t = transition
+  S.ev = L.Sync
+  transition = false
+  try {
+    return fn && fn()
+  } finally {
+    S.ev = prev
+    transition = t
+    flush(true)
+  }
+}
+
+/** Test helper: runs `fn`, then waits until all scheduled rendering and effects have settled. */
+export async function act<R>(fn?: () => R | Promise<R>): Promise<R | undefined> {
+  const r = fn && (await fn())
+  do await new Promise((resolve) => setTimeout(resolve))
+  while (roots.size || passiveRoot || macroQueued || microQueued)
+  return r
+}
