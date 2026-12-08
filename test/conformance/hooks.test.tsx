@@ -304,6 +304,16 @@ describe('refs', () => {
     expect(a.current).toBe(c.querySelector('input'))
   })
 
+  it('forwardRef passes null when no ref is given', async () => {
+    const seen: unknown[] = []
+    const Old = forwardRef<HTMLInputElement>((_props, ref) => {
+      seen.push(ref)
+      return null
+    })
+    await mount(<Old />)
+    expect(seen).toEqual([null])
+  })
+
   it('useRef keeps one object, and useImperativeHandle exposes a handle', async () => {
     const handle = { current: null as { get(): number } | null }
     const refs = new Set<unknown>()

@@ -1,0 +1,13 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "jsxImportSource": "react",
+    "noEmit": true,
+    "paths": {
+      "react": ["../../../src/index.ts"],
+      "react/jsx-runtime": ["../../../src/jsx-runtime.ts"]
+    }
+  },
+  "include": ["."],
+  "exclude": []
+}

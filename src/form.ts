@@ -7,7 +7,7 @@ export interface FormStatus {
   pending: boolean
   data: FormData | null
   method: string | null
-  action: any
+  action: string | ((formData: FormData) => void | Promise<void>) | null
 }
 
 const IDLE: FormStatus = { pending: false, data: null, method: null, action: null }

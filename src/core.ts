@@ -10,6 +10,23 @@
 import { ELEMENT, PORTAL, Fragment, Suspense, StrictMode, Profiler, ErrorBoundary, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
 import { S, createNode, updateProps } from './dom'
 import { Form } from './form'
+import type {
+  ActionDispatch,
+  AnyActionArg,
+  Container,
+  Context,
+  DependencyList,
+  Dispatch,
+  EffectCallback,
+  ReactNode,
+  Ref,
+  RefObject,
+  Root as PublicRoot,
+  SetStateAction,
+  TransitionFunction,
+  TransitionStartFunction,
+  Usable,
+} from './types'
 
 // Root, Host and Portal come first: `tag < 3` means "owns a DOM container".
 const enum T { Root, Host, Portal, Text, Func, Frag, Susp, Off, Prov, Cons, Err }
@@ -44,7 +61,7 @@ interface Fiber {
   pl: number
 }
 interface Root { c: any; cur: Fiber; el: any; pending: number; suspended: number; pinged: number }
-interface Effect { t: number; c: () => any; i: { d: any }; d: any[] | undefined }
+interface Effect { t: number; c: () => any; i: { d: any }; d: DependencyList | undefined }
 interface Update { l: number; a: any; r: number }
 interface Queue { p: Update[]; r: any; s: any; d: any }
 interface Hook { s: any; b: any; bq: Update[]; q: Queue | null; n: Hook | null }
@@ -941,7 +958,13 @@ function processQueue(h: Hook, reducer: any) {
 const basicReducer = (s: any, a: any) => (typeof a === 'function' ? a(s) : a)
 const lazyInit = (x: any) => (typeof x === 'function' ? x() : x)
 
-export function useReducer(reducer: any, arg?: any, init?: any): [any, (action?: any) => void] {
+export function useReducer<S, A extends AnyActionArg>(reducer: (prevState: S, ...args: A) => S, initialState: S): [S, ActionDispatch<A>]
+export function useReducer<S, I, A extends AnyActionArg>(
+  reducer: (prevState: S, ...args: A) => S,
+  initialArg: I,
+  init: (i: I) => S,
+): [S, ActionDispatch<A>]
+export function useReducer(reducer: any, arg?: any, init?: any): [any, any] {
   const h = nextHook()
   if (!last) {
     h.s = h.b = init ? init(arg) : arg
@@ -952,10 +975,15 @@ export function useReducer(reducer: any, arg?: any, init?: any): [any, (action?:
   return [h.s, h.q!.d]
 }
 
-export const useState: <S = any>(initial?: S | (() => S)) => [S, (action: S | ((prev: S) => S)) => void] = (initial?: any) =>
-  useReducer(basicReducer, initial, lazyInit)
+export function useState<S>(initialState: S | (() => S)): [S, Dispatch<SetStateAction<S>>]
+export function useState<S = undefined>(): [S | undefined, Dispatch<SetStateAction<S | undefined>>]
+export function useState(initial?: any): any {
+  return useReducer(basicReducer, initial, lazyInit)
+}
 
-export function useOptimistic(passthrough: any, reducer?: any): [any, (action: any) => void] {
+export function useOptimistic<S>(passthrough: S): [S, (action: S | ((pendingState: S) => S)) => void]
+export function useOptimistic<S, A>(passthrough: S, reducer: (state: S, action: A) => S): [S, (action: A) => void]
+export function useOptimistic(passthrough: any, reducer?: any): [any, any] {
   const h = nextHook()
   if (!last) {
     h.s = h.b = passthrough
@@ -971,9 +999,9 @@ export function useOptimistic(passthrough: any, reducer?: any): [any, (action: a
   return [h.s, h.q!.d]
 }
 
-const depsChanged = (a: any[], b: any[] | undefined) => !b || a.length !== b.length || a.some((x, i) => !is(x, b[i]))
+const depsChanged = (a: DependencyList, b: DependencyList | undefined) => !b || a.length !== b.length || a.some((x, i) => !is(x, b[i]))
 
-const effect = (tag: number, flag: number, create: () => any, deps?: any[]) => {
+const addEffect = (tag: number, flag: number, create: () => any, deps?: DependencyList) => {
   const h = nextHook()
   const prev: Effect | undefined = h.s
   if (!prev || !deps || depsChanged(deps, prev.d)) {
@@ -982,11 +1010,12 @@ const effect = (tag: number, flag: number, create: () => any, deps?: any[]) => {
   }
   ;(rendering!.fx ||= []).push((h.s = { t: tag, c: create, i: prev ? prev.i : { d: undefined }, d: deps }))
 }
-export const useEffect = (create: () => any, deps?: any[]) => effect(E.Passive, F.Passive, create, deps)
-export const useLayoutEffect = (create: () => any, deps?: any[]) => effect(E.Layout, F.Layout, create, deps)
-export const useInsertionEffect = (create: () => any, deps?: any[]) => effect(E.Insertion, F.Layout, create, deps)
+export const useEffect = (effect: EffectCallback, deps?: DependencyList): void => addEffect(E.Passive, F.Passive, effect, deps)
+export const useLayoutEffect = (effect: EffectCallback, deps?: DependencyList): void => addEffect(E.Layout, F.Layout, effect, deps)
+export const useInsertionEffect = (effect: EffectCallback, deps?: DependencyList): void => addEffect(E.Insertion, F.Layout, effect, deps)
 
-export function useMemo<V>(fn: () => V, deps?: any[]): V {
+export function useMemo<T>(factory: () => T, deps: DependencyList): T
+export function useMemo(fn: () => any, deps?: DependencyList): any {
   const h = nextHook()
   const p = h.s
   if (p && deps && !depsChanged(deps, p[1])) return p[0]
@@ -994,11 +1023,14 @@ export function useMemo<V>(fn: () => V, deps?: any[]): V {
   h.s = [v, deps]
   return v
 }
-export const useCallback = <F>(fn: F, deps?: any[]): F => useMemo(() => fn, deps)
+export const useCallback = <T extends Function>(callback: T, deps: DependencyList): T => useMemo(() => callback, deps)
 
-export function useRef<V = any>(initial?: V): { current: V } {
+export function useRef<T>(initialValue: T): RefObject<T>
+export function useRef<T>(initialValue: T | null): RefObject<T | null>
+export function useRef<T = undefined>(initialValue?: T): RefObject<T | undefined>
+export function useRef(initial?: any): any {
   const h = nextHook()
-  return last ? h.s : (h.s = { current: initial as V })
+  return last ? h.s : (h.s = { current: initial })
 }
 
 const readContext = (ctx: any) => {
@@ -1006,8 +1038,9 @@ const readContext = (ctx: any) => {
   ;(rendering!.deps ||= []).push(ctx)
   return lookup(rendering!, ctx)
 }
-export const useContext = readContext
+export const useContext: <T>(context: Context<T>) => T = readContext
 
+export function use<T>(usable: Usable<T>): T
 export function use(usable: any): any {
   if (usable.$$typeof === CONTEXT) return readContext(usable)
   changed = true
@@ -1019,7 +1052,8 @@ export function useId(): string {
   return (h.s ||= '_r_' + (ids++).toString(32) + '_')
 }
 
-export function useImperativeHandle(ref: any, create: () => any, deps?: any[]) {
+export function useImperativeHandle<T, R extends T>(ref: Ref<T> | undefined, init: () => R, deps?: DependencyList): void
+export function useImperativeHandle(ref: any, create: () => any, deps?: DependencyList) {
   useLayoutEffect(
     () => {
       if (typeof ref === 'function') {
@@ -1035,23 +1069,24 @@ export function useImperativeHandle(ref: any, create: () => any, deps?: any[]) {
   )
 }
 
-export const useDebugValue = (_value?: any) => {}
+export const useDebugValue = <T>(_value: T, _format?: (value: T) => any): void => {}
 
-export function useEffectEvent<F extends (...args: any[]) => any>(fn: F): F {
+export function useEffectEvent<T extends Function>(callback: T): T
+export function useEffectEvent(fn: any): any {
   const ref = useRef(fn)
   useInsertionEffect(() => {
     ref.current = fn
   })
-  return useCallback(((...args: any[]) => ref.current(...args)) as F, [])
+  return useCallback((...args: any[]) => ref.current(...args), [])
 }
 
-export function useDeferredValue<V>(value: V, initial?: V): V {
+export function useDeferredValue<T>(value: T, initialValue?: T): T {
   const h = nextHook()
   const f = rendering!
   if (!last) {
-    if (initial !== undefined && !(rootLanes & L.Deferred)) {
+    if (initialValue !== undefined && !(rootLanes & L.Deferred)) {
       f.lanes |= L.Deferred
-      return (h.s = initial)
+      return (h.s = initialValue)
     }
     return (h.s = value)
   }
@@ -1066,7 +1101,11 @@ export function useDeferredValue<V>(value: V, initial?: V): V {
 }
 
 const inc = (x: number) => x + 1
-export function useSyncExternalStore<V>(subscribe: (cb: () => void) => () => void, getSnapshot: () => V, _getServerSnapshot?: () => V): V {
+export function useSyncExternalStore<Snapshot>(
+  subscribe: (onStoreChange: () => void) => () => void,
+  getSnapshot: () => Snapshot,
+  _getServerSnapshot?: () => Snapshot,
+): Snapshot {
   const value = getSnapshot()
   const [, force] = useReducer(inc, 0)
   const ref = useRef<any>(null)
@@ -1102,6 +1141,7 @@ export function useSyncExternalStore<V>(subscribe: (cb: () => void) => () => voi
 // Transitions and actions
 // ---------------------------------------------------------------------------------------------
 
+export function startTransition(scope: TransitionFunction): void
 export function startTransition(fn: () => any) {
   const prev = transition
   transition = true
@@ -1129,10 +1169,10 @@ export function startTransition(fn: () => any) {
   }
 }
 
-export function useTransition(): [boolean, (fn: () => any) => void] {
+export function useTransition(): [boolean, TransitionStartFunction] {
   // isPending is an optimistic update: true right away, reverted when the transition commits.
   const [pending, setPending] = useOptimistic(false)
-  const [, setError] = useState()
+  const [, setError] = useState<void>()
   const start = useCallback((fn: () => any) => {
     // Errors of the action surface in the nearest error boundary.
     const fail = (e: any) =>
@@ -1152,7 +1192,19 @@ export function useTransition(): [boolean, (fn: () => any) => void] {
   return [pending, start]
 }
 
-export function useActionState<S, P = any>(action: (state: S, payload: P) => S | Promise<S>, initial: S, _permalink?: string): [S, (payload: P) => void, boolean] {
+export function useActionState<State>(
+  action: (state: Awaited<State>) => State | Promise<State>,
+  initialState: Awaited<State>,
+  permalink?: string,
+): [state: Awaited<State>, dispatch: () => void, isPending: boolean]
+export function useActionState<State, Payload>(
+  action: (state: Awaited<State>, payload: Payload) => State | Promise<State>,
+  initialState: Awaited<State>,
+  permalink?: string,
+): [state: Awaited<State>, dispatch: (payload: Payload) => void, isPending: boolean]
+export function useActionState(action: any, initial: any, _permalink?: string): any {
+  type S = any
+  type P = any
   const [state, setState] = useState<S>(initial)
   const [pending, start] = useTransition()
   const ref = useRef<any>(null)
@@ -1178,13 +1230,13 @@ export function useActionState<S, P = any>(action: (state: S, payload: P) => S |
 // Roots
 // ---------------------------------------------------------------------------------------------
 
-export function createRoot(container: Element | DocumentFragment) {
+export function createRoot(container: Container): PublicRoot {
   const cur = mk(T.Root, null, null)
   const root: Root = { c: container, cur, el: null, pending: 0, suspended: 0, pinged: 0 }
   cur.node = root
   container.textContent = ''
   return {
-    render(element: any) {
+    render(element: ReactNode) {
       root.el = element
       scheduleUpdate(root.cur, requestLane())
     },
@@ -1196,7 +1248,9 @@ export function createRoot(container: Element | DocumentFragment) {
   }
 }
 
-export function flushSync<R>(fn?: () => R): R | undefined {
+export function flushSync<R>(fn: () => R): R
+export function flushSync(): void
+export function flushSync(fn?: () => any): any {
   const prev = S.ev
   const t = transition
   S.ev = L.Sync
@@ -1211,7 +1265,9 @@ export function flushSync<R>(fn?: () => R): R | undefined {
 }
 
 /** Test helper: runs `fn`, then waits until all scheduled rendering and effects have settled. */
-export async function act<R>(fn?: () => R | Promise<R>): Promise<R | undefined> {
+export function act<R>(fn: () => R | Promise<R>): Promise<R>
+export function act(): Promise<void>
+export async function act(fn?: () => any): Promise<any> {
   const r = fn && (await fn())
   do await new Promise((resolve) => setTimeout(resolve))
   while (roots.size || passiveRoot || macroQueued || microQueued)
