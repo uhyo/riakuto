@@ -4,8 +4,21 @@
 /**
  * Shared with the reconciler: `ev` is the lane forced while a DOM event handler runs.
  * `on`, when set (by the compat layer), sees every event before its handler does.
+ * `busy` tells whether a DOM event still has handlers to run, and `fl` (set by the reconciler)
+ * renders synchronous updates in a microtask: see `fire`.
  */
-export const S: { ev: number; on: ((e: Event) => void) | null } = { ev: 0, on: null }
+export const S: { ev: number; on: ((e: Event) => void) | null; busy: () => boolean; fl: () => void } = {
+  ev: 0,
+  on: null,
+  busy: () => (open = open.filter(([e, k]) => e[k] && e.eventPhase)).length > 0,
+  fl: () => {},
+}
+
+/**
+ * Events that are being dispatched and have handlers left to call, as `[event, key]`. The number
+ * of handlers left is kept on the event, under `_c` for the capture phase and `_n` for the rest.
+ */
+let open: [any, string][] = []
 
 const isArray = Array.isArray
 const HTML = 'http://www.w3.org/1999/xhtml'
@@ -69,9 +82,22 @@ const watch = (doc: any) => {
   }
 }
 
-const fire = (node: any, e: Event, id: string) => {
+// Updates made by the handlers of an event are batched as in React: all capture handlers, then
+// all the others, are each followed by one render, in a microtask after the last of them. (A
+// browser runs microtasks between the listeners of an event, so the microtask queued by the first
+// update would otherwise show a parent's handler the result of its child's.) The handlers on the
+// event's path are counted when the first one of a phase is called; `k` is where the count is kept.
+const fire = (node: any, e: any, id: string, k: string) => {
   const prev = S.ev
   S.ev = 1 // updates inside DOM event handlers are synchronous-priority
+  if (e[k] === undefined) {
+    e[k] = 0
+    for (const n of e.composedPath()) {
+      const l = n._l
+      if (l && (l[id] || l[id + '@']) && (k === '_c' || e.bubbles || n === e.target)) e[k]++
+    }
+    open.push([e, k])
+  }
   try {
     if (S.on) S.on(e)
     const l = node._l
@@ -79,15 +105,17 @@ const fire = (node: any, e: Event, id: string) => {
     if (l[id + '@']) l[id + '@'](e)
   } finally {
     S.ev = prev
+    e[k] = e.cancelBubble ? 0 : e[k] - 1
+    if (!S.busy()) S.fl()
     // The event will not reach the document: it was stopped, or it does not leave a shadow tree.
     if (e.cancelBubble || (!e.composed && node.getRootNode().host)) restore(e)
   }
 }
 function proxy(this: any, e: Event) {
-  return fire(this, e, e.type)
+  fire(this, e, e.type, '_n')
 }
 function proxyCapture(this: any, e: Event) {
-  return fire(this, e, e.type + '!')
+  fire(this, e, e.type + '!', '_c')
 }
 
 function setProp(node: any, key: string, value: any, old: any) {

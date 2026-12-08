@@ -173,15 +173,22 @@ const flushInterleaved = () => {
   }
 }
 
-const ensureScheduled = (root: Root) => {
-  roots.add(root)
+/** Renders synchronous updates in a microtask. */
+const micro = (S.fl = () => {
   if (!microQueued) {
     microQueued = true
     queueMicrotask(() => {
       microQueued = false
-      flush(true)
+      // Between the handlers of a DOM event, rendering waits for the last one, which calls `S.fl`.
+      // The macrotask is the safety net for an event that something else stopped on its way.
+      if (S.busy()) requestMacro()
+      else flush(true)
     })
   }
+})
+const ensureScheduled = (root: Root) => {
+  roots.add(root)
+  micro()
 }
 const tick = () => {
   macroQueued = false

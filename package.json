@@ -59,7 +59,8 @@
     "test:unit": "vitest run --project unit",
     "test:compat": "vitest run --project compat",
     "test:react": "vitest run --project react",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "test:browser": "node scripts/browser.mjs"
   },
   "devDependencies": {
     "@reduxjs/toolkit": "^2.16.0",
@@ -70,6 +71,7 @@
     "esbuild": "^0.28.2",
     "jotai": "^3.1.0",
     "jsdom": "^31.0.1",
+    "playwright": "^1.63.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-error-boundary": "^6.1.7",

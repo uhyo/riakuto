@@ -223,3 +223,97 @@ describe('custom elements', () => {
     expect(c.innerHTML).toBe('<button is="x-button">b</button>')
   })
 })
+
+// What makes these interesting is the microtasks a browser runs between the listeners of an event.
+// jsdom does not do that for a scripted click, so the real check is `npm run test:browser`.
+describe('one event, one render', () => {
+  it('renders once for all the handlers of an event, after the last one', async () => {
+    const seen: string[] = []
+    let renders = 0
+    function App() {
+      const [a, setA] = useState(0)
+      const [b, setB] = useState(0)
+      const [k, setK] = useState(0)
+      renders++
+      const look = () => seen.push(document.querySelector('button')!.textContent!)
+      return (
+        <div
+          onClickCapture={() => setK(k + 1)}
+          onClick={() => {
+            look()
+            setB(b + 1)
+          }}
+        >
+          <button
+            onClick={() => {
+              look()
+              setA(a + 1)
+            }}
+          >
+            {a},{b},{k}
+          </button>
+        </div>
+      )
+    }
+    const { c } = await mount(<App />)
+    renders = 0
+    await click(c.querySelector('button'))
+    expect(seen).toEqual(['0,0,0', '0,0,0'])
+    expect(c.textContent).toBe('1,1,1')
+    expect(renders).toBe(1)
+  })
+
+  it('renders when a handler stops the event', async () => {
+    function App() {
+      const [n, set] = useState(0)
+      return (
+        <div onClick={() => set(100)}>
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              set(n + 1)
+            }}
+          >
+            {n}
+          </button>
+        </div>
+      )
+    }
+    const { c } = await mount(<App />)
+    await click(c.querySelector('button'))
+    expect(c.textContent).toBe('1')
+  })
+
+  it('counts an event dispatched from inside a handler as part of the outer one', async () => {
+    const seen: string[] = []
+    let renders = 0
+    function App() {
+      const [a, setA] = useState(0)
+      const [b, setB] = useState(0)
+      renders++
+      return (
+        <>
+          <button
+            id="outer"
+            onClick={() => {
+              document.getElementById('inner')!.click()
+              seen.push(document.body.textContent!)
+              setB(b + 1)
+            }}
+          >
+            {b}
+          </button>
+          <button id="inner" onClick={() => setA(a + 1)}>
+            {a}
+          </button>
+        </>
+      )
+    }
+    const { c } = await mount(<App />)
+    renders = 0
+    await click(c.querySelector('#outer'))
+    expect(seen).toEqual(['00'])
+    expect(c.textContent).toBe('11')
+    expect(renders).toBe(1)
+  })
+})
