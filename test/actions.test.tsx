@@ -1,0 +1,128 @@
+import { expect, test } from 'vitest'
+import { act, ErrorBoundary, startTransition, useActionState, useFormStatus, useOptimistic, useState, useTransition } from 'riakuto'
+import { deferred, mount, tick } from './util'
+
+test('async transition: isPending stays true and state is held until the action finishes', async () => {
+  const d = deferred()
+  let go: any
+  function App() {
+    const [n, setN] = useState(0)
+    const [pending, start] = useTransition()
+    go = () => start(async () => {
+      setN(1)
+      await d.promise
+      startTransition(() => setN(2))
+    })
+    return <p>{n}{pending ? ' pending' : ''}</p>
+  }
+  const { c } = await mount(<App />)
+  await act(() => go())
+  expect(c.textContent).toBe('0 pending')
+  await act(() => d.resolve())
+  expect(c.textContent).toBe('2')
+})
+
+test('useOptimistic shows the optimistic value until the action settles', async () => {
+  const d = deferred()
+  let send: any
+  function App() {
+    const [messages, setMessages] = useState(['a'])
+    const [optimistic, add] = useOptimistic(messages, (s: string[], m: string) => [...s, m + '?'])
+    send = (m: string) => startTransition(async () => {
+      add(m)
+      await d.promise
+      startTransition(() => setMessages((s) => [...s, m]))
+    })
+    return <p>{optimistic.join(',')}</p>
+  }
+  const { c } = await mount(<App />)
+  await act(() => send('b'))
+  expect(c.textContent).toBe('a,b?')
+  await act(() => d.resolve())
+  expect(c.textContent).toBe('a,b')
+})
+
+test('useOptimistic reverts when the action fails', async () => {
+  const d = deferred()
+  let like: any
+  function App() {
+    const [liked] = useState(false)
+    const [optimistic, set] = useOptimistic(liked)
+    const [, start] = useTransition()
+    like = () => start(async () => { set(true); await d.promise })
+    return <p>{String(optimistic)}</p>
+  }
+  const { c } = await mount(<ErrorBoundary fallback={(e: Error) => 'error: ' + e.message}><App /></ErrorBoundary>)
+  await act(() => like())
+  expect(c.textContent).toBe('true')
+  await act(() => d.reject(new Error('failed')))
+  expect(c.textContent).toBe('error: failed')
+})
+
+test('useActionState queues calls and exposes pending', async () => {
+  const gates = [deferred(), deferred()]
+  let i = 0
+  let run: any
+  function App() {
+    const [state, dispatch, pending] = useActionState(async (prev: number, add: number) => {
+      await gates[i++].promise
+      return prev + add
+    }, 0)
+    run = dispatch
+    return <p>{state}{pending ? ' pending' : ''}</p>
+  }
+  const { c } = await mount(<App />)
+  await act(() => { run(1); run(10) })
+  expect(c.textContent).toBe('0 pending')
+  await act(() => gates[0].resolve())
+  expect(c.textContent).toBe('0 pending')
+  await act(() => gates[1].resolve())
+  expect(c.textContent).toBe('11')
+})
+
+test('form actions, useFormStatus and formAction', async () => {
+  const d = deferred()
+  const calls: string[] = []
+  function Status() {
+    const { pending, data } = useFormStatus()
+    return <span>{pending ? 'sending ' + data!.get('name') : 'idle'}</span>
+  }
+  function App() {
+    return (
+      <form action={async (data: FormData) => { calls.push('save ' + data.get('name')); await d.promise }}>
+        <input name="name" defaultValue="x" />
+        <Status />
+        <button id="save">save</button>
+        <button id="other" formAction={() => { calls.push('other') }}>other</button>
+      </form>
+    )
+  }
+  const { c } = await mount(<App />)
+  const input = c.querySelector('input')!
+  input.value = 'bob'
+  await act(() => c.querySelector<HTMLButtonElement>('#other')!.click())
+  expect(calls).toEqual(['other'])
+  input.value = 'bob'
+  await act(() => c.querySelector<HTMLButtonElement>('#save')!.click())
+  expect(calls).toEqual(['other', 'save bob'])
+  expect(c.querySelector('span')!.textContent).toBe('sending bob')
+  await act(() => d.resolve())
+  expect(c.querySelector('span')!.textContent).toBe('idle')
+  expect(input.value).toBe('x')
+})
+
+test('useActionState as a form action', async () => {
+  function App() {
+    const [count, action, pending] = useActionState(async (prev: number, data: FormData) => {
+      await tick()
+      return prev + Number(data.get('by'))
+    }, 0)
+    return <form action={action}><input name="by" defaultValue="2" /><button>{count}{pending ? '…' : ''}</button></form>
+  }
+  const { c } = await mount(<App />)
+  c.querySelector('button')!.click()
+  await Promise.resolve()
+  expect(c.querySelector('button')!.textContent).toBe('0…')
+  await act()
+  expect(c.querySelector('button')!.textContent).toBe('2')
+})
