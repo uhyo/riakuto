@@ -2,6 +2,7 @@
 // riakuto/compat. It covers what jsdom cannot show: a browser runs microtasks between the
 // listeners of an event, and it moves the caret when a value is written.
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 
 declare global {
@@ -32,6 +33,34 @@ function Batching() {
       <button id="batch" onClick={() => setA(a + 1)}>
         {a},{b},{k}
       </button>
+    </div>
+  )
+}
+
+/** The same through a portal: the button is in the body, its React parent is not on its DOM path. */
+function PortalBatching() {
+  const [a, setA] = useState(0)
+  const [b, setB] = useState(0)
+  const [k, setK] = useState(0)
+  const [enters, setEnters] = useState(0)
+  renders++
+  return (
+    <div
+      onClickCapture={() => setK(k + 1)}
+      onClick={(e) => {
+        window.report.portalParentSaw = document.getElementById('portal')!.textContent
+        window.report.portalRendersInBetween = renders
+        window.report.portalCurrentTarget = e.currentTarget.tagName
+        setB(b + 1)
+      }}
+      onFocus={() => setEnters(enters + 1)}
+    >
+      {createPortal(
+        <button id="portal" onClick={() => setA(a + 1)}>
+          {a},{b},{k},{enters}
+        </button>,
+        document.body,
+      )}
     </div>
   )
 }
@@ -93,6 +122,7 @@ function Controls() {
 createRoot(document.getElementById('root')!).render(
   <>
     <Batching />
+    <PortalBatching />
     <Stopped />
     <Controls />
   </>,

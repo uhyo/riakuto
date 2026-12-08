@@ -1,5 +1,6 @@
 // DOM host: element creation, prop diffing and events.
-// Events use native listeners attached directly to the node (no synthetic event system).
+// Events use native listeners attached directly to the node (no synthetic event system). The one
+// place where React's event path leaves the DOM tree, a portal, is handled by `down` and `up`.
 
 /**
  * Shared with the reconciler: `ev` is the lane forced while a DOM event handler runs.
@@ -19,6 +20,8 @@ export const S: { ev: number; on: ((e: Event) => void) | null; busy: () => boole
  * of handlers left is kept on the event, under `_c` for the capture phase and `_n` for the rest.
  */
 let open: [any, string][] = []
+
+export const report = (e: any) => (typeof reportError === 'function' ? reportError(e) : console.error(e))
 
 const isArray = Array.isArray
 const HTML = 'http://www.w3.org/1999/xhtml'
@@ -92,7 +95,7 @@ const fire = (node: any, e: any, id: string, k: string) => {
   S.ev = 1 // updates inside DOM event handlers are synchronous-priority
   if (e[k] === undefined) {
     e[k] = 0
-    for (const n of e.composedPath()) {
+    for (const n of [...e.composedPath(), ...(e._x || [])]) {
       const l = n._l
       if (l && (l[id] || l[id + '@']) && (k === '_c' || e.bubbles || n === e.target)) e[k]++
     }
@@ -116,6 +119,49 @@ function proxy(this: any, e: Event) {
 }
 function proxyCapture(this: any, e: Event) {
   fire(this, e, e.type + '!', '_c')
+}
+
+// Portals. An event that starts inside a portal also visits the React ancestors of the portal,
+// which the DOM does not know about. Each top-level node of a portal points to the DOM parent it
+// would have without the portal (`_o`). Once a portal exists, a capture listener on the document
+// (`down`) sees every event first and finds the nodes that are on the React path only, `e._x`,
+// from the inside out. It calls their capture handlers itself and leaves `up` on the portal's
+// container, which calls the others when the event bubbles out of the portal. The DOM path is
+// served by the native listeners as always.
+const types = new Set<string>()
+const docs = new Set<any>()
+export const adopt = (node: any, owner: any) => {
+  node._o = owner
+  docs.add((node = node.ownerDocument))
+  for (const t of types) node.addEventListener(t, down, true)
+}
+const pass = (n: any, e: any, id: string, k: string) => {
+  const l = n._l
+  if (l && (l[id] || l[id + '@']) && !e.cancelBubble) {
+    Object.defineProperty(e, 'currentTarget', { value: n, configurable: true })
+    try {
+      fire(n, e, id, k)
+    } catch (err) {
+      report(err)
+    }
+    delete e.currentTarget
+  }
+}
+const down = (e: any) => {
+  const path = e.composedPath()
+  const x: any[] = (e._x = [])
+  path.forEach((n: any, i: number) => {
+    if (n._o) {
+      path[i + 1].addEventListener(e.type, up)
+      for (n = n._o; n && !path.includes(n); n = n._o || n.parentNode || n.host) x.push(n)
+    }
+  })
+  for (let i = x.length; i--; ) pass(x[i], e, e.type + '!', '_c')
+}
+// It stays on the container, so it can be called for any event, and by several containers for one.
+const up = (e: any) => {
+  if (e.bubbles) for (const n of e._x || []) pass(n, e, e.type, '_n')
+  e._x = []
 }
 
 function setProp(node: any, key: string, value: any, old: any) {
@@ -152,6 +198,10 @@ function setProp(node: any, key: string, value: any, old: any) {
     listeners[id + slot] = typeof value === 'function' ? value : null
     if (!had !== !(listeners[id] || listeners[id + '@']))
       node[had ? 'removeEventListener' : 'addEventListener'](name, capture ? proxyCapture : proxy, capture)
+    if (!types.has(name)) {
+      types.add(name)
+      for (const d of docs) d.addEventListener(name, down, true)
+    }
   } else if (typeof value !== 'function' || custom) {
     if (node.localName === 'select' && /alue$/.test(key)) {
       // value / defaultValue of a select: its options exist by now (children are built first).

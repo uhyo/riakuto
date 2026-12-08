@@ -33,6 +33,21 @@ async function run(page, name) {
   }, before)
   got.batchingResult = await text('batch')
 
+  // The same when the handlers are on both sides of a portal. The click also focuses the button,
+  // which its React parent hears about as well.
+  const beforePortal = await page.evaluate(() => window.report.renders())
+  await page.click('#portal')
+  got.portal = await page.evaluate((before) => {
+    const r = window.report
+    return {
+      parentSaw: r.portalParentSaw,
+      rendersInBetween: r.portalRendersInBetween - before,
+      renders: r.renders() - before,
+      currentTarget: r.portalCurrentTarget,
+    }
+  }, beforePortal)
+  got.portalResult = await text('portal')
+
   // React never sees an event that is stopped below its root; riakuto must still render what its handler did.
   await page.click('#stopped')
   if (name === 'riakuto') {
@@ -75,6 +90,8 @@ async function run(page, name) {
 const expected = {
   batching: { parentSaw: '0,0,1', rendersInBetween: 1, renders: 2 },
   batchingResult: '1,1,1',
+  portal: { parentSaw: '0,0,1,1', rendersInBetween: 2, renders: 3, currentTarget: 'DIV' },
+  portalResult: '1,1,1,1',
   caret: ['aXYbcd', 3],
   locked: 'fixed',
   number: '1.05',

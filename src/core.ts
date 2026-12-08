@@ -8,7 +8,7 @@
 //   Only non-urgent lanes are time-sliced.
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
 import { ELEMENT, PORTAL, Fragment, Suspense, StrictMode, Profiler, ErrorBoundary, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
-import { S, createNode, updateProps } from './dom'
+import { S, adopt, createNode, report, updateProps } from './dom'
 import { Form } from './form'
 import type {
   ActionDispatch,
@@ -124,8 +124,6 @@ let actionLane = 0
 let actionCount = 0
 let actionThenable: Promise<void> | null = null
 let actionDone: () => void
-
-const report = (e: any) => (typeof reportError === 'function' ? reportError(e) : console.error(e))
 
 const tLane = () => {
   if (actionLane) return actionLane
@@ -336,9 +334,11 @@ function handleThrow(e: any) {
 // Render phase
 // ---------------------------------------------------------------------------------------------
 
-const hostAt = (f: Fiber): any => {
-  for (;; f = f.parent!) if (f.tag < 3) return f.tag ? f.node : f.node.c
+const hostFiber = (f: Fiber) => {
+  while (f.tag > 2) f = f.parent!
+  return f
 }
+const hostAt = (f: Fiber): any => ((f = hostFiber(f)).tag ? f.node : f.node.c)
 
 const tagOf = (type: any, props: any): number => {
   const t =
@@ -671,9 +671,12 @@ const completeUnit = (f: Fiber) => {
 // Commit phase
 // ---------------------------------------------------------------------------------------------
 
-const insert = (f: Fiber, parent: any, before: any) => {
-  if (f.tag === T.Host || f.tag === T.Text) parent.insertBefore(f.node, before)
-  else if (f.tag !== T.Portal) for (let c = f.child; c; c = c.sibling) insert(c, parent, before)
+/** `owner`: for what goes into a portal, the DOM parent that the portal itself has (for events). */
+const insert = (f: Fiber, parent: any, before: any, owner?: any) => {
+  if (f.tag === T.Host || f.tag === T.Text) {
+    parent.insertBefore(f.node, before)
+    if (owner) adopt(f.node, owner)
+  } else if (f.tag !== T.Portal) for (let c = f.child; c; c = c.sibling) insert(c, parent, before, owner)
 }
 
 const hostSibling = (f: Fiber): any => {
@@ -770,7 +773,10 @@ function unmount(f: Fiber, host: any) {
   const own = f.tag === T.Host || f.tag === T.Text
   if (f.tag === T.Host) detachRef(f)
   for (let c = f.child; c; c = c.sibling) unmount(c, f.tag === T.Portal ? f.node : own ? null : host)
-  if (own && host) host.removeChild(f.node)
+  if (own && host) {
+    host.removeChild(f.node)
+    f.node._o = 0 // no longer in a portal
+  }
 }
 
 const toggle = (f: Fiber, hide: boolean) => {
@@ -807,7 +813,8 @@ function mutate(f: Fiber) {
   const flags = f.flags
   const cur = f.alt
   if (flags & F.Placement) {
-    insert(f, hostAt(f.parent!), hostSibling(f))
+    const h = hostFiber(f.parent!)
+    insert(f, hostAt(h), hostSibling(f), h.tag === T.Portal && hostAt(h.parent!))
     f.flags &= ~F.Placement
   }
   if (flags & F.Ref && cur) detachRef(cur)
