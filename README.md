@@ -51,6 +51,35 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
   does not hold back an unrelated one. (React batches all pending transitions together.)
 - Everything is exported from the single `riakuto` entry point (no `react-dom` split).
 
+## TypeScript
+
+riakuto ships its own types; do not install `@types/react` for an application written against `riakuto`. With
+`"jsxImportSource": "riakuto"`, JSX is fully checked: elements, attributes, event handlers, `style`, refs and children.
+
+The type names are React's (`ReactNode`, `FC`, `ComponentProps`, `Ref`, `CSSProperties`, `HTMLAttributes`,
+`ChangeEvent`, `MouseEventHandler`, …), all exported from `riakuto`, so code written against `@types/react` usually
+compiles after changing the import. What differs follows from the differences above:
+
+- **Events are native.** `MouseEvent<T>` and the other event types are the browser's event with `currentTarget`
+  narrowed to the element, so everything a DOM event has is there and `nativeEvent`, `persist()` and
+  `isDefaultPrevented()` are not.
+- **No class types** (`Component`, `ComponentClass`, lifecycles). `ComponentType<P>` is `FunctionComponent<P>`.
+- **`CSSProperties` comes from the DOM types** of your TypeScript version rather than from `csstype`: property names
+  are checked, values are `string | number`, and `--custom` properties are allowed.
+- `suppressHydrationWarning` and `suppressContentEditableWarning` do not exist.
+
+Custom elements are declared by augmenting `JSX.IntrinsicElements`:
+
+```ts
+declare module 'riakuto' {
+  namespace JSX {
+    interface IntrinsicElements {
+      'my-counter': HTMLAttributes<HTMLElement> & RefAttributes<HTMLElement> & { step?: number }
+    }
+  }
+}
+```
+
 ## Using libraries written for React: `riakuto/compat`
 
 Alias the React packages to the compat entry points and existing libraries run on riakuto:
@@ -77,7 +106,12 @@ export default {
 }
 ```
 
-Keep `@types/react` for types. The compat layer adds about 1.5 kB on top of the core and provides:
+Keep `@types/react` (and `@types/react-dom`) for types when you use compat: the aliases only exist in the bundler, so
+TypeScript still resolves `react` to `@types/react`, which is also what the declaration files of every React library
+import. The compat entry points therefore do not try to describe themselves as React; the few places where compat
+differs at runtime are listed under the known gaps below.
+
+The compat layer adds about 1.5 kB on top of the core and provides:
 
 - **Class components**, as a shim that lives only in compat: `Component`, `PureComponent`, `setState`, `forceUpdate`,
   `componentDidMount` / `DidUpdate` / `WillUnmount`, `shouldComponentUpdate`, `contextType`, `defaultProps`,
@@ -105,7 +139,6 @@ Known gaps in compat. The first three are pinned by a test that must fail until 
 - `<Activity>` and `<ViewTransition>`
 - Document metadata hoisting (`<title>`, `<meta>`, `<link>`), stylesheet precedence, resource preloading
 - Disconnecting layout effects while a Suspense boundary hides its content
-- Precise public TypeScript types (JSX is currently loosely typed)
 - StrictMode double-invocation and other development-only warnings
 
 ## Development
@@ -113,7 +146,7 @@ Known gaps in compat. The first three are pinned by a test that must fail until 
 ```sh
 npm install
 npm test            # all three test projects (see below)
-npm run typecheck
+npm run typecheck   # also runs the type tests (see below)
 npm run size:check  # bundle sizes against their budgets
 npm run build       # emits dist/
 npm run smoke       # bundles an app against dist/ with react aliased to riakuto/compat
@@ -129,9 +162,20 @@ npm run smoke       # bundles an app against dist/ with react aliased to riakuto
   describes React's actual behaviour; the compat run proves riakuto matches it. `npm run test:compat` and
   `npm run test:react` run one side only.
 
+Types are tested by `npm run typecheck`, in `test/types`:
+
+- `api.tsx`, `jsx.tsx`, `custom-elements.tsx`: assertions about riakuto's own types, with `@ts-expect-error` for
+  what must not compile.
+- `react-parity.ts`: riakuto's JSX tables against the installed `@types/react`. Same elements, and every prop React
+  accepts is accepted by riakuto unless the file lists it as deliberately unsupported.
+- `portable/app.tsx`: an application written against `@types/react`, checked once as is and once with `react`
+  resolved to riakuto. Like the conformance suite, the first run proves the file is valid React and the second that
+  riakuto accepts it unchanged.
+
 When riakuto knowingly differs, write the test with `knownGap(...)` from `test/conformance/util.tsx`: it must pass
 on React and fail on riakuto, so closing the gap turns the suite red until the marker is removed.
 
 Source layout: `src/core.ts` (reconciler, scheduler, hooks), `src/dom.ts` (DOM props and events),
-`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/compat/` (the React aliases
+`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/types.ts` (public types of the
+core API), `src/dom-types.ts` (JSX elements, attributes and events), `src/compat/` (the React aliases
 and the class component shim).

@@ -51,7 +51,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.compat-tests.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.compat-tests.json && npm run typecheck:portable",
+    "typecheck:portable": "tsc -p test/types/portable/tsconfig.react.json && tsc -p test/types/portable/tsconfig.riakuto.json",
     "test": "vitest run",
     "size": "node scripts/size.mjs",
     "size:check": "node scripts/size.mjs --check",

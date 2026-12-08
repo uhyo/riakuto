@@ -216,7 +216,7 @@ test('ErrorBoundary catches render errors and can reset', async () => {
   const onError = vi.fn()
   const Bomb = () => { if (fail) throw new Error('boom'); return <span>fine</span> }
   const { c } = await mount(
-    <ErrorBoundary onError={onError} fallback={(e: Error, reset: () => void) => <button onClick={reset}>{e.message}</button>}>
+    <ErrorBoundary onError={onError} fallback={(e, reset) => <button onClick={reset}>{(e as Error).message}</button>}>
       <Bomb />
     </ErrorBoundary>,
   )
@@ -234,8 +234,8 @@ test('ErrorBoundary catches errors thrown by effects and rejected promises', asy
   const Reader = () => use(rejected)
   const { c } = await mount(
     <>
-      <ErrorBoundary fallback={(e: Error) => e.message}><Bomb /></ErrorBoundary>
-      <ErrorBoundary fallback={(e: Error) => e.message}><Reader /></ErrorBoundary>
+      <ErrorBoundary fallback={(e) => (e as Error).message}><Bomb /></ErrorBoundary>
+      <ErrorBoundary fallback={(e) => (e as Error).message}><Reader /></ErrorBoundary>
     </>,
   )
   expect(c.textContent).toBe('latenope')
