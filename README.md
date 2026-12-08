@@ -2,7 +2,7 @@
 
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
-- **Small.** The whole library (core, DOM renderer, hooks, actions) is about **7.9 kB** min+gzip (`npm run size`).
+- **Small.** The whole library (core, DOM renderer, hooks, actions) is about **8.8 kB** min+gzip (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
 - **Async React first.** `use`, Suspense, async transitions, `useOptimistic`, `useActionState` and form actions
@@ -39,14 +39,18 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Concurrent rendering: time slicing, interruption, lanes, update rebasing, `startTransition`, `useTransition`, `useDeferredValue` | ✅ |
 | Suspense with `use(promise)`; hidden-not-unmounted content when an urgent update suspends; sibling pre-rendering | ✅ |
 | Async transitions (actions), `useOptimistic`, `useActionState`, `<form action>`, `formAction`, `useFormStatus` | ✅ |
+| Form controls: controlled and uncontrolled inputs, radio groups, `<select>`, `defaultValue`, form reset | ✅ |
+| Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
 | `flushSync`, `act` | ✅ |
 
 ### Deliberate differences from React
 
 - **Error boundaries are a component**, since there are no classes:
   `<ErrorBoundary fallback={(error, reset) => …} onError={…}>`.
-- **Native events.** Handlers receive the native DOM event. `onChange` on inputs and textareas maps to the `input` event and
-  `onFocus`/`onBlur` bubble, as in React.
+- **Native events.** Handlers receive the native DOM event. `onChange` maps to the `input` event (to `change` on a
+  `<select>`), so it fires on every edit as in React, and `onFocus`/`onBlur` bubble. Everything else is the browser's
+  own event: `onMouseEnter` has the entered element as its `target`, `onLoad` does not bubble, and so on.
+  Updates are still batched per event as in React: the handlers of one event are followed by one render.
 - **Transitions run in parallel.** Each transition renders on its own lane, so one that is waiting for data
   does not hold back an unrelated one. (React batches all pending transitions together.)
 - Everything is exported from the single `riakuto` entry point (no `react-dom` split).
@@ -138,7 +142,6 @@ Known gaps in compat. The first three are pinned by a test that must fail until 
 - Server rendering, hydration and Server Components
 - `<Activity>` and `<ViewTransition>`
 - Document metadata hoisting (`<title>`, `<meta>`, `<link>`), stylesheet precedence, resource preloading
-- Disconnecting layout effects while a Suspense boundary hides its content
 - StrictMode double-invocation and other development-only warnings
 
 ## Development
@@ -150,6 +153,7 @@ npm run typecheck   # also runs the type tests (see below)
 npm run size:check  # bundle sizes against their budgets
 npm run build       # emits dist/
 npm run smoke       # bundles an app against dist/ with react aliased to riakuto/compat
+npm run test:browser  # real clicks and typing in Chromium (once: npx playwright install chromium)
 ```
 
 ### Tests
@@ -161,6 +165,10 @@ npm run smoke       # bundles an app against dist/ with react aliased to riakuto
   run once on real React and once with `react` aliased to `riakuto/compat`. The React run proves that a test
   describes React's actual behaviour; the compat run proves riakuto matches it. `npm run test:compat` and
   `npm run test:react` run one side only.
+
+`npm run test:browser` runs `test/browser/app.tsx` in Chromium, again on both React and riakuto/compat, for what
+jsdom cannot show: a browser runs microtasks between the listeners of one event (which is what update batching has
+to get right), and it moves the caret when a value is written.
 
 Types are tested by `npm run typecheck`, in `test/types`:
 

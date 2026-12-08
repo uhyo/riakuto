@@ -32,6 +32,7 @@
   "exclude": [
     "test/conformance",
     "test/ecosystem",
+    "test/browser",
     "test/types/portable"
   ]
 }

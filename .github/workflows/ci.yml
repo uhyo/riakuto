@@ -28,3 +28,6 @@ jobs:
       - run: npm run size:check
       - run: npm run build
       - run: npm run smoke
+      # Real clicks and key presses in Chromium, on both React and riakuto/compat.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser

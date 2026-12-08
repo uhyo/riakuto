@@ -123,12 +123,41 @@ export const forwardRef =
 
 export const lazy = <T extends JSXElementConstructor<any>>(load: () => Promise<{ default: T }>): LazyExoticComponent<T> => (<any>{ $$typeof: LAZY, _l: load, _p: null, _s: 0, _r: null })
 
-const flat = (c: any, out: any[]): any[] => {
-  if (Array.isArray(c)) for (const x of c) flat(x, out)
-  else if (c != null && typeof c !== 'boolean') out.push(c)
+// Children: keys are assigned the way React does it, so that what a component maps over keeps its
+// identity. A child at index 2 of an array at index 1 is `.1:2`, an explicit key `k` is `.$k`,
+// and a key set by the callback goes in front: `new/.$k`.
+const escapeSlash = (key: string) => key.replace(/\/+/g, '$&/')
+const keyOf = (c: any, i: number): string =>
+  c && typeof c === 'object' && c.key != null ? '$' + ('' + c.key).replace(/[=:]/g, (m) => (m === '=' ? '=0' : '=2')) : i.toString(36)
+
+function walk(c: any, out: any[], prefix: string, name: string, fn: (child: any) => any) {
+  if (c == null || typeof c === 'boolean') c = null
+  else if (typeof c === 'object' && c.$$typeof !== ELEMENT && c.$$typeof !== PORTAL) {
+    if (!c[Symbol.iterator]) throw Error('Objects are not valid as a child')
+    let i = 0
+    for (const x of c) walk(x, out, prefix, (name ? name + ':' : '.') + keyOf(x, i++), fn)
+    return
+  }
+  let m = fn(c)
+  name ||= '.' + keyOf(c, 0)
+  if (Array.isArray(m)) walk(m, out, escapeSlash(name) + '/', '', (x) => x)
+  else if (m != null) {
+    if (isValidElement(m)) m = jsx(m.type, m.props, prefix + (m.key != null && (!c || c.key !== m.key) ? escapeSlash(m.key) + '/' : '') + name)
+    out.push(m)
+  }
+}
+const map = (c: any, fn: (child: any, i: number) => any, self?: any) => {
+  if (c == null) return c
+  const out: any[] = []
+  let i = 0
+  walk(c, out, '', '', (x) => fn.call(self, x, i++))
   return out
 }
-const toArray = (c: any) => flat(c, [])
+const count = (c: any) => {
+  let n = 0
+  map(c, () => void n++)
+  return n
+}
 type Rendered<T> = Exclude<T, boolean | null | undefined>
 export const Children: {
   toArray(children: ReactNode | ReactNode[]): Rendered<ReactNode>[]
@@ -137,10 +166,10 @@ export const Children: {
   count(children: any): number
   only<C>(children: C): C extends any[] ? never : C
 } = {
-  toArray,
-  map: (c: any, fn: (child: any, i: number) => any) => (c == null ? c : toArray(c).map(fn)),
-  forEach: (c: any, fn: (child: any, i: number) => void) => toArray(c).forEach(fn),
-  count: (c: any) => toArray(c).length,
+  toArray: (c: any) => map(c, (x) => x) || [],
+  map,
+  forEach: (c: any, fn: (child: any, i: number) => void, self?: any) => void map(c, fn, self),
+  count,
   only: (c: any): any => {
     if (!isValidElement(c)) throw Error('Children.only expects a single element')
     return c
