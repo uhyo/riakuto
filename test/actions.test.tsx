@@ -52,7 +52,7 @@ test('useOptimistic reverts when the action fails', async () => {
     like = () => start(async () => { set(true); await d.promise })
     return <p>{String(optimistic)}</p>
   }
-  const { c } = await mount(<ErrorBoundary fallback={(e: Error) => 'error: ' + e.message}><App /></ErrorBoundary>)
+  const { c } = await mount(<ErrorBoundary fallback={(e) => 'error: ' + (e as Error).message}><App /></ErrorBoundary>)
   await act(() => like())
   expect(c.textContent).toBe('true')
   await act(() => d.reject(new Error('failed')))

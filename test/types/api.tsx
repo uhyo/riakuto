@@ -270,12 +270,21 @@ function Components() {
       {/* @ts-expect-error Card takes no render prop */}
       <Card title="t">{() => 1}</Card>
       <Generic items={[1, 2]} render={(n) => n.toFixed()} />
-      <ErrorBoundary fallback={(error, reset) => <button onClick={reset}>{String(error)}</button>} onError={(e) => console.log(e)}>
+      <ErrorBoundary
+        fallback={(error, reset) => {
+          // Anything can be thrown, so the error has to be narrowed before use.
+          is<unknown>()(error)
+          return <button onClick={reset}>{error instanceof Error ? error.message : String(error)}</button>
+        }}
+        onError={(e) => is<unknown>()(e)}
+      >
         <Profiler id="p" onRender={() => {}}>
           <Fragment key="f">x</Fragment>
         </Profiler>
       </ErrorBoundary>
       <ErrorBoundary fallback="failed">x</ErrorBoundary>
+      {/* @ts-expect-error the error is unknown, not an Error */}
+      <ErrorBoundary fallback={(e: Error) => e.message} />
       {/* @ts-expect-error objects are not renderable */}
       <p>{{ a: 1 }}</p>
     </StrictMode>

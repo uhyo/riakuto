@@ -117,8 +117,8 @@ export interface SuspenseProps {
 export interface ErrorBoundaryProps {
   children?: ReactNode | undefined
   /** Shown instead of the content after an error. A function receives the error and a `reset` that retries the content. */
-  fallback?: ReactNode | ((error: any, reset: () => void) => ReactNode)
-  onError?: ((error: any) => void) | undefined
+  fallback?: ReactNode | ((error: unknown, reset: () => void) => ReactNode)
+  onError?: ((error: unknown) => void) | undefined
 }
 export type ProfilerOnRenderCallback = (
   id: string,
