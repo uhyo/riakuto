@@ -39,7 +39,7 @@ interface Fiber {
   type: any
   key: string | null
   props: any
-  /** Func: hook list. Host: ref cleanup. Susp: truthy while showing the fallback. Off: hidden base lanes. Err: `{error}`. */
+  /** Func: hook list. Susp: truthy while showing the fallback. Off: hidden base lanes. Err: `{error}`. */
   state: any
   /** Host/Text: DOM node. Root: the Root. Portal: container. Err: shared instance. */
   node: any
@@ -724,21 +724,25 @@ const runCreate = (f: Fiber, t: number) => {
         }
 }
 
+// The ref a node is attached to, and its cleanup, are kept on the node (`_r`): detaching is then
+// safe to ask for twice, which happens when hidden content is unmounted.
 const detachRef = (f: Fiber) => {
-  const r = f.props.ref
-  const cleanup = f.state
-  if (cleanup) {
-    f.state = null
-    cleanup()
-  } else if (typeof r === 'function') r(null)
-  else if (r) r.current = null
+  const n = f.node
+  const a = n._r
+  if (a) {
+    n._r = 0
+    if (typeof a[1] === 'function') a[1]()
+    else if (typeof a[0] === 'function') a[0](null)
+    else a[0].current = null
+  }
 }
 const attachRef = (f: Fiber) => {
+  const n = f.node
   const r = f.props.ref
-  if (typeof r === 'function') {
-    const c = r(f.node)
-    f.state = typeof c === 'function' ? c : null
-  } else if (r) r.current = f.node
+  let c
+  if (typeof r === 'function') c = r(n)
+  else if (r) r.current = n
+  n._r = r && [r, c]
 }
 
 function unmount(f: Fiber, host: any) {
@@ -764,10 +768,23 @@ function unmount(f: Fiber, host: any) {
 
 const toggle = (f: Fiber, hide: boolean) => {
   for (let c = f.child; c; c = c.sibling) {
-    if (c.tag === T.Host) c.node.style.display = hide ? 'none' : ((c.props.style && c.props.style.display) ?? '')
+    if (c.tag === T.Host) c.node.style.setProperty('display', hide ? 'none' : ((c.props.style && c.props.style.display) ?? ''), hide ? 'important' : '')
     else if (c.tag === T.Text) c.node.data = hide ? '' : c.props
     else if (c.tag !== T.Portal && !(c.tag === T.Off && c.state)) toggle(c, hide)
   }
+}
+
+/**
+ * Hidden content is disconnected as if it were unmounted: layout effects are cleaned up and refs
+ * detached. State and passive effects stay. `layout` reconnects it when it is shown again.
+ */
+const disconnect = (f: Fiber) => {
+  for (let c = f.child; c; c = c.sibling)
+    if (!(c.tag === T.Off && c.state)) {
+      runDestroy(c, E.Layout)
+      if (c.tag === T.Host) detachRef(c)
+      disconnect(c)
+    }
 }
 
 function mutate(f: Fiber) {
@@ -796,13 +813,21 @@ function mutate(f: Fiber) {
     runCreate(f, E.Insertion | E.Has)
     runDestroy(f, E.Layout | E.Has)
   }
-  if (flags & F.Visibility) toggle(f, !!f.state)
+  if (flags & F.Visibility) {
+    toggle(f, !!f.state)
+    if (f.state) disconnect(f)
+  }
 }
 
-function layout(f: Fiber) {
-  if (f.sub & (F.Layout | F.Ref)) for (let c = f.child; c; c = c.sibling) layout(c)
-  if (f.flags & F.Layout) runCreate(f, E.Layout | E.Has)
-  if (f.flags & F.Ref) {
+/** `all`: this is content that was hidden and is shown again, so every effect and ref is due. */
+function layout(f: Fiber, all?: any) {
+  if (f.tag === T.Off) {
+    if (f.state) return
+    all ||= f.flags & F.Visibility
+  }
+  if (all || f.sub & (F.Layout | F.Ref | F.Visibility)) for (let c = f.child; c; c = c.sibling) layout(c, all)
+  if (all || f.flags & F.Layout) runCreate(f, all ? E.Layout : E.Layout | E.Has)
+  if (f.flags & F.Ref || (all && f.tag === T.Host && f.props.ref)) {
     if (!f.alt && f.props.autoFocus) f.node.focus()
     attachRef(f)
   }

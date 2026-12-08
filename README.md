@@ -2,7 +2,7 @@
 
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
-- **Small.** The whole library (core, DOM renderer, hooks, actions) is about **7.9 kB** min+gzip (`npm run size`).
+- **Small.** The whole library (core, DOM renderer, hooks, actions) is about **8.6 kB** min+gzip (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
 - **Async React first.** `use`, Suspense, async transitions, `useOptimistic`, `useActionState` and form actions
@@ -39,14 +39,17 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Concurrent rendering: time slicing, interruption, lanes, update rebasing, `startTransition`, `useTransition`, `useDeferredValue` | ✅ |
 | Suspense with `use(promise)`; hidden-not-unmounted content when an urgent update suspends; sibling pre-rendering | ✅ |
 | Async transitions (actions), `useOptimistic`, `useActionState`, `<form action>`, `formAction`, `useFormStatus` | ✅ |
+| Form controls: controlled and uncontrolled inputs, radio groups, `<select>`, `defaultValue`, form reset | ✅ |
+| Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
 | `flushSync`, `act` | ✅ |
 
 ### Deliberate differences from React
 
 - **Error boundaries are a component**, since there are no classes:
   `<ErrorBoundary fallback={(error, reset) => …} onError={…}>`.
-- **Native events.** Handlers receive the native DOM event. `onChange` on inputs and textareas maps to the `input` event and
-  `onFocus`/`onBlur` bubble, as in React.
+- **Native events.** Handlers receive the native DOM event. `onChange` maps to the `input` event (to `change` on a
+  `<select>`), so it fires on every edit as in React, and `onFocus`/`onBlur` bubble. Everything else is the browser's
+  own event: `onMouseEnter` has the entered element as its `target`, `onLoad` does not bubble, and so on.
 - **Transitions run in parallel.** Each transition renders on its own lane, so one that is waiting for data
   does not hold back an unrelated one. (React batches all pending transitions together.)
 - Everything is exported from the single `riakuto` entry point (no `react-dom` split).
@@ -138,7 +141,6 @@ Known gaps in compat. The first three are pinned by a test that must fail until 
 - Server rendering, hydration and Server Components
 - `<Activity>` and `<ViewTransition>`
 - Document metadata hoisting (`<title>`, `<meta>`, `<link>`), stylesheet precedence, resource preloading
-- Disconnecting layout effects while a Suspense boundary hides its content
 - StrictMode double-invocation and other development-only warnings
 
 ## Development

@@ -24,14 +24,20 @@ export const createNode = (type: string, props: any, parent: any): Element =>
     props.is ? { is: props.is } : undefined,
   )
 
+const CONTROL = ['value', 'checked']
+const LATE = ['defaultValue', 'defaultChecked', ...CONTROL]
+
 export function updateProps(node: any, old: any, next: any) {
   for (const k in old) if (!(k in next)) setProp(node, k, null, old[k])
-  for (const k in next) {
-    const v = next[k]
-    // value/checked are re-applied on every update: the DOM may have diverged (controlled inputs).
-    if (old[k] !== v || ((k === 'value' || k === 'checked') && v != null)) setProp(node, k, v, old[k])
-  }
+  for (const k in next) if (old[k] !== next[k] && !LATE.includes(k)) setProp(node, k, next[k], old[k])
   node._p = next
+  // Values go last, whatever the prop order: they depend on `type`, `min`, `max` and `multiple`.
+  // value/checked are also re-applied on every update: the DOM may have diverged (controlled inputs).
+  for (const k of LATE)
+    if (k in next) {
+      const v = next[k]
+      if (old[k] !== v || (v != null && k[0] !== 'd')) setProp(node, k, v, old[k])
+    }
 }
 
 const setStyle = (style: any, k: string, v: any) =>
@@ -39,11 +45,28 @@ const setStyle = (style: any, k: string, v: any) =>
     ? style.setProperty(k, v == null ? '' : v)
     : (style[k] = v == null ? '' : typeof v !== 'number' || NON_DIMENSIONAL.test(k) ? v : v + 'px')
 
-// After a handler ran, put a controlled input back to what its props say (after any sync re-render).
-const restore = (n: any) => {
+// Controlled form controls. After an edit, once every handler has run and any synchronous
+// re-render is done, the control is put back to what its props say. One listener per document sees
+// the edits of all controls, with or without handlers of their own.
+const sync = (n: any) => {
   const p = n._p
-  if (p.value != null && n.value !== '' + p.value) n.value = p.value
-  if (p.checked != null && n.checked !== !!p.checked) n.checked = p.checked
+  if (p) for (const k of CONTROL) if (p[k] != null) setProp(n, k, p[k], p[k])
+}
+const restore = (e: Event) => {
+  const n: any = e.composedPath()[0] // the control itself, also inside a shadow tree
+  queueMicrotask(() => {
+    sync(n)
+    // Checking a radio button unchecks another one of its group, which has to be put back as well.
+    if (n.type === 'radio' && n.name)
+      for (const o of n.getRootNode().querySelectorAll('input[type=radio]')) if (o.name === n.name && o.form === n.form) sync(o)
+  })
+}
+const watch = (doc: any) => {
+  if (!doc._r) {
+    doc._r = 1
+    doc.addEventListener('input', restore)
+    doc.addEventListener('change', restore)
+  }
 }
 
 const fire = (node: any, e: Event, id: string) => {
@@ -51,11 +74,13 @@ const fire = (node: any, e: Event, id: string) => {
   S.ev = 1 // updates inside DOM event handlers are synchronous-priority
   try {
     if (S.on) S.on(e)
-    return node._l[id](e)
+    const l = node._l
+    if (l[id]) l[id](e)
+    if (l[id + '@']) l[id + '@'](e)
   } finally {
     S.ev = prev
-    const p = node._p
-    if (p && (p.value != null || p.checked != null)) queueMicrotask(() => restore(node))
+    // The event will not reach the document: it was stopped, or it does not leave a shadow tree.
+    if (e.cancelBubble || (!e.composed && node.getRootNode().host)) restore(e)
   }
 }
 function proxy(this: any, e: Event) {
@@ -66,6 +91,7 @@ function proxyCapture(this: any, e: Event) {
 }
 
 function setProp(node: any, key: string, value: any, old: any) {
+  const custom = node.localName.includes('-')
   if (key === 'children' || key === 'key' || key === 'ref' || key === '$f' || key === 'is') return
   if (key === 'style') {
     const s = node.style
@@ -78,27 +104,34 @@ function setProp(node: any, key: string, value: any, old: any) {
   } else if (key === 'dangerouslySetInnerHTML') {
     const html = value ? value.__html : ''
     if (html !== (old ? old.__html : '')) node.innerHTML = html
-  } else if (key[0] === 'o' && key[1] === 'n') {
+  } else if (key[0] === 'o' && key[1] === 'n' && (typeof value === 'function' || typeof old === 'function')) {
     let name = key.slice(2)
     const capture = name !== (name = name.replace(/(PointerCapture)$|Capture$/, '$1'))
-    name = name.toLowerCase()
-    name = EVENT_ALIAS[name] || name
-    // React's onChange fires on every edit, which is the native `input` event.
-    if (name === 'change' && /^(in|te)/.test(node.localName)) name = 'input'
+    const lower = name.toLowerCase()
+    // A custom element names its events as it likes: only standard events are lower-cased there.
+    if (!custom || 'on' + lower in node || EVENT_ALIAS[lower]) name = EVENT_ALIAS[lower] || lower
+    // React's onChange fires on every edit, which is the native `input` event, also when it is
+    // handled by an ancestor of the control. (A select itself keeps `change`.) It shares that event
+    // with onInput, so it is kept in a slot of its own (`@`) that runs after it.
+    let slot = ''
+    if (name === 'change' && !custom && node.localName !== 'select') {
+      name = 'input'
+      slot = '@'
+    }
     const listeners = node._l || (node._l = {})
     const id = capture ? name + '!' : name
-    if (typeof value === 'function') {
-      if (!listeners[id]) node.addEventListener(name, capture ? proxyCapture : proxy, capture)
-      listeners[id] = value
-    } else if (listeners[id]) {
-      node.removeEventListener(name, capture ? proxyCapture : proxy, capture)
-      listeners[id] = null
-    }
-  } else if (typeof value !== 'function') {
+    const had = listeners[id] || listeners[id + '@']
+    listeners[id + slot] = typeof value === 'function' ? value : null
+    if (!had !== !(listeners[id] || listeners[id + '@']))
+      node[had ? 'removeEventListener' : 'addEventListener'](name, capture ? proxyCapture : proxy, capture)
+  } else if (typeof value !== 'function' || custom) {
     if (node.localName === 'select' && /alue$/.test(key)) {
       // value / defaultValue of a select: its options exist by now (children are built first).
-      if (key === 'value' || old === undefined)
-        for (const o of node.options) o.selected = isArray(value) ? value.includes(o.value) : o.value == value
+      // Only `value` is applied again later; the default also becomes what a form reset goes back to.
+      if (key === 'value' || old === undefined) {
+        const values = (isArray(value) ? value : [value]).map(String)
+        for (const o of node.options) if ((o.selected = values.includes(o.value)) && key !== 'value') o.defaultSelected = true
+      }
       return
     }
     const svg = node.ownerSVGElement !== undefined
@@ -106,21 +139,39 @@ function setProp(node: any, key: string, value: any, old: any) {
       if (key === 'className') key = 'class'
       else if (SVG_KEBAB.test(key)) key = key.replace(/[A-Z0-9]/g, '-$&').toLowerCase()
       key = key.replace(/xlink(H|:h)/, 'h')
+    } else if (custom && key in node && key !== 'className') {
+      // Custom elements take any value, objects and functions included, through their properties.
+      node[key] = value
+      return
     } else if (key in node && !AS_ATTRIBUTE.test(key)) {
       if (key === 'value') {
-        // Avoid touching the DOM value when it already matches: it would move the caret.
-        if (node.value !== '' + (value ?? '')) node.value = value ?? ''
+        const text = '' + (value ?? '')
+        const number = value != null && node.type === 'number'
+        // Avoid touching the DOM value when it already says the same: it would move the caret.
+        // A number input may spell the number differently ("1.0", or "1." while it is being typed).
+        if (number ? (value === 0 && node.value === '') || node.value != value : node.value !== text) node.value = text
+        // The attribute follows a controlled value, so that a form reset does not discard it.
+        if (value != null && node.defaultValue !== undefined && !(number && node.ownerDocument.activeElement === node)) node.defaultValue = text
+        watch(node.ownerDocument)
         return
       }
       try {
         node[key] = value == null ? '' : value
         // Clearing a property can leave an empty attribute behind (`id=""`).
         if (value == null) node.removeAttribute(key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key)
+        if (key === 'checked') watch(node.ownerDocument)
+        if (old === undefined) {
+          // The first value is also the initial state: later changes of a default only change
+          // what a form reset goes back to, and a control that starts checked resets to checked.
+          if (key === 'defaultValue') node.value = value
+          if (key === 'defaultChecked') node.checked = value
+          if (key === 'checked') node.defaultChecked = value
+        }
         return
       } catch {}
     }
     const dashed = key[4] === '-' // aria-* and data-* keep "true"/"false" as strings
-    if (value == null || (value === false && !dashed)) node.removeAttribute(key)
+    if (value == null || (value === false && !dashed) || typeof value === 'function') node.removeAttribute(key)
     else node.setAttribute(key, value === true && !dashed ? '' : value)
   }
 }

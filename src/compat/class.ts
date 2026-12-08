@@ -156,19 +156,24 @@ function make(C: any) {
       inst.props = props
       inst.state = state
       inst.context = ctx
-      if (!c) {
-        if (inst.componentDidMount) inst.componentDidMount()
-      } else if (update && inst.componentDidUpdate) inst.componentDidUpdate(c.p, c.s)
+      if (c && update && !inst._h && inst.componentDidUpdate) inst.componentDidUpdate(c.p, c.s)
+    })
+    // When a Suspense boundary hides the component, layout effects are cleaned up, and they all run
+    // again when it is shown. As in React, that is an unmount followed by a mount, not an update:
+    // `_h` is set in between.
+    useLayoutEffect(() => {
+      inst._h = 0
+      if (inst.componentDidMount) inst.componentDidMount()
+      return () => {
+        inst._h = 1
+        if (inst.componentWillUnmount) inst.componentWillUnmount()
+      }
+    }, [])
+    useLayoutEffect(() => {
       const callbacks = inst._cb
       inst._cb = []
       for (const cb of callbacks) cb.call(inst)
     })
-    useLayoutEffect(
-      () => () => {
-        if (inst.componentWillUnmount) inst.componentWillUnmount()
-      },
-      [],
-    )
     useImperativeHandle(all.ref, () => inst, [])
     return out
   }

@@ -36,13 +36,6 @@ export const knownGap: typeof it = (__RIAKUTO__ ? it.fails : it) as any
 
 export const click = (el: Element | null) => act(async () => void el!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
 
-/** Types into a (possibly controlled) input the way a browser would. */
-export const type = (el: Element | null, value: string) =>
-  act(async () => {
-    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value)
-    el!.dispatchEvent(new Event('input', { bubbles: true }))
-  })
 
 export function deferred<T = void>() {
   let resolve!: (v: T) => void
@@ -63,3 +56,36 @@ export function quiet() {
     window.removeEventListener('error', swallow)
   }
 }
+
+/** Sets the value of a (possibly controlled) form control the way a user edit would, then fires `event`. */
+export const edit = (el: Element | null, value: string, event = 'input') =>
+  act(async () => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value)
+    el!.dispatchEvent(new Event(event, { bubbles: true }))
+  })
+
+/** Types into an input or textarea. */
+export const type = (el: Element | null, value: string) => edit(el, value)
+
+const ancestors = (el: Element | null) => {
+  const out: Element[] = []
+  for (; el; el = el.parentElement) out.push(el)
+  return out
+}
+
+/**
+ * Moves the pointer from one element to another the way a browser reports it: `mouseout` and
+ * `mouseover` bubble, `mouseleave` and `mouseenter` are fired on each element that was left or
+ * entered and do not bubble.
+ */
+export const hover = (from: Element | null, to: Element | null) =>
+  act(async () => {
+    const left = ancestors(from)
+    const entered = ancestors(to)
+    const init = (relatedTarget: Element | null, bubbles: boolean) => ({ bubbles, cancelable: bubbles, relatedTarget })
+    if (from) from.dispatchEvent(new MouseEvent('mouseout', init(to, true)))
+    for (const el of left) if (!entered.includes(el)) el.dispatchEvent(new MouseEvent('mouseleave', init(to, false)))
+    if (to) to.dispatchEvent(new MouseEvent('mouseover', init(from, true)))
+    for (const el of entered.reverse()) if (!left.includes(el)) el.dispatchEvent(new MouseEvent('mouseenter', init(from, false)))
+  })
