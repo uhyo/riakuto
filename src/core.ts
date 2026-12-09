@@ -1313,12 +1313,25 @@ export function flushSync(fn?: () => any): any {
   }
 }
 
-/** Test helper: runs `fn`, then waits until all scheduled rendering and effects have settled. */
+/**
+ * Test helper: runs `fn`, then renders everything that is scheduled and runs the effects, before it
+ * returns. When `fn` is async, or when the result is awaited, it also waits until rendering that
+ * was started later (by a promise or a timer of `fn`) has settled.
+ */
 export function act<R>(fn: () => R | Promise<R>): Promise<R>
 export function act(): Promise<void>
-export async function act(fn?: () => any): Promise<any> {
-  const r = fn && (await fn())
-  do await new Promise((resolve) => setTimeout(resolve))
-  while (roots.size || passiveRoot || macroQueued || microQueued)
-  return r
+export function act(fn?: () => any): any {
+  const r = fn && fn()
+  const settle = async () => {
+    const v = await r
+    do await new Promise((resolve) => setTimeout(resolve))
+    while (roots.size || passiveRoot || macroQueued || microQueued)
+    return v
+  }
+  if (r && typeof r.then === 'function') return settle()
+  // Render all lanes of all roots and run the passive effects, without yielding.
+  deadline = 1 / 0
+  while (!working && (roots.size || passiveRoot)) flush(false)
+  // As in React, nothing more happens unless the result is awaited.
+  return { then: (res: any, rej: any) => settle().then(res, rej) }
 }

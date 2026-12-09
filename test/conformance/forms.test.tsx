@@ -360,3 +360,75 @@ describe('defaultValue and form reset', () => {
     expect([text.value, c.querySelector('textarea')!.value, box.checked]).toEqual(['ab', 'ab', true])
   })
 })
+
+// Tests change a control by setting its value and dispatching `change`, without `input`.
+describe('a native change event without an input event', () => {
+  const change = (el: Element | null, value: string) => edit(el, value, 'change')
+
+  it('calls onChange of a controlled input', async () => {
+    const log: string[] = []
+    function App() {
+      const [value, setValue] = useState('')
+      return (
+        <input
+          value={value}
+          onChange={(e) => {
+            log.push(e.target.value)
+            setValue(e.target.value.toUpperCase())
+          }}
+        />
+      )
+    }
+    const { c } = await mount(<App />)
+    const input = c.querySelector('input')!
+    await change(input, 'abc')
+    expect(input.value).toBe('ABC')
+    await change(input, 'abcd')
+    expect(input.value).toBe('ABCD')
+    expect(log).toEqual(['abc', 'abcd'])
+  })
+
+  it('calls onChange of an uncontrolled input and of a textarea, also on an ancestor', async () => {
+    const log: string[] = []
+    const { c } = await mount(
+      <div onChange={(e) => log.push('div ' + (e.target as HTMLInputElement).value)}>
+        <input defaultValue="a" onChange={(e) => log.push('input ' + e.target.value)} />
+        <textarea defaultValue="b" onChange={(e) => log.push('textarea ' + e.target.value)} />
+      </div>,
+    )
+    await change(c.querySelector('input'), 'x')
+    await change(c.querySelector('textarea'), 'y')
+    expect(log).toEqual(['input x', 'div x', 'textarea y', 'div y'])
+  })
+
+  it('does not call onChange again for an edit that input has reported', async () => {
+    const log: string[] = []
+    function App() {
+      const [value, setValue] = useState('')
+      return (
+        <input
+          value={value}
+          onChange={(e) => {
+            log.push(e.target.value)
+            setValue(e.target.value.toUpperCase())
+          }}
+        />
+      )
+    }
+    const { c } = await mount(<App />)
+    const input = c.querySelector('input')!
+    await type(input, 'abc')
+    // What a browser does when the control loses focus after an edit.
+    await act(async () => void input.dispatchEvent(new Event('change', { bubbles: true })))
+    expect(log).toEqual(['abc'])
+    await change(input, 'abcd')
+    expect(log).toEqual(['abc', 'abcd'])
+  })
+
+  it('calls onChange of a file input', async () => {
+    let calls = 0
+    const { c } = await mount(<input type="file" onChange={() => calls++} />)
+    await act(async () => void c.querySelector('input')!.dispatchEvent(new Event('change', { bubbles: true })))
+    expect(calls).toBe(1)
+  })
+})

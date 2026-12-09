@@ -117,7 +117,7 @@ TypeScript still resolves `react` to `@types/react`, which is also what the decl
 import. The compat entry points therefore do not try to describe themselves as React; the few places where compat
 differs at runtime are listed under the known gaps below.
 
-The compat layer adds about 1.5 kB on top of the core and provides:
+The compat layer adds about 1.7 kB on top of the core and provides:
 
 - **Class components**, as a shim that lives only in compat: `Component`, `PureComponent`, `setState`, `forceUpdate`,
   `componentDidMount` / `DidUpdate` / `WillUnmount`, `shouldComponentUpdate`, `contextType`, `defaultProps`,
@@ -125,11 +125,20 @@ The compat layer adds about 1.5 kB on top of the core and provides:
   lives in a reducer hook, so class updates take part in transitions like any other. An element keeps the class as
   its `type`, so statics and `child.type === SomeClass` checks work.
 - **Event extras** on the native event: `nativeEvent`, `persist()`, `isDefaultPrevented()`, `isPropagationStopped()`.
+- **`onChange` for a native `change` event** on a text or file input whose edit no `input` event has reported, which
+  is how tests change a control (`fireEvent.change`).
 - The remaining `react` / `react-dom` exports (`version`, `createFactory`, `unstable_batchedUpdates`, `useFormState`,
   no-op resource hints, `hydrateRoot` as a client render).
 
 Tested in CI against zustand, jotai, Redux Toolkit + react-redux, TanStack Query, SWR, react-router (including the
-data router), react-hook-form and react-error-boundary.
+data router), react-hook-form, react-error-boundary, and React Testing Library with user-event.
+
+### Testing
+
+`act` (from `react`, or the `react-dom/test-utils` alias) works as in React. With a synchronous callback,
+everything that was scheduled is rendered and the effects have run when `act` returns, so React Testing Library's
+`render`, `rerender`, `fireEvent` and `renderHook` work unchanged. With an async callback, or when the result is
+awaited, it also waits for rendering that is started later.
 
 Known gaps in compat. The first is pinned by a test that must fail until the gap is closed:
 
