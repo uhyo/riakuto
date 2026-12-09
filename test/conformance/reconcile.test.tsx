@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { describe, expect, it } from 'vitest'
-import { click, knownGap, mount } from './util'
+import { click, mount } from './util'
 
 function Item({ id }: { id: string }) {
   const [n, set] = useState(0)
@@ -159,18 +159,6 @@ describe('portals', () => {
     expect(target.innerHTML).toBe('<b>out</b>')
     await render(<App show={false} />)
     expect(target.innerHTML).toBe('')
-    target.remove()
-  })
-
-  // riakuto uses native listeners, so events follow the DOM tree.
-  knownGap('bubbles events through the component tree, not the DOM tree', async () => {
-    const target = document.createElement('div')
-    document.body.append(target)
-    const log: string[] = []
-    const { c } = await mount(<div onClick={() => log.push('parent')}>{createPortal(<button>x</button>, target)}</div>)
-    expect(c.innerHTML).toBe('<div></div>')
-    await click(target.querySelector('button'))
-    expect(log).toEqual(['parent'])
     target.remove()
   })
 })

@@ -2,7 +2,7 @@
 
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
-- **Small.** The whole library (core, DOM renderer, hooks, actions) is about **8.8 kB** min+gzip (`npm run size`).
+- **Small.** The whole library (core, DOM renderer, hooks, actions) is about **9.1 kB** min+gzip (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
 - **Async React first.** `use`, Suspense, async transitions, `useOptimistic`, `useActionState` and form actions
@@ -51,6 +51,8 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
   `<select>`), so it fires on every edit as in React, and `onFocus`/`onBlur` bubble. Everything else is the browser's
   own event: `onMouseEnter` has the entered element as its `target`, `onLoad` does not bubble, and so on.
   Updates are still batched per event as in React: the handlers of one event are followed by one render.
+  Events of a portal's content go on to the React parent of the portal, as in React, with `currentTarget` set to
+  the element whose handler runs. Other DOM ancestors of the portal's container hear them too, as the DOM has it.
 - **Transitions run in parallel.** Each transition renders on its own lane, so one that is waiting for data
   does not hold back an unrelated one. (React batches all pending transitions together.)
 - Everything is exported from the single `riakuto` entry point (no `react-dom` split).
@@ -130,7 +132,8 @@ data router), react-hook-form and react-error-boundary.
 
 Known gaps in compat. The first three are pinned by a test that must fail until the gap is closed:
 
-- Events follow the DOM tree, so they do not bubble from a portal to its React parent.
+- `onMouseEnter` / `onMouseLeave` follow the DOM tree: a portal does not count as inside its React parent. (Every
+  other event does go from a portal to its React parent.)
 - `getSnapshotBeforeUpdate` is not called.
 - A class component is replaced by a wrapper function when its element is created, so `element.type` is not the class.
 - `UNSAFE_*` lifecycles, legacy context and string refs are not supported.
