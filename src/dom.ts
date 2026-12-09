@@ -5,12 +5,14 @@
 /**
  * Shared with the reconciler: `ev` is the lane forced while a DOM event handler runs.
  * `on`, when set (by the compat layer), sees every event before its handler does.
+ * `w`, when set (by the compat layer), turns a component type into the function to render.
  * `busy` tells whether a DOM event still has handlers to run, and `fl` (set by the reconciler)
  * renders synchronous updates in a microtask: see `fire`.
  */
-export const S: { ev: number; on: ((e: Event) => void) | null; busy: () => boolean; fl: () => void } = {
+export const S: { ev: number; on: ((e: Event) => void) | null; w: ((type: any) => any) | null; busy: () => boolean; fl: () => void } = {
   ev: 0,
   on: null,
+  w: null,
   busy: () => (open = open.filter(([e, k]) => e[k] && e.eventPhase)).length > 0,
   fl: () => {},
 }

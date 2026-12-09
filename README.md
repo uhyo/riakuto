@@ -121,8 +121,9 @@ The compat layer adds about 1.5 kB on top of the core and provides:
 
 - **Class components**, as a shim that lives only in compat: `Component`, `PureComponent`, `setState`, `forceUpdate`,
   `componentDidMount` / `DidUpdate` / `WillUnmount`, `shouldComponentUpdate`, `contextType`, `defaultProps`,
-  `getDerivedStateFromProps`, and error boundaries (`getDerivedStateFromError`, `componentDidCatch`). Class state
-  lives in a reducer hook, so class updates take part in transitions like any other.
+  `getDerivedStateFromProps`, `getSnapshotBeforeUpdate`, and error boundaries (`getDerivedStateFromError`, `componentDidCatch`). Class state
+  lives in a reducer hook, so class updates take part in transitions like any other. An element keeps the class as
+  its `type`, so statics and `child.type === SomeClass` checks work.
 - **Event extras** on the native event: `nativeEvent`, `persist()`, `isDefaultPrevented()`, `isPropagationStopped()`.
 - The remaining `react` / `react-dom` exports (`version`, `createFactory`, `unstable_batchedUpdates`, `useFormState`,
   no-op resource hints, `hydrateRoot` as a client render).
@@ -130,12 +131,10 @@ The compat layer adds about 1.5 kB on top of the core and provides:
 Tested in CI against zustand, jotai, Redux Toolkit + react-redux, TanStack Query, SWR, react-router (including the
 data router), react-hook-form and react-error-boundary.
 
-Known gaps in compat. The first three are pinned by a test that must fail until the gap is closed:
+Known gaps in compat. The first is pinned by a test that must fail until the gap is closed:
 
 - `onMouseEnter` / `onMouseLeave` follow the DOM tree: a portal does not count as inside its React parent. (Every
   other event does go from a portal to its React parent.)
-- `getSnapshotBeforeUpdate` is not called.
-- A class component is replaced by a wrapper function when its element is created, so `element.type` is not the class.
 - `UNSAFE_*` lifecycles, legacy context and string refs are not supported.
 - CommonJS-only dependencies need a bundler that applies aliases to `require()` (Vite's dependency optimizer and
   webpack do). Vitest does not; see `test/ecosystem/shims` for how the test suite handles `use-sync-external-store`.

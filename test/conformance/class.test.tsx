@@ -1,6 +1,6 @@
-import { Component, PureComponent, createContext, createElement, createRef, memo, startTransition, useState, type ReactNode } from 'react'
+import { Component, PureComponent, Suspense, createContext, createElement, createRef, lazy, memo, startTransition, useState, type ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
-import { act, click, knownGap, mount } from './util'
+import { act, click, mount } from './util'
 
 const log: string[] = []
 const take = () => log.splice(0)
@@ -244,26 +244,87 @@ describe('class components', () => {
     expect(c.querySelector('[data-name=x]')!.textContent).toBe('1/1')
   })
 
-  // The compat layer swaps a class for its function wrapper when the element is created.
-  knownGap('keeps the class as the element type', () => {
-    expect((<Life name="x" />).type).toBe(Life)
-  })
-
-  knownGap('calls getSnapshotBeforeUpdate before the DOM changes', async () => {
-    const seen: unknown[] = []
-    class C extends Component<{ v: number }> {
-      getSnapshotBeforeUpdate() {
-        return document.querySelector('#snap')!.textContent
-      }
-      componentDidUpdate(_p: unknown, _s: unknown, snapshot: unknown) {
-        seen.push(snapshot)
-      }
+  it('keeps the class as the element type', () => {
+    class Flagged extends Component {
+      static isFlagged = true
       render() {
-        return <p id="snap">{this.props.v}</p>
+        return null
       }
     }
-    const { render } = await mount(<C v={1} />)
+    expect((<Life name="x" />).type).toBe(Life)
+    expect(createElement(Life, { name: 'x' }).type).toBe(Life)
+    // Libraries mark their components with a static and look for it on the children they are given.
+    expect((<Flagged />).type.isFlagged).toBe(true)
+    expect((memo(Flagged) as any).type).toBe(Flagged)
+  })
+
+  it('renders a class that is loaded lazily', async () => {
+    const Lazy = lazy(async () => ({ default: Life }))
+    const { c } = await mount(
+      <Suspense fallback="loading">
+        <Lazy name="lazy" v={1} />
+      </Suspense>,
+    )
+    await act(async () => {})
+    expect(c.querySelector('[data-name=lazy]')!.textContent).toBe('1/0')
+    await click(c.querySelector('[data-name=lazy]'))
+    expect(c.querySelector('[data-name=lazy]')!.textContent).toBe('1/1')
+  })
+
+  it('calls getSnapshotBeforeUpdate before the DOM changes', async () => {
+    const seen: unknown[] = []
+    class C extends Component<{ v: number }, { n: number }> {
+      state = { n: 0 }
+      getSnapshotBeforeUpdate(prevProps: { v: number }, prevState: { n: number }) {
+        // The instance already has what is being committed; the document still has what was.
+        return `${prevProps.v}->${this.props.v} ${prevState.n}->${this.state.n} dom=${document.querySelector('#snap')!.textContent} gone=${!document.querySelector('#old')}`
+      }
+      componentDidUpdate(_p: unknown, _s: unknown, snapshot: unknown) {
+        seen.push(snapshot, document.querySelector('#snap')!.textContent)
+      }
+      render() {
+        return (
+          <p id="snap" onClick={() => this.setState({ n: this.state.n + 1 })}>
+            {this.props.v}/{this.state.n}
+            {this.props.v === 1 && <i id="old" />}
+          </p>
+        )
+      }
+    }
+    const { c, render } = await mount(<C v={1} />)
+    expect(seen).toEqual([]) // not on mount
     await render(<C v={2} />)
-    expect(seen).toEqual(['1'])
+    expect(seen.splice(0)).toEqual(['1->2 0->0 dom=1/0 gone=false', '2/0'])
+    await click(c.querySelector('#snap'))
+    expect(seen).toEqual(['2->2 0->1 dom=2/0 gone=true', '2/1'])
+  })
+
+  it('takes the snapshot of every component before any of them changes the DOM', async () => {
+    const seen: string[] = []
+    class Item extends Component<{ id: string; v: number }> {
+      getSnapshotBeforeUpdate() {
+        return document.querySelector('#list')!.textContent
+      }
+      componentDidUpdate(_p: unknown, _s: unknown, snapshot: string) {
+        seen.push(`${this.props.id} ${snapshot}`)
+      }
+      shouldComponentUpdate(next: { v: number }) {
+        return next.v !== 3
+      }
+      render() {
+        return <li>{this.props.v}</li>
+      }
+    }
+    const App = ({ v }: { v: number }) => (
+      <ul id="list">
+        <Item id="a" v={v} />
+        <Item id="b" v={v} />
+      </ul>
+    )
+    const { render } = await mount(<App v={1} />)
+    await render(<App v={2} />)
+    expect(seen.splice(0)).toEqual(['a 11', 'b 11'])
+    await render(<App v={3} />) // shouldComponentUpdate said no: no snapshot, no update
+    expect(seen).toEqual([])
   })
 })
