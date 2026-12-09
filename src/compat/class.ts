@@ -1,15 +1,16 @@
 // Class components, for libraries that still ship one (usually an error boundary).
-// The core has no notion of classes: each class is wrapped, once, in a function component that
-// drives an instance with hooks. State lives in a reducer hook, so class updates take part in
+// The core has no notion of classes: it asks `wrap` (through `S.w`) what to call for a component
+// type, and each class gets, once, a function component that drives an instance with hooks. State lives in a reducer hook, so class updates take part in
 // lanes, transitions and rebasing like any other update.
 //
 // Supported: constructor, state, setState (object / updater / callback), forceUpdate, render,
 // componentDidMount, componentDidUpdate, componentWillUnmount, shouldComponentUpdate,
-// PureComponent, static contextType, static defaultProps, static getDerivedStateFromProps,
-// static getDerivedStateFromError, componentDidCatch, and `ref` to the instance.
-// Not supported: getSnapshotBeforeUpdate, UNSAFE_* lifecycles, legacy context, string refs.
+// getSnapshotBeforeUpdate, PureComponent, static contextType, static defaultProps,
+// static getDerivedStateFromProps, static getDerivedStateFromError, componentDidCatch, and `ref`
+// to the instance.
+// Not supported: UNSAFE_* lifecycles, legacy context, string refs.
 import { ErrorBoundary, jsx } from '../element'
-import { flushSync, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef } from '../core'
+import { flushSync, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useSnapshotEffect } from '../core'
 
 export const Component: any = function (this: any, props: any, context: any) {
   this.props = props
@@ -150,13 +151,26 @@ function make(C: any) {
         children: [out, jsx(Ok, { i: inst })],
       })
 
-    useLayoutEffect(() => {
-      const c = inst._c
-      inst._c = { p: props, s: state, x: ctx, o: out }
+    // A render that was thrown away may have left other props on the instance: `sync` puts back
+    // the ones being committed.
+    const sync = () => {
       inst.props = props
       inst.state = state
       inst.context = ctx
-      if (c && update && !inst._h && inst.componentDidUpdate) inst.componentDidUpdate(c.p, c.s)
+    }
+    if (proto.getSnapshotBeforeUpdate)
+      useSnapshotEffect(() => {
+        const c = inst._c
+        if (c && update && !inst._h) {
+          sync()
+          inst._s = inst.getSnapshotBeforeUpdate(c.p, c.s)
+        }
+      })
+    useLayoutEffect(() => {
+      const c = inst._c
+      inst._c = { p: props, s: state, x: ctx, o: out }
+      sync()
+      if (c && update && !inst._h && inst.componentDidUpdate) inst.componentDidUpdate(c.p, c.s, inst._s)
     })
     // When a Suspense boundary hides the component, layout effects are cleaned up, and they all run
     // again when it is shown. As in React, that is an unmount followed by a mount, not an update:

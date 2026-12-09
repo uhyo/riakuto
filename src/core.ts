@@ -32,7 +32,7 @@ import type {
 const enum T { Root, Host, Portal, Text, Func, Frag, Susp, Off, Prov, Cons, Err }
 const enum F { Placement = 1, Update = 2, Deletion = 4, Ref = 8, Layout = 16, Passive = 32, Visibility = 64, Capture = 128, Mutation = 95 }
 const enum L { Sync = 1, Default = 2, Urgent = 3, T1 = 4, Transitions = 0x3fffc, Retry = 1 << 18, Deferred = 1 << 19 }
-const enum E { Has = 1, Insertion = 2, Layout = 4, Passive = 8 }
+const enum E { Has = 1, Insertion = 2, Layout = 4, Passive = 8, Snapshot = 16 }
 
 interface Fiber {
   tag: number
@@ -573,7 +573,7 @@ function begin(f: Fiber): Fiber | null {
       let fn = type
       if (fn === 'form') fn = Form
       else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : readLazy(fn)
-      kids = renderWithHooks(f, fn, props)
+      kids = renderWithHooks(f, S.w ? S.w(fn) : fn, props)
       if (cur && cur.props === props && !changed) {
         // Nothing this component depends on changed: keep its children as they are.
         cur.lanes &= ~subLanes
@@ -847,6 +847,13 @@ function layout(f: Fiber, all?: any) {
   }
 }
 
+/** Before anything changes in the DOM: what `useSnapshotEffect` registered. */
+const snapshot = (f: Fiber) => {
+  if (f.tag === T.Off && f.state) return
+  if (f.sub & F.Layout) for (let c = f.child; c; c = c.sibling) snapshot(c)
+  if (f.flags & F.Layout) runCreate(f, E.Snapshot | E.Has)
+}
+
 const passive = (f: Fiber, destroy: boolean) => {
   if (f.sub & F.Passive) for (let c = f.child; c; c = c.sibling) passive(c, destroy)
   if (f.flags & F.Passive) (destroy ? runDestroy : runCreate)(f, E.Passive | E.Has)
@@ -881,6 +888,7 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
   root.suspended &= root.pending
   root.pinged &= root.pending
   working = true
+  snapshot(finished)
   mutate(finished)
   root.cur = finished
   layout(finished)
@@ -1052,6 +1060,8 @@ const addEffect = (tag: number, flag: number, create: () => any, deps?: Dependen
 export const useEffect = (effect: EffectCallback, deps?: DependencyList): void => addEffect(E.Passive, F.Passive, effect, deps)
 export const useLayoutEffect = (effect: EffectCallback, deps?: DependencyList): void => addEffect(E.Layout, F.Layout, effect, deps)
 export const useInsertionEffect = (effect: EffectCallback, deps?: DependencyList): void => addEffect(E.Insertion, F.Layout, effect, deps)
+/** Not public: runs in every commit of the component, before the DOM is touched. For `getSnapshotBeforeUpdate` in compat. */
+export const useSnapshotEffect = (effect: () => void): void => addEffect(E.Snapshot, F.Layout, effect)
 
 export function useMemo<T>(factory: () => T, deps: DependencyList): T
 export function useMemo(fn: () => any, deps?: DependencyList): any {
