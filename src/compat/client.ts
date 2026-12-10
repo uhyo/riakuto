@@ -1,6 +1,7 @@
 // `riakuto/compat/client`: alias `react-dom/client` to this module.
 import './setup'
-import { createRoot as coreCreateRoot, hydrateRoot as coreHydrateRoot } from '../core'
+import { createRoot as coreCreateRoot } from '../core'
+import { hydrateRoot as coreHydrateRoot } from '../hydrate'
 
 export const createRoot = (container: Element | DocumentFragment, _options?: any) => coreCreateRoot(container)
 

@@ -2,7 +2,8 @@
 
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
-- **Small.** The whole library (core, DOM renderer, hooks, actions) is about **10.5 kB** min+gzip (`npm run size`).
+- **Small.** The whole library (core, DOM renderer, hooks, actions, hydration) is about **10.8 kB** min+gzip, and
+  **9.8 kB** in an application that does not hydrate (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
 - **Async React first.** `use`, Suspense, async transitions, `useOptimistic`, `useActionState` and form actions
@@ -165,6 +166,9 @@ when the server renders the whole page.
   fails the render instead).
 - A portal can be rendered while hydrating; it is a client render, since the server has none.
 
+`hydrateRoot` is the only way into the code that hydrates (`src/hydrate.ts`), so a bundler leaves that out of an
+application that only uses `createRoot`.
+
 Not there yet: Server Components.
 
 ## TypeScript
@@ -317,6 +321,7 @@ When riakuto knowingly differs, write the test with `knownGap(...)` from `test/c
 on React and fail on riakuto, so closing the gap turns the suite red until the marker is removed.
 
 Source layout: `src/core.ts` (reconciler, scheduler, hooks), `src/dom.ts` (DOM props and events),
-`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/server.ts` (`renderToString`, `renderToReadableStream`; hydration is in the reconciler), `src/types.ts` (public types of the
+`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/server.ts` (`renderToString`, `renderToReadableStream`), `src/hydrate.ts` (`hydrateRoot`: the reconciler
+asks it for the nodes of the server's markup, through the `Hydration` interface in `src/core.ts`), `src/types.ts` (public types of the
 core API), `src/dom-types.ts` (JSX elements, attributes and events), `src/compat/` (the React aliases
 and the class component shim).

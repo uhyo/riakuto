@@ -37,10 +37,10 @@ export {
   useTransition,
   startTransition,
   createRoot,
-  hydrateRoot,
   flushSync,
   act,
 } from './core'
+export { hydrateRoot } from './hydrate'
 export { useFormStatus } from './form'
 export type { FormStatus } from './form'
 export type * from './types'
