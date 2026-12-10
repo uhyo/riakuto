@@ -30,7 +30,7 @@ import type {
 
 // Root, Host and Portal come first: `tag < 3` means "owns a DOM container".
 const enum T { Root, Host, Portal, Text, Func, Frag, Susp, Off, Prov, Cons, Err }
-const enum F { Placement = 1, Update = 2, Deletion = 4, Ref = 8, Layout = 16, Passive = 32, Visibility = 64, Capture = 128, Hydrate = 256, Mutation = 351 }
+const enum F { Placement = 1, Update = 2, Deletion = 4, Ref = 8, Layout = 16, Passive = 32, Visibility = 64, Capture = 128, Hydrate = 256, Strict = 512, Mutation = 351 }
 const enum L { Sync = 1, Default = 2, Urgent = 3, T1 = 4, Transitions = 0x3fffc, Retry = 1 << 18, Deferred = 1 << 19 }
 const enum E { Has = 1, Insertion = 2, Layout = 4, Passive = 8, Snapshot = 16 }
 
@@ -72,6 +72,21 @@ interface Hook { s: any; b: any; bq: Update[]; q: Queue | null; n: Hook | null }
 
 const is = Object.is
 const isArray = Array.isArray
+
+/**
+ * Whether this is a development build. What only such a build does (StrictMode) is behind
+ * `DEV && process.env.NODE_ENV !== 'production'`, or behind `strict`, which is only set there, in
+ * place of `DEV`. Both halves are needed. A bundler replaces `process.env.NODE_ENV`, so that in a
+ * production build a minifier removes the code: that only happens where the expression itself is
+ * written, not behind a constant (esbuild keeps what such a constant guards). And where nothing
+ * replaces it, as in Node, `DEV` comes first because reading the environment there is slow.
+ */
+let DEV = false
+try {
+  DEV = process.env.NODE_ENV !== 'production'
+} catch {
+  // Nothing replaced it and there is no `process`, as in a browser without a bundler.
+}
 
 const mk = (tag: number, props: any, key: string | null, type?: any): Fiber => ({
   tag, type, key, props, state: null, node: null, parent: null, child: null, sibling: null, index: 0,
@@ -566,6 +581,8 @@ function beginSuspense(f: Fiber): Fiber | null {
 function begin(f: Fiber): Fiber | null {
   const cur = f.alt
   const type = f.type
+  // The top of what is mounted in a StrictMode: see `strictEffects`. As in React, not what is hydrated.
+  if (DEV && process.env.NODE_ENV !== 'production' && !cur && !(H && H.on) && (type === StrictMode || f.parent!.alt) && isStrict(f)) f.flags |= F.Strict
   if (f.tag === T.Off) f.pl = subLanes
   else if (H) {
     if ((f.tag === T.Susp || f.tag === T.Err) && !(f.flags & F.Capture)) H.save(f)
@@ -607,7 +624,9 @@ function begin(f: Fiber): Fiber | null {
       let fn = type
       if (fn === 'form') fn = Form
       else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : readLazy(fn)
-      kids = renderWithHooks(f, S.w ? S.w(fn) : fn, props)
+      // A class of compat calls what StrictMode calls twice itself, in the order of React.
+      const w = S.w ? S.w(fn) : fn
+      kids = renderWithHooks(f, w, props, w !== fn)
       if (cur && cur.props === props && !changed) {
         // Nothing this component depends on changed: keep its children as they are.
         cur.lanes &= ~subLanes
@@ -962,6 +981,41 @@ const snapshot = (f: Fiber) => {
   if (f.flags & F.Layout) runCreate(f, E.Snapshot | E.Has)
 }
 
+// Development: StrictMode. What is mounted in one loses its effects and its refs and gets them
+// again, as if it were unmounted and mounted with the state that it has, which is what happens to
+// content that is hidden and shown again. A component whose effects do not clean up after
+// themselves shows it right away.
+
+const isStrict = (f: Fiber | null) => {
+  for (; f; f = f.parent) if (f.type === StrictMode) return true
+}
+const strictOff = (f: Fiber, t: number) => {
+  if (f.tag === T.Off && f.state) return
+  runDestroy(f, t)
+  if (t & E.Layout && f.tag === T.Host) detachRef(f)
+  for (let c = f.child; c; c = c.sibling) strictOff(c, t)
+}
+const strictOn = (f: Fiber, t: number) => {
+  if (f.tag === T.Off && f.state) return
+  for (let c = f.child; c; c = c.sibling) strictOn(c, t)
+  runCreate(f, t)
+  if (t & E.Layout && f.tag === T.Host && f.props.ref) attachRef(f)
+}
+/** After the effects of a commit: each subtree that it mounted (`F.Strict`) or revealed, in turn. */
+const strictEffects = (f: Fiber, strict?: boolean) => {
+  if (f.sub & (F.Strict | F.Visibility))
+    for (let c = f.child; c; c = c.sibling) {
+      const s = strict || c.type === StrictMode
+      if (c.tag === T.Off && c.state) continue
+      if (c.flags & F.Strict || (s && c.tag === T.Off && c.flags & F.Visibility)) {
+        strictOff(c, E.Layout)
+        strictOff(c, E.Passive)
+        strictOn(c, E.Layout)
+        strictOn(c, E.Passive)
+      } else strictEffects(c, s)
+    }
+}
+
 const passive = (f: Fiber, destroy: boolean) => {
   if (f.sub & F.Passive) for (let c = f.child; c; c = c.sibling) passive(c, destroy)
   if (f.flags & F.Passive) (destroy ? runDestroy : runCreate)(f, E.Passive | E.Has)
@@ -987,6 +1041,7 @@ function flushPassive() {
   }
   passive(f, true)
   passive(f, false)
+  if (DEV && process.env.NODE_ENV !== 'production') strictEffects(f)
   working = prev
 }
 
@@ -1001,8 +1056,11 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
   if (H) H.commit()
   root.cur = finished
   layout(finished)
+  const effects = (finished.flags | finished.sub) & F.Passive || passiveDestroys.length
+  // With passive effects to run, StrictMode waits for them.
+  if (DEV && process.env.NODE_ENV !== 'production' && !effects) strictEffects(finished)
   working = false
-  if ((finished.flags | finished.sub) & F.Passive || passiveDestroys.length) {
+  if (effects) {
     passiveRoot = finished
     // Effects of a discrete event are flushed before the browser paints; others after.
     if (lanes & L.Sync) flushPassive()
@@ -1018,6 +1076,13 @@ let src: Hook | null = null
 let last: Hook | null = null
 let tail: Hook | null = null
 let rerender = false
+/** The rendering component is called again: its hooks continue from those of the call before. */
+let again = false
+/**
+ * Development: the rendering component is in a StrictMode, where what has to be pure is called
+ * twice (the component, initializers, reducers and updaters), so that one that is not shows.
+ */
+export let strict: boolean | undefined = false
 /** Whether anything the rendering component reads (state, context, promise) changed. */
 let changed = false
 let ids = 0
@@ -1026,13 +1091,15 @@ let idn = 0
 /** Rendering on the server. */
 let srv = false
 
-const renderWithHooks = (f: Fiber, fn: any, props: any) => {
+/** `once`: the component is not called twice in a StrictMode. */
+const renderWithHooks = (f: Fiber, fn: any, props: any, once?: boolean) => {
   let kids
   let n = 0
+  let twice = DEV && process.env.NODE_ENV !== 'production' && (strict = isStrict(f)) && !once
   changed = false
   do {
     if (n++ > 25) throw Error('Too many re-renders')
-    src = n > 1 ? f.state : f.alt ? f.alt.state : null
+    src = (again = n > 1) ? f.state : f.alt ? f.alt.state : null
     tail = null
     rerender = false
     rendering = f
@@ -1040,7 +1107,7 @@ const renderWithHooks = (f: Fiber, fn: any, props: any) => {
     f.state = f.fx = f.deps = null
     f.flags &= ~(F.Layout | F.Passive)
     kids = fn(props)
-  } while (rerender)
+  } while (rerender || (twice && process.env.NODE_ENV !== 'production' && !(twice = false)))
   rendering = null
   return kids
 }
@@ -1104,6 +1171,7 @@ function processQueue(h: Hook, reducer: any) {
         if (rest.length) rest.push({ l: 0, a: u.a, r: 0 })
         act = act || (u.l !== 0 && u.l === actionLane)
       }
+      if (strict && process.env.NODE_ENV !== 'production') reducer(st, u.a)
       st = reducer(st, u.a)
     }
     // State written by a still-running async action cannot be shown yet.
@@ -1129,6 +1197,7 @@ export function useReducer(reducer: any, arg?: any, init?: any): [any, any] {
   const h = nextHook()
   if (!last) {
     h.s = h.b = init ? init(arg) : arg
+    if (strict && process.env.NODE_ENV !== 'production' && init) init(arg)
     const f = rendering!
     const q: Queue = (h.q = { p: [], r: reducer, s: h.s, d: null })
     q.d = (a: any) => dispatch(f, q, a)
@@ -1165,7 +1234,8 @@ const depsChanged = (a: DependencyList, b: DependencyList | undefined) => !b || 
 const addEffect = (tag: number, flag: number, create: () => any, deps?: DependencyList) => {
   const h = nextHook()
   const prev: Effect | undefined = h.s
-  if (!prev || !deps || depsChanged(deps, prev.d)) {
+  // In a call that follows another, `prev` is the effect of that call, with the same dependencies.
+  if (!prev || !deps || depsChanged(deps, prev.d) || (again && prev.t & E.Has)) {
     tag |= E.Has
     rendering!.flags |= flag
   }
@@ -1183,6 +1253,7 @@ export function useMemo(fn: () => any, deps?: DependencyList): any {
   const p = h.s
   if (p && deps && !depsChanged(deps, p[1])) return p[0]
   const v = fn()
+  if (strict && process.env.NODE_ENV !== 'production') fn()
   h.s = [v, deps]
   return v
 }
@@ -1260,7 +1331,7 @@ export function useEffectEvent(fn: any): any {
 export function useDeferredValue<T>(value: T, initialValue?: T): T {
   const h = nextHook()
   const f = rendering!
-  if (!last) {
+  if (!last || (again && !f.alt)) {
     if (initialValue !== undefined && !(rootLanes & L.Deferred)) {
       f.lanes |= L.Deferred
       return (h.s = initialValue)
@@ -1502,14 +1573,14 @@ export function serverRender(type: any, props: any, parent: Fiber | null, id: st
 
 /** Runs `fn` with the state of the hooks set aside, so that it can render even in the middle of a render. */
 export function serverScope<R>(fn: () => R): R {
-  const saved = [rendering, src, last, tail, rerender, changed, rootLanes, subLanes, idn, H, srv] as const
+  const saved = [rendering, src, last, tail, rerender, changed, rootLanes, subLanes, idn, H, srv, again, strict] as const
   rootLanes = subLanes = 0
   H = undefined
   srv = true
   try {
     return fn()
   } finally {
-    ;[rendering, src, last, tail, rerender, changed, rootLanes, subLanes, idn, H, srv] = saved
+    ;[rendering, src, last, tail, rerender, changed, rootLanes, subLanes, idn, H, srv, again, strict] = saved
   }
 }
 
