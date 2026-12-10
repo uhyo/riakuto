@@ -7,7 +7,7 @@ import { ELEMENT, MEMO, PORTAL, Suspense, Activity, VIEW_TRANSITION } from './el
 
 const seen = new Set<string>()
 /** Each message is written once, with `console.error` as in React. */
-const warn = (message: string) => {
+export const warn = (message: string) => {
   if (!seen.has(message)) {
     seen.add(message)
     console.error(message)
@@ -230,16 +230,14 @@ const show = (n: any) => (typeof n === 'string' ? JSON.stringify(n) : n.nodeType
  * The markup of the server is not what the client renders. `client`: what the client has in that
  * place, a text or the type of an element in `<>`; `server`: what the server sent, a text or a
  * node. One of them may be missing. Where React renders the whole boundary again, on the client,
- * riakuto corrects what differs.
+ * riakuto corrects what differs. Returns the message.
  */
 export const hydrationMismatch = (client?: any, server?: any) =>
-  warn(
-    `Hydration failed because the server rendered ${typeof client === 'string' && client[0] !== '<' && server != null ? 'text' : 'HTML'} didn't match the client. ` +
-      'As a result what differs is corrected on the client. ' +
-      MISMATCH +
-      (client == null ? '' : `+ ${client[0] === '<' ? client : show(client)}\n`) +
-      (server == null ? '' : `- ${show(server)}\n`),
-  )
+  `Hydration failed because the server rendered ${typeof client === 'string' && client[0] !== '<' && server != null ? 'text' : 'HTML'} didn't match the client. ` +
+  'As a result what differs is corrected on the client. ' +
+  MISMATCH +
+  (client == null ? '' : `+ ${client[0] === '<' ? client : show(client)}\n`) +
+  (server == null ? '' : `- ${show(server)}\n`)
 
 /**
  * What a form control holds is the user's, a `nonce` is hidden by the browser, and an `xlink:href`

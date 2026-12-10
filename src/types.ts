@@ -249,7 +249,18 @@ export interface Root {
 /** Anything `createRoot` can render into. */
 export type Container = Element | DocumentFragment
 
-export interface HydrateRootOptions {
+export interface RootOptions {
+  /** Starts the ids of `useId`, which have to be unique in the document: for a page with more than one root. */
+  identifierPrefix?: string
+  /** An error that no `<ErrorBoundary>` caught, in place of reporting it as the browser reports an uncaught error. */
+  onUncaughtError?: ((error: unknown, errorInfo: ErrorInfo) => void) | undefined
+  /** An error that an `<ErrorBoundary>` caught, in place of writing it with `console.error`. */
+  onCaughtError?: ((error: unknown, errorInfo: ErrorInfo) => void) | undefined
+  /** Something went wrong that the render got over: with `hydrateRoot`, markup of the server that is not what the client renders. */
+  onRecoverableError?: ((error: unknown, errorInfo: ErrorInfo) => void) | undefined
+}
+
+export interface HydrateRootOptions extends RootOptions {
   /** What `identifierPrefix` was on the server, so that `useId` gives the same ids. */
   identifierPrefix?: string
 }

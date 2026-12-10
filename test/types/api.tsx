@@ -367,6 +367,14 @@ root.render('text')
 root.render(Components)
 root.unmount()
 createRoot(document.createDocumentFragment())
+createRoot(document.body, {
+  identifierPrefix: 'a-',
+  onCaughtError: (error: unknown, info) => void [error, info.componentStack],
+  onUncaughtError: (error: unknown, info) => void [error, info.componentStack],
+})
+// @ts-expect-error not an option
+createRoot(document.body, { onError: () => {} })
+hydrateRoot(document.body, 'text', { onRecoverableError: (error: unknown, info) => void [error, info.componentStack], onCaughtError: () => {} })
 // @ts-expect-error not a DOM node
 createRoot('#root')
 const hydrated = hydrateRoot(document, <Components />, { identifierPrefix: 'a-' })

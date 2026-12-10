@@ -21,8 +21,11 @@
 import { makeRoot, type Fiber, type Hydration } from './core'
 import { hydrateProps, updateProps } from './dom'
 import { DEV } from './env'
-import { checkAttributes, hydrationMismatch } from './dev'
+import { checkAttributes, hydrationMismatch, warn } from './dev'
 import type { Container, HydrateRootOptions, ReactNode, Root } from './types'
+
+/** What `onRecoverableError` is told about a boundary whose content the server left to the client. */
+const GAVE_UP = 'The server could not finish this Suspense boundary. Switched to client rendering.'
 
 /** What marks a boundary in the server's markup: the text of a comment, or `?` and the name of a processing instruction. */
 const mark = (n: any): string => (n.nodeType === 8 ? n.data : n.nodeType === 7 ? '?' + n.target : '')
@@ -83,8 +86,8 @@ const arrival = (parent: any): Promise<void> =>
 /** Development: a document without a window, where an element that is made to look at loads nothing. */
 let inert: any
 
-/** The hydration of one root. `prefix` starts the ids of `useId`. */
-function hydration(prefix: string): Hydration {
+/** The hydration of one root. `prefix` starts the ids of `useId`. `tell`: the `onRecoverableError` of the root. */
+function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError']): Hydration {
   /** The first render has not been committed: it hydrates the container. */
   let first = true
   /** Hydrating: fibers take their nodes from the server's markup. */
@@ -98,14 +101,27 @@ function hydration(prefix: string): Hydration {
   let ret: any
   /** Nodes of the server's markup that nothing took, to remove in the commit. */
   let stale: any[] = []
+  /** Where the markup was not what this render has, as messages, and how many boundaries the server left to the client. */
+  let misses: string[] = []
+  let gaveUp = 0
+  /** What is in the container goes, as the root renders nothing. */
+  let quiet = false
+  const miss = (client?: any, server?: any, type?: string) => {
+    if (!quiet)
+      misses.push(
+        DEV && process.env.NODE_ENV !== 'production'
+          ? hydrationMismatch(type ? `<${type}>` : client, server || undefined)
+          : "Hydration failed because the server rendered HTML didn't match the client.",
+      )
+  }
   /** For each boundary of this render: `[on, at, stale.length, resume]` when it was begun, then the marker that ends it. */
   const marks = new WeakMap<Fiber, any[]>()
 
   const drop = (n: any) => {
     if (!foreign(n)) {
       stale.push(n)
-      // Development: an element or a text that the client does not render. Not what may be for the head.
-      if (DEV && process.env.NODE_ENV !== 'production' && (n.nodeType === 1 ? !HEAD.test(n.localName) : n.nodeType === 3 && /\S/.test(n.data))) hydrationMismatch(undefined, n)
+      // An element or a text that the client does not render. Not what may be for the head.
+      if (n.nodeType === 1 ? !HEAD.test(n.localName) : n.nodeType === 3 && /\S/.test(n.data)) miss(undefined, n)
     }
   }
   /**
@@ -136,8 +152,12 @@ function hydration(prefix: string): Hydration {
       on = false
       resume = away = null
       stale = []
+      misses = []
+      gaveUp = 0
     },
-    root(container) {
+    miss,
+    root(container, empty) {
+      quiet = empty
       if (first) {
         on = true
         at = container.firstChild
@@ -216,7 +236,8 @@ function hydration(prefix: string): Hydration {
       // The server left the content to the client (`$!`), or it will not arrive any more, or there
       // is no boundary in the markup: it is rendered here.
       if (s) stale.push(...r)
-      else if (DEV && process.env.NODE_ENV !== 'production') hydrationMismatch('<Suspense>')
+      else miss(0, 0, 'Suspense')
+      if (k === '$!') gaveUp++
       on = false
       if (m[0]) resume = f
       return 1
@@ -251,6 +272,16 @@ function hydration(prefix: string): Hydration {
       // A resource stays wherever the server put it, and so does a title, meta or link that the client took.
       for (const n of stale) n._h || (n.matches && n.matches('[data-precedence],script[async]')) || n.remove()
       first = false
+      // As in React, `onRecoverableError` is told once about markup that was not what the client
+      // renders, and about each boundary that the server left to the client. Without it, a
+      // development build says what differed.
+      if (tell) {
+        const info = { componentStack: '' }
+        if (misses[0]) tell(Error(misses[0]), info)
+        while (gaveUp--) tell(Error(GAVE_UP), info)
+      } else if (DEV && process.env.NODE_ENV !== 'production') misses.forEach(warn)
+      misses = []
+      gaveUp = 0
     },
     // Where the component is in the tree, which is the same on the server whatever is rendered
     // first: the index of each fiber on the way down from the root. One that is not 0 is written
@@ -276,7 +307,8 @@ function hydration(prefix: string): Hydration {
  * client renders, the client wins: a text is corrected, and an element that is missing is built.
  */
 export function hydrateRoot(container: Container | Document, children: ReactNode, options?: HydrateRootOptions): Root {
-  const root = makeRoot(container, hydration(((options && options.identifierPrefix) || '') + 'R_'))
+  const o = options || {}
+  const root = makeRoot(container, o, hydration((o.identifierPrefix || '') + 'R_', o.onRecoverableError))
   root.render(children)
   return root
 }

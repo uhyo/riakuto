@@ -3,7 +3,7 @@
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
 - **Small.** The whole library (core, DOM renderer, hooks, actions, hydration, view transitions) is about
-  **14.8 kB** min+gzip, and **11.7 kB** in an application that does not hydrate and has no `<ViewTransition>`
+  **15.2 kB** min+gzip, and **11.8 kB** in an application that does not hydrate and has no `<ViewTransition>`
   (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
@@ -60,7 +60,11 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 
 - **Error boundaries are a component**, since the core has no classes:
   `<ErrorBoundary fallback={(error, reset, info) => …} onError={(error, info) => …}>`. `info.componentStack` says
-  [where the error was thrown](#component-stacks).
+  [where the error was thrown](#component-stacks). The options of a root are React's:
+  `createRoot(el, { onCaughtError, onUncaughtError, identifierPrefix })` is told each error that a boundary
+  catches (written with `console.error` without it) and each one that nothing catches (reported like an uncaught
+  error of the browser without it), with the same `info`. What React adds to that of `onCaughtError`, the
+  `errorBoundary`, is not there.
 - **Native events.** Handlers receive the native DOM event. `onChange` maps to the `input` event (to `change` on a
   `<select>`), so it fires on every edit as in React, and `onFocus`/`onBlur` bubble. Everything else is the browser's
   own event: `onMouseEnter` has the entered element as its `target`, `onLoad` does not bubble, and so on.
@@ -183,6 +187,10 @@ when the server renders the whole page.
   has, as in React. Whitespace around the server's markup does no harm. A development build
   [warns](#warnings) about each of these, attributes included. `suppressHydrationWarning` on an element turns
   that off for its attributes and its text, and as in React the text of the server then stays.
+- **`onRecoverableError`**, an option of `hydrateRoot` as in React, is told once in a commit that the markup was
+  not what the client renders (not about attributes), and about each boundary that the server left to the client.
+  With it, there is no warning. Without it, a production build says nothing (React reports an error there).
+  `onCaughtError`, `onUncaughtError` and `identifierPrefix` are options as for `createRoot`.
 - **What a form control holds is left alone**, so text that was typed before the script arrived survives. (A
   controlled input goes back to its `value` at the next render, as always.) Events from before an element was
   hydrated are not replayed. (React replays some of them, such as a `mouseover`, for a boundary that it hydrates
