@@ -31,6 +31,30 @@ if (doc) {
     ({ target: t }: any) => {
       t._i = 1
       t._v = t.value
+      // The report of a radio button covers the ones it unchecked.
+      for (const o of t.type === 'radio' && t.name ? t.getRootNode().querySelectorAll('input[type=radio]') : [t])
+        if (o.name === t.name && o.form === t.form) o._k = o.checked
+    },
+    true,
+  )
+  // React calls onChange of a checkbox or radio button from `click`, when it finds a checked state
+  // that it has not reported. A real click is followed by `input`, which the core listens for. A
+  // `click` that is not a mouse event toggles nothing: it is how a library reports the state it
+  // has just given to a hidden input (Radix UI does). Such a click is followed by an `input` when
+  // the state differs from the last one reported (`_k`), which for a controlled input is its prop
+  // and is otherwise the default until there has been a report.
+  doc.addEventListener(
+    'click',
+    (e: any) => {
+      const t = e.target
+      const p = t._p
+      if (
+        e.bubbles &&
+        !('button' in e) &&
+        (t.type === 'checkbox' || t.type === 'radio') &&
+        t.checked !== (p && p.checked != null ? !!p.checked : '_k' in t ? t._k : t.defaultChecked)
+      )
+        t.dispatchEvent(new Event('input', { bubbles: true }))
     },
     true,
   )

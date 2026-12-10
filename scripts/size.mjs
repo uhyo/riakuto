@@ -7,7 +7,7 @@ import { gzipSync, brotliCompressSync } from 'node:zlib'
 const entries = [
   { name: 'riakuto', file: 'src/index.ts', budget: 9400 },
   // Everything an app aliased to riakuto/compat loads: react + react-dom + react-dom/client + jsx-runtime.
-  { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 11280 },
+  { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 11400 },
 ]
 
 const check = process.argv.includes('--check')

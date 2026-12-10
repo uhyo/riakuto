@@ -117,7 +117,7 @@ TypeScript still resolves `react` to `@types/react`, which is also what the decl
 import. The compat entry points therefore do not try to describe themselves as React; the few places where compat
 differs at runtime are listed under the known gaps below.
 
-The compat layer adds about 1.8 kB on top of the core and provides:
+The compat layer adds about 1.9 kB on top of the core and provides:
 
 - **Class components**, as a shim that lives only in compat: `Component`, `PureComponent`, `setState`, `forceUpdate`,
   `componentDidMount` / `DidUpdate` / `WillUnmount`, `shouldComponentUpdate`, `contextType`, `defaultProps`,
@@ -130,11 +130,14 @@ The compat layer adds about 1.8 kB on top of the core and provides:
 - **Event extras** on the native event: `nativeEvent`, `persist()`, `isDefaultPrevented()`, `isPropagationStopped()`.
 - **`onChange` for a native `change` event** on a text or file input whose edit no `input` event has reported, which
   is how tests change a control (`fireEvent.change`).
+- **`onChange` for a `click` event that is not a mouse event** on a checkbox or radio button whose checked state has
+  changed since it was last reported, which is how a custom control keeps a hidden input in step (Radix UI does).
 - The remaining `react` / `react-dom` exports (`version`, `createFactory`, `unstable_batchedUpdates`, `useFormState`,
   no-op resource hints, `hydrateRoot` as a client render).
 
 Tested in CI against zustand, jotai, Redux Toolkit + react-redux, TanStack Query, SWR, react-router (including the
-data router), react-hook-form, react-error-boundary, and React Testing Library with user-event.
+data router), react-hook-form, react-error-boundary, Radix UI, Emotion, Motion, MobX (mobx-react-lite and
+mobx-react), and React Testing Library with user-event.
 
 ### Testing
 
@@ -150,6 +153,8 @@ Known gaps in compat. The first is pinned by a test that must fail until the gap
 - Legacy context (`contextTypes`, `getChildContext`) and string refs will not be supported: React 19 removed them.
 - CommonJS-only dependencies need a bundler that applies aliases to `require()` (Vite's dependency optimizer and
   webpack do). Vitest does not; see `test/ecosystem/shims` for how the test suite handles `use-sync-external-store`.
+  Vitest also resolves packages as Node does, which selects the CommonJS build of a package that has both; the
+  `browser-conditions` plugin in `vitest.config.ts` makes it resolve them as a bundler for the browser would.
 
 ## Not implemented yet
 
