@@ -2,7 +2,7 @@
 
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
-- **Small.** The whole library (core, DOM renderer, hooks, actions) is about **9.3 kB** min+gzip (`npm run size`).
+- **Small.** The whole library (core, DOM renderer, hooks, actions) is about **10.5 kB** min+gzip (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
 - **Async React first.** `use`, Suspense, async transitions, `useOptimistic`, `useActionState` and form actions
@@ -42,7 +42,8 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Form controls: controlled and uncontrolled inputs, radio groups, `<select>`, `defaultValue`, form reset | ✅ |
 | Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
 | `flushSync`, `act` | ✅ |
-| Server rendering: `renderToString` and streaming `renderToReadableStream` from `riakuto/server` (no hydration yet) | ✅ |
+| Server rendering: `renderToString` and streaming `renderToReadableStream` from `riakuto/server` | ✅ |
+| Hydration: `hydrateRoot`, boundary by boundary, also of a page that is still streaming | ✅ |
 
 ### Deliberate differences from React
 
@@ -106,7 +107,7 @@ which are part of HTML: the fallback is sent between two processing instructions
 So a streamed page works with JavaScript turned off, and needs no `nonce` for a Content Security Policy.
 
 - **Browser support.** Chrome and Edge 150 or later. Firefox and Safari have not shipped it yet (both are in
-  favour); there, the fallbacks stay until a client render replaces them, or load the
+  favour); there, the fallbacks stay until `hydrateRoot` renders their content, or load the
   [`template-for-polyfill`](https://github.com/GoogleChromeLabs/template-for-polyfill) in the `<head>`. To send a
   complete page with no fallbacks instead (to a crawler, say), `await stream.allReady` before the stream is read.
 - **Everything in a boundary starts at once.** A component that suspends does not hold back its siblings, so their
@@ -125,8 +126,46 @@ So a streamed page works with JavaScript turned off, and needs no `nonce` for a 
   around it, or the shell, waits for. A boundary cannot be around `<html>`, `<head>` or `<body>`.
 - A fallback that suspends is waited for by what is around its boundary.
 
-Not there yet: hydration (`createRoot` replaces the server's markup with a client render), ids from `useId`
-that are the same on both sides, and `getServerSnapshot` of `useSyncExternalStore`, which is not called.
+### Hydration
+
+```tsx
+import { hydrateRoot } from 'riakuto'
+
+hydrateRoot(document.getElementById('root')!, <App />)
+```
+
+`hydrateRoot` renders `<App />` into the markup that the server made of it. The DOM nodes stay as they are: they get
+their event handlers and refs, effects run, and from then on the root is like one from `createRoot`. Pass `document`
+when the server renders the whole page.
+
+- **Suspense boundaries are hydrated one by one.** A boundary whose content suspends on the client (a `lazy`
+  component whose code is still loading, data that is not there yet) keeps the server's markup, with no fallback,
+  and is hydrated when it is ready. Everything around it works in the meantime, and updates do not disturb it.
+- **A boundary whose content the server left to the client** (it suspended in `renderToString`, or threw) is
+  rendered by the client, in place of the server's fallback.
+- **A page can be hydrated while it is streaming.** A boundary whose content has not arrived keeps its fallback,
+  and is hydrated when the parser has put the content in place. What has still not arrived when the document has
+  loaded is rendered by the client: a stream that was aborted, or a browser without Declarative Partial Updates.
+  A `<script type="module">` runs when the document has loaded; add `async` to hydrate earlier.
+- **Markup that is not what the client renders is corrected, without a warning.** A text that differs is
+  replaced, an element that is missing is built with everything in it, and what the client does not render is
+  removed. Attributes are not compared: an element that is there keeps the ones it has. Whitespace around the
+  server's markup does no harm.
+- **What a form control holds is left alone**, so text that was typed before the script arrived survives. (A
+  controlled input goes back to its `value` at the next render, as always.) Events from before hydration are not
+  replayed.
+- **In `<html>`, `<head>` and `<body>`, nodes of others are left alone**: what a browser extension or another
+  script has put there is neither hydrated nor removed. (Nor is an element of the server that the client does not
+  render there; deeper in the page, such an element is removed.)
+- **`useId`** gives the client the ids that the server wrote, also when the two render in a different order, as a
+  stream does. When a page gets more than one root, give each its own `identifierPrefix`, to `renderToString` or
+  `renderToReadableStream` and to `hydrateRoot`.
+- **`useSyncExternalStore`** renders `getServerSnapshot()` on the server and when it hydrates, and then renders
+  again if the store says something else by then. Without a `getServerSnapshot`, `getSnapshot` is used (React
+  fails the render instead).
+- A portal can be rendered while hydrating; it is a client render, since the server has none.
+
+Not there yet: Server Components.
 
 ## TypeScript
 
@@ -143,7 +182,7 @@ compiles after changing the import. What differs follows from the differences ab
 - **No class types** (`Component`, `ComponentClass`, lifecycles). `ComponentType<P>` is `FunctionComponent<P>`.
 - **`CSSProperties` comes from the DOM types** of your TypeScript version rather than from `csstype`: property names
   are checked, values are `string | number`, and `--custom` properties are allowed.
-- `suppressHydrationWarning` and `suppressContentEditableWarning` do not exist.
+- `suppressHydrationWarning` and `suppressContentEditableWarning` do not exist: there is no warning to suppress.
 
 Custom elements are declared by augmenting `JSX.IntrinsicElements`:
 
@@ -205,7 +244,7 @@ The compat layer adds about 1.9 kB on top of the core and provides:
 - **`onChange` for a `click` event that is not a mouse event** on a checkbox or radio button whose checked state has
   changed since it was last reported, which is how a custom control keeps a hidden input in step (Radix UI does).
 - The remaining `react` / `react-dom` exports (`version`, `createFactory`, `unstable_batchedUpdates`, `useFormState`,
-  no-op resource hints, `hydrateRoot` as a client render).
+  no-op resource hints).
 
 Tested in CI against zustand, jotai, Redux Toolkit + react-redux, TanStack Query, SWR, react-router (including the
 data router), react-hook-form, react-error-boundary, Radix UI, Emotion, Motion, MobX (mobx-react-lite and
@@ -230,7 +269,7 @@ Known gaps in compat. The first is pinned by a test that must fail until the gap
 
 ## Not implemented yet
 
-- Hydration and Server Components
+- Server Components
 - `<Activity>` and `<ViewTransition>`
 - Document metadata hoisting (`<title>`, `<meta>`, `<link>`), stylesheet precedence, resource preloading
 - StrictMode double-invocation and other development-only warnings
@@ -261,7 +300,8 @@ npm run test:browser  # real clicks, typing and a streamed page in Chromium (onc
 jsdom cannot show: a browser runs microtasks between the listeners of one event (which is what update batching has
 to get right), and it moves the caret when a value is written. It then streams `test/fixtures/stream-page.tsx` to
 Chromium over HTTP, one Suspense boundary at a time, and checks the document in between and at the end, where it
-must be the one that the browser builds from the same page sent complete.
+must be the one that the browser builds from the same page sent complete. Last, the page gets a script that
+hydrates it, while it is streaming and after it has loaded: the client has to take over every node, and build none.
 
 Types are tested by `npm run typecheck`, in `test/types`:
 
@@ -277,6 +317,6 @@ When riakuto knowingly differs, write the test with `knownGap(...)` from `test/c
 on React and fail on riakuto, so closing the gap turns the suite red until the marker is removed.
 
 Source layout: `src/core.ts` (reconciler, scheduler, hooks), `src/dom.ts` (DOM props and events),
-`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/server.ts` (`renderToString`, `renderToReadableStream`), `src/types.ts` (public types of the
+`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/server.ts` (`renderToString`, `renderToReadableStream`; hydration is in the reconciler), `src/types.ts` (public types of the
 core API), `src/dom-types.ts` (JSX elements, attributes and events), `src/compat/` (the React aliases
 and the class component shim).

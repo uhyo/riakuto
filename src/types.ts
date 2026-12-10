@@ -188,6 +188,11 @@ export interface Root {
 /** Anything `createRoot` can render into. */
 export type Container = Element | DocumentFragment
 
+export interface HydrateRootOptions {
+  /** What `identifierPrefix` was on the server, so that `useId` gives the same ids. */
+  identifierPrefix?: string
+}
+
 // ---------------------------------------------------------------------------------------------
 // JSX
 // ---------------------------------------------------------------------------------------------

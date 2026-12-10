@@ -37,6 +37,7 @@ export {
   useTransition,
   startTransition,
   createRoot,
+  hydrateRoot,
   flushSync,
   act,
 } from './core'

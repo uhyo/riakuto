@@ -59,7 +59,7 @@ const errors = (
     <button type="link" />
     {/* @ts-expect-error not a role value for aria-modal */}
     <div aria-modal="yes" />
-    {/* @ts-expect-error hydration is not implemented */}
+    {/* @ts-expect-error hydration corrects a text that differs without a warning, so there is none to suppress */}
     <div suppressHydrationWarning />
   </>
 )
