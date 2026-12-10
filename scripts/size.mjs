@@ -5,22 +5,41 @@ import { gzipSync, brotliCompressSync } from 'node:zlib'
 
 /** Gzip budgets in bytes. Raise one deliberately, in the same change that needs it. */
 const entries = [
-  { name: 'riakuto', file: 'src/index.ts', budget: 9600 },
+  { name: 'riakuto', file: 'src/index.ts', budget: 11300 },
+  // What an application that does not call hydrateRoot gets: a bundler leaves src/hydrate.ts out.
+  { name: 'riakuto, no hydrateRoot', file: 'src/index.ts', budget: 10250, without: /[\\/]src[\\/]hydrate\.ts$/ },
   // Everything an app aliased to riakuto/compat loads: react + react-dom + react-dom/client + jsx-runtime.
-  { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 11600 },
+  { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 13300 },
 ]
+
+/** Leaves a module out, as tree shaking does when nothing of it is used. */
+const leaveOut = (filter) => ({
+  name: 'leave-out',
+  setup(build) {
+    build.onLoad({ filter }, () => ({ contents: 'export {}' }))
+  },
+})
 
 const check = process.argv.includes('--check')
 const kb = (n) => (n / 1024).toFixed(2) + ' kB'
 let failed = false
-for (const { name, file, budget } of entries) {
-  const out = await build({ entryPoints: [file], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false })
+for (const { name, file, budget, without } of entries) {
+  const out = await build({
+    entryPoints: [file],
+    bundle: true,
+    minify: true,
+    format: 'esm',
+    target: 'es2022',
+    write: false,
+    logLevel: 'silent',
+    plugins: without ? [leaveOut(without)] : [],
+  })
   const code = out.outputFiles[0].contents
   const gzip = gzipSync(code).length
   const over = gzip > budget
   failed ||= over
   console.log(
-    `${name.padEnd(22)} min: ${kb(code.length)}  gzip: ${kb(gzip)}  brotli: ${kb(brotliCompressSync(code).length)}` +
+    `${name.padEnd(24)} min: ${kb(code.length)}  gzip: ${kb(gzip)}  brotli: ${kb(brotliCompressSync(code).length)}` +
       (check ? `  budget: ${kb(budget)} ${over ? 'EXCEEDED' : 'ok'}` : ''),
   )
 }

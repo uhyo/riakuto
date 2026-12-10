@@ -10,7 +10,7 @@ type K = JSX.IntrinsicElements
 
 /** Props of React that riakuto deliberately does not have. */
 type Unsupported =
-  // Hydration is not implemented, and riakuto does not warn about contentEditable children.
+  // riakuto does not warn about what hydration corrects, or about contentEditable children.
   | 'suppressHydrationWarning'
   | 'suppressContentEditableWarning'
 

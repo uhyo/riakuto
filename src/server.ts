@@ -7,7 +7,7 @@
 // The markup is React's: `<!-- -->` keeps apart two texts that the HTML parser would merge, a
 // Suspense boundary is `<!--$-->content<!--/$-->`, and one whose content could not be rendered is
 // `<!--$!--><template></template>fallback<!--/$-->`, which tells the client to render the content.
-import { ELEMENT, PORTAL, Suspense } from './element'
+import { ELEMENT, PORTAL, Fragment, Suspense } from './element'
 import { NON_DIMENSIONAL, SVG_KEBAB } from './dom'
 import { readThenable, serverRender, serverScope, type Fiber } from './core'
 //
@@ -48,10 +48,14 @@ interface Boundary {
 }
 /** Something that suspended, to be rendered into `o` when its promise settles. */
 interface Task {
+  /** `list` for what is rendered into the root, `node` for a child. */
+  f: typeof node
   c: any
   parent: Fiber | null
   h: Host
   o: Out
+  id: string
+  z: number
 }
 interface Request {
   /** The shell. */
@@ -93,6 +97,12 @@ const RAW: Record<string, number | undefined> = { title: 1, script: 2, style: 3 
 const ROOT: Host = { svg: false, sel: null, raw: 0, math: false }
 
 const isArray = Array.isArray
+
+// Where an element is in the tree, for `useId`: `id` and `z` (see `useId` in core.ts). It has to be
+// what the client finds when it hydrates, so the tree is numbered as the reconciler of the client
+// builds it: `list` renders the children of one fiber, and `node` one of them.
+/** The id of child `i` of the fiber at `id` and `z`. */
+const at = (id: string, z: number, i: number) => (i ? id + (z || '') + 'x' + i.toString(32) + 'x' : id)
 
 const VOID = /^(?:area|base|br|col|embed|hr|img|input|keygen|link|meta|param|source|track|wbr)$/
 const TAG = /^[a-zA-Z][\w:.-]*$/
@@ -167,7 +177,7 @@ function text(o: Out, s: string, raw: number) {
   }
 }
 
-function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host) {
+function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, id: string, z: number) {
   if (!TAG.test(type)) throw Error('Invalid tag: ' + type)
   const svg = h.svg || type === 'svg'
   const custom = !svg && type.includes('-')
@@ -204,7 +214,8 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host) {
     const inSvg = svg && type !== 'foreignObject'
     const raw = RAW[type] || 0
     const math = h.math || type === 'math'
-    node(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw && math === h.math ? h : { svg: inSvg, sel, raw, math })
+    // On the client, a form is inside of two more fibers: the component that runs its action, and a context.
+    list(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw && math === h.math ? h : { svg: inSvg, sel, raw, math }, id, type === 'form' ? z + 2 : z)
   }
   // An HTML parser drops a newline at the very start of these elements.
   if (/^(?:pre|listing|textarea)$/.test(type)) {
@@ -242,10 +253,10 @@ function hole(o: Out, x: Out | Boundary) {
  * When `e` is a promise thrown while a stream renders `c`: makes a task that renders `c` into a
  * segment of `o` once the promise settles, and returns true.
  */
-function defer(o: Out, c: any, parent: Fiber | null, h: Host, e: any): boolean {
+function defer(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: number, e: any): boolean {
   const r = req
   if (!r || !e || typeof e.then !== 'function') return false
-  const task: Task = { c, parent, h, o: out(o.b, o.t) }
+  const task: Task = { f: node, c, parent, h, o: out(o.b, o.t), id, z }
   task.o.a = segmentBefore(o)
   hole(o, task.o)
   if (o.b) o.b.n++
@@ -258,13 +269,13 @@ function defer(o: Out, c: any, parent: Fiber | null, h: Host, e: any): boolean {
 }
 
 /** A boundary of a stream: its content may come later than what is around it. */
-function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host) {
+function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host, id: string, z: number) {
   // The content of a patch is parsed as HTML, whatever it replaces: text in a <title> is not markup,
   // and an SVG or MathML element would become an HTML element. There, the boundary is only content
   // that the parent waits for.
   if (h.raw || h.svg || h.math) {
     if (!h.raw) o.h += '<!--$-->'
-    node(o, props.children, parent, h)
+    list(o, props.children, parent, h, id, z + 1)
     if (!h.raw) o.h += '<!--/$-->'
     o.t = false
     return
@@ -273,51 +284,60 @@ function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host)
   b.o = out(b)
   hole(o, b)
   try {
-    node(b.o, props.children, parent, h)
+    list(b.o, props.children, parent, h, id, z + 1)
     if (!b.n) b.s = 1
   } catch (e) {
     b.s = 2
     r.onError(e)
   }
   // The fallback belongs to what is around the boundary: that waits for it, and gets its errors.
-  if (b.s !== 1) node(b.f, props.fallback, parent, h)
+  if (b.s !== 1) list(b.f, props.fallback, parent, h, at(id, z, 1), 0)
 }
 
-function suspense(o: Out, props: any, parent: Fiber | null, h: Host) {
-  if (req) return streamed(req, o, props, parent, h)
+// On the client, the content of a boundary is the only child of a fiber that is child 0 of the
+// boundary, and the fallback the only child of child 1.
+function suspense(o: Out, props: any, parent: Fiber | null, h: Host, id: string, z: number) {
+  if (req) return streamed(req, o, props, parent, h, id, z)
   const content = out(null)
   try {
-    node(content, props.children, parent, h)
+    list(content, props.children, parent, h, id, z + 1)
     o.h += '<!--$-->'
   } catch {
     // The content suspended or threw. Either way the client renders it, and reports the error if
     // it fails there too. An error in the fallback goes to the boundary above.
     content.h = ''
-    node(content, props.fallback, parent, h)
+    list(content, props.fallback, parent, h, at(id, z, 1), 0)
     o.h += '<!--$!--><template></template>'
   }
   o.h += content.h + '<!--/$-->'
   o.t = false
 }
 
-function node(o: Out, c: any, parent: Fiber | null, h: Host): void {
+/** The children of one fiber. As on the client, a fragment without a key stands for its children. */
+function list(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: number): void {
+  if (c && c.$$typeof === ELEMENT && c.type === Fragment && c.key === null) c = c.props.children
+  if (isArray(c)) c.forEach((x, i) => node(o, x, parent, h, at(id, z, i), i ? 0 : z + 1))
+  else node(o, c, parent, h, id, z + 1)
+}
+
+function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: number): void {
   const t = typeof c
   if (t === 'string' || t === 'number' || t === 'bigint') {
     if (c !== '') text(o, '' + c, h.raw)
   } else if (t === 'object' && c) {
     if (c.$$typeof === ELEMENT) {
       const { type, props } = c
-      if (typeof type === 'string') host(o, type, props, parent, h)
-      else if (type === Suspense) suspense(o, props, parent, h)
+      if (typeof type === 'string') host(o, type, props, parent, h, id, z)
+      else if (type === Suspense) suspense(o, props, parent, h, id, z)
       else {
         let r
         try {
-          r = serverRender(type, props, parent)
+          r = serverRender(type, props, parent, id, z)
         } catch (e) {
-          if (defer(o, c, parent, h, e)) return
+          if (defer(o, c, parent, h, id, z, e)) return
           throw e
         }
-        node(o, r[0], r[1], h)
+        list(o, r[0], r[1], h, id, z)
       }
     } else if (c.$$typeof === PORTAL) throw Error('Portals cannot be rendered on the server')
     else if (typeof c.then === 'function') {
@@ -325,14 +345,27 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host): void {
       try {
         v = readThenable(c)
       } catch (e) {
-        if (defer(o, c, parent, h, e)) return
+        if (defer(o, c, parent, h, id, z, e)) return
         throw e
       }
-      node(o, v, parent, h)
-    }
-    else if (c[Symbol.iterator]) for (const x of c) node(o, x, parent, h)
-    else throw Error('Objects are not valid as a child')
+      node(o, v, parent, h, id, z)
+    } else if (c[Symbol.iterator]) {
+      // An array among the children is a fiber of its own.
+      let i = 0
+      for (const x of c) node(o, x, parent, h, at(id, z, i), i++ ? 0 : z + 1)
+    } else throw Error('Objects are not valid as a child')
   }
+}
+
+export interface RenderToStringOptions {
+  /** Starts the ids of `useId`, which have to be unique in the document. Letters, digits and `_ : . -`. */
+  identifierPrefix?: string
+}
+
+/** The start of the ids of `useId`, which `hydrateRoot` has to be given the same prefix for. */
+const ids = (prefix = '') => {
+  if (/[^\w:.-]/.test(prefix)) throw Error('Invalid identifierPrefix: ' + prefix)
+  return prefix + 'R_'
 }
 
 /**
@@ -340,12 +373,13 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host): void {
  * content suspends (or throws) is rendered as its fallback, for the client to render the content.
  * Outside of a Suspense boundary, an error is thrown to the caller, and so is suspending.
  */
-export function renderToString(children: ReactNode): string {
+export function renderToString(children: ReactNode, options?: RenderToStringOptions): string {
   const o = out(null)
   const saved = req
+  const id = ids(options && options.identifierPrefix)
   req = null
   try {
-    serverScope(() => node(o, children, null, ROOT))
+    serverScope(() => list(o, children, null, ROOT, id, 0))
   } catch (e: any) {
     throw e && typeof e.then === 'function'
       ? Error('A component suspended outside of a Suspense boundary. renderToString does not wait for data: wrap the component in <Suspense>.')
@@ -361,7 +395,7 @@ export function renderToString(children: ReactNode): string {
 // ---------------------------------------------------------------------------------------------
 
 export interface RenderToReadableStreamOptions {
-  /** Starts the names of the boundaries, which have to be unique in the document. Letters, digits and `_ : . -`. */
+  /** Starts the names of the boundaries and the ids of `useId`, which have to be unique in the document. Letters, digits and `_ : . -`. */
   identifierPrefix?: string
   /** Ends the render: what is still waiting keeps its fallback, and the stream is closed. */
   signal?: AbortSignal
@@ -400,7 +434,7 @@ const waiting = (o: Out): boolean => o.p.some((x) => typeof x !== 'string' && ('
  */
 export function renderToReadableStream(children: ReactNode, options: RenderToReadableStreamOptions = {}): Promise<RiakutoReadableStream> {
   const { identifierPrefix = '', signal, onError = () => {} } = options
-  if (/[^\w:.-]/.test(identifierPrefix)) throw Error('Invalid identifierPrefix: ' + identifierPrefix)
+  const id = ids(identifierPrefix)
   const encoder = new TextEncoder()
   let ctrl: ReadableStreamDefaultController<Uint8Array> | undefined
   let shellSent = false
@@ -470,7 +504,7 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
         // Nothing waits for it when the boundary has failed, or when the render has ended.
         if (r.s > 1 || (b && b.s)) continue
         try {
-          within(() => node(o, task.c, task.parent, h))
+          within(() => task.f(o, task.c, task.parent, h, task.id, task.z))
         } catch (e) {
           if (b) {
             b.s = 2
@@ -521,7 +555,7 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
   if (signal) signal.aborted ? queueMicrotask(abort) : signal.addEventListener('abort', abort, { once: true })
 
   // The first pass is a task of the shell that was pinged.
-  r.pinged.push({ c: children, parent: null, h: ROOT, o: r.o })
+  r.pinged.push({ f: list, c: children, parent: null, h: ROOT, o: r.o, id, z: 0 })
   r.work()
   return promise
 }

@@ -1,6 +1,7 @@
-// The page that scripts/browser-stream.mjs streams to a browser: rendered on the server by renderToReadableStream, with
-// no script for the browser. Each `gate` is opened by the test.
-import { Suspense, use, type ReactNode } from 'riakuto'
+// The page that scripts/browser-stream.mjs streams to a browser: rendered on the server by renderToReadableStream.
+// Each `gate` is opened by the test. Without `client` the page has no script for the browser; with
+// it, the page loads test/fixtures/stream-client.tsx, which hydrates it.
+import { Suspense, use, useEffect, useState, type ReactNode } from 'riakuto'
 import { renderToReadableStream } from 'riakuto/server'
 
 export type Gate = Promise<string> & { open: (value: string) => void }
@@ -13,54 +14,78 @@ export type Gates = ReturnType<typeof makeGates>
 
 const Wait = ({ on, children }: { on: Gate; children: (value: string) => ReactNode }) => children(use(on))
 
-export const render = (g: Gates) =>
-  renderToReadableStream(
-    <html>
-      <head>
-        <title>Stream</title>
-        <Suspense fallback={<meta name="state" content="waiting" />}>
-          <Wait on={g.meta}>{(v) => <meta name="state" content={v} />}</Wait>
-        </Suspense>
-      </head>
-      <body>
-        <h1>Page</h1>
-        <section id="profile">
-          before{' '}
-          <Suspense fallback={<i>Loading profile…</i>}>
-            <Wait on={g.profile}>{(name) => <b>{name}</b>}</Wait>
-            <div id="posts">
-              <Suspense fallback="Loading posts…">
-                <Wait on={g.posts}>{(v) => v.split(',').map((p) => <p key={p}>{p}</p>)}</Wait>
-              </Suspense>
-            </div>
-          </Suspense>{' '}
-          after
-        </section>
-        <table>
-          <tbody id="rows">
-            <tr>
-              <td>first</td>
-            </tr>
-            <Suspense
-              fallback={
-                <tr>
-                  <td>Loading rows…</td>
-                </tr>
-              }
-            >
-              <Wait on={g.rows}>
+/** Says that a click has reached the handler that the client gave to the element. */
+const heard = (e: { currentTarget: HTMLElement }) => void (e.currentTarget.dataset.heard = '1')
+
+function Counter() {
+  const [n, setN] = useState(0)
+  useEffect(() => void ((window as any).hydrated = true), [])
+  return (
+    <button id="count" onClick={() => setN(n + 1)}>
+      {n}
+    </button>
+  )
+}
+
+export const Page = ({ g, client }: { g: Gates; client?: string }) => (
+  <html>
+    <head>
+      <title>Stream</title>
+      {client && <script type="module" async src={client} />}
+      <Suspense fallback={<meta name="state" content="waiting" />}>
+        <Wait on={g.meta}>{(v) => <meta name="state" content={v} />}</Wait>
+      </Suspense>
+    </head>
+    <body>
+      <h1>Page</h1>
+      <Counter />
+      <section id="profile">
+        before{' '}
+        <Suspense fallback={<i>Loading profile…</i>}>
+          <Wait on={g.profile}>{(name) => <b onClick={heard}>{name}</b>}</Wait>
+          <div id="posts">
+            <Suspense fallback="Loading posts…">
+              <Wait on={g.posts}>
                 {(v) =>
-                  v.split(',').map((r) => (
-                    <tr key={r}>
-                      <td>{r}</td>
-                    </tr>
+                  v.split(',').map((p) => (
+                    <p key={p} onClick={heard}>
+                      {p}
+                    </p>
                   ))
                 }
               </Wait>
             </Suspense>
-          </tbody>
-        </table>
-        <footer>end</footer>
-      </body>
-    </html>,
-  )
+          </div>
+        </Suspense>{' '}
+        after
+      </section>
+      <table>
+        <tbody id="rows">
+          <tr>
+            <td>first</td>
+          </tr>
+          <Suspense
+            fallback={
+              <tr>
+                <td>Loading rows…</td>
+              </tr>
+            }
+          >
+            <Wait on={g.rows}>
+              {(v) =>
+                v.split(',').map((r) => (
+                  <tr key={r}>
+                    <td onClick={heard}>{r}</td>
+                  </tr>
+                ))
+              }
+            </Wait>
+          </Suspense>
+        </tbody>
+      </table>
+      <footer>end</footer>
+    </body>
+  </html>
+)
+
+export const render = (g: Gates, client?: string) => renderToReadableStream(<Page g={g} client={client} />)

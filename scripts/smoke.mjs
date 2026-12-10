@@ -1,5 +1,6 @@
 // Checks the built package the way an application consumes it: a small app written against
-// `react` / `react-dom` is bundled with those names aliased to dist/compat, then run in jsdom.
+// `react` / `react-dom` is bundled with those names aliased to dist/compat, then run in jsdom,
+// where it renders into an empty element and hydrates one that holds markup.
 // The same components are also rendered to a string with `react-dom/server` aliased to dist/compat/server,
 // in Node itself, where there is no DOM.
 // Run `npm run build` first.
@@ -10,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 const dist = (p) => fileURLToPath(new URL(`../dist/${p}`, import.meta.url))
 const app = `
   import React, { Component, useState } from 'react'
-  import { createRoot } from 'react-dom/client'
+  import { createRoot, hydrateRoot } from 'react-dom/client'
   import { flushSync } from 'react-dom'
   import { jsx } from 'react/jsx-runtime'
 
@@ -30,7 +31,14 @@ const app = `
   flushSync(() => createRoot(el).render(React.createElement(App)))
   flushSync(() => set(2))
   el.querySelector('p').click()
-  globalThis.result = [el.innerHTML, native, React.version.split('.')[0]].join(' | ')
+  // Markup as the server writes it, taken over by the client.
+  const served = document.createElement('div')
+  served.innerHTML = '<p><b>hi 2</b></p>'
+  const b = served.querySelector('b')
+  flushSync(() => hydrateRoot(served, React.createElement(App)))
+  flushSync(() => set(3))
+  const hydrated = served.querySelector('b') === b && served.innerHTML
+  globalThis.result = [el.innerHTML, native, React.version.split('.')[0], hydrated].join(' | ')
 `
 const server = `
   import { Component, Suspense, use, useState } from 'react'
@@ -73,7 +81,7 @@ const check = (received, expected) => {
 }
 const dom = new JSDOM('<body></body>', { runScripts: 'outside-only' })
 dom.window.eval(await bundle(app))
-check(dom.window.result, '<p><b>hi 2</b></p> | true | 19')
+check(dom.window.result, '<p><b>hi 2</b></p> | true | 19 | <p><b>hi 3</b></p>')
 ;(0, eval)(await bundle(server))
 check(globalThis.result, '<p class="a"><b>hi 1</b><!--$!--><template></template>wait<!--/$--></p> | undefined')
 console.log('smoke test passed: dist/compat works as an alias for react, react-dom and react-dom/server')

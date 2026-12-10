@@ -60,6 +60,21 @@ export function updateProps(node: any, old: any, next: any) {
     }
 }
 
+/**
+ * For a node that the server rendered: its attributes are left as they are, and so is what a
+ * form control holds, which the user may have changed. It gets what markup cannot say: event
+ * handlers, and on a custom element the values that are objects.
+ */
+export function hydrateProps(node: any, props: any) {
+  const custom = node.localName.includes('-')
+  for (const k in props) {
+    const v = props[k]
+    if (typeof v === 'function' || (custom && v && typeof v === 'object' && k !== 'style' && !('__html' in v))) setProp(node, k, v, undefined)
+  }
+  node._p = props
+  if (props.value != null || props.checked != null) watch(node.ownerDocument)
+}
+
 const setStyle = (style: any, k: string, v: any) =>
   k[0] === '-'
     ? style.setProperty(k, v == null ? '' : v)

@@ -30,7 +30,7 @@ import type {
 
 // Root, Host and Portal come first: `tag < 3` means "owns a DOM container".
 const enum T { Root, Host, Portal, Text, Func, Frag, Susp, Off, Prov, Cons, Err }
-const enum F { Placement = 1, Update = 2, Deletion = 4, Ref = 8, Layout = 16, Passive = 32, Visibility = 64, Capture = 128, Mutation = 95 }
+const enum F { Placement = 1, Update = 2, Deletion = 4, Ref = 8, Layout = 16, Passive = 32, Visibility = 64, Capture = 128, Hydrate = 256, Mutation = 351 }
 const enum L { Sync = 1, Default = 2, Urgent = 3, T1 = 4, Transitions = 0x3fffc, Retry = 1 << 18, Deferred = 1 << 19 }
 const enum E { Has = 1, Insertion = 2, Layout = 4, Passive = 8, Snapshot = 16 }
 
@@ -41,7 +41,10 @@ export interface Fiber {
   props: any
   /** Func: hook list. Susp: truthy while showing the fallback. Off: hidden base lanes. Err: `{error}`. */
   state: any
-  /** Host/Text: DOM node. Root: the Root. Portal: container. Err: shared instance. */
+  /**
+   * Host/Text: DOM node. Root: the Root. Portal: container. Err: shared instance.
+   * Susp: while it has no child, where the server's markup for it starts (see "Hydration").
+   */
   node: any
   parent: Fiber | null
   child: Fiber | null
@@ -60,7 +63,8 @@ export interface Fiber {
   /** Off: subtree lanes to restore when leaving. */
   pl: number
 }
-interface Root { c: any; cur: Fiber; el: any; pending: number; suspended: number; pinged: number }
+/** `h`: what hydrates the server's markup, for a root made by `hydrateRoot`. */
+interface Root { c: any; cur: Fiber; el: any; pending: number; suspended: number; pinged: number; h: Hydration | undefined }
 interface Effect { t: number; c: () => any; i: { d: any }; d: DependencyList | undefined }
 interface Update { l: number; a: any; r: number }
 interface Queue { p: Update[]; r: any; s: any; d: any }
@@ -237,6 +241,7 @@ function renderRoot(root: Root, lanes: number, sync: boolean): boolean {
     wipRoot = root
     rootLanes = subLanes = lanes
     delayed = pinged = false
+    if ((H = root.h)) H.reset()
     flushInterleaved()
     wip = clone(root.cur, null)
   }
@@ -244,7 +249,8 @@ function renderRoot(root: Root, lanes: number, sync: boolean): boolean {
   working = true
   for (;;) {
     try {
-      while (wip && !(slice && performance.now() >= deadline)) {
+      // Hydration does not yield: the HTML parser may be changing the nodes that it is going through.
+      while (wip && !(slice && !(H && H.on) && performance.now() >= deadline)) {
         const f: Fiber = wip
         const next = begin(f)
         if (next) wip = next
@@ -316,7 +322,7 @@ function handleThrow(e: any) {
     }
     // A non-urgent render never hides content that is already visible; it waits instead.
     // The rest of the tree keeps rendering so that sibling data requests start early.
-    if (!(rootLanes & L.Urgent) && b.alt && !b.alt.state) delayed = true
+    if (!(rootLanes & L.Urgent) && b.alt && b.alt.child && !b.alt.state) delayed = true
   } else if (!b) {
     fatal = [e]
     wip = null
@@ -325,6 +331,7 @@ function handleThrow(e: any) {
     b.state = { error: e }
     if (b.props.onError) b.props.onError(e)
   }
+  if (H) H.restore(b)
   b.flags = (b.flags & F.Placement) | F.Capture
   b.del = null
   wip = b
@@ -418,8 +425,9 @@ const cloneChildren = (f: Fiber) => {
 
 function reconcile(parent: Fiber, kids: any) {
   const cur = parent.alt
-  // Children of a brand-new parent are appended when the parent's DOM node is built.
-  const track = !!cur || parent.tag === T.Portal
+  // Children of a brand-new parent are appended when the parent's DOM node is built, and what is
+  // hydrated is in its place already.
+  const track = (!!cur && !(H && H.on)) || parent.tag === T.Portal
   let old: Fiber | null = cur ? cur.child : null
   let map: Map<any, Fiber> | undefined
   let first: Fiber | null = null
@@ -496,12 +504,25 @@ function reconcile(parent: Fiber, kids: any) {
   parent.child = first
 }
 
-function beginSuspense(f: Fiber): Fiber {
+function beginSuspense(f: Fiber): Fiber | null {
   const cur = f.alt
   const props = f.props
   const curP = cur && cur.child // the Offscreen fiber wrapping the primary content
   const wasSuspended = cur && cur.state
   let P: Fiber
+  // Nothing of it is in the DOM, so what is rendered has to be put there.
+  let place: any = cur && !curP
+  // While it has no child, it is still as the server sent it, from `cur.node` on.
+  const r = H && H.boundary(f, cur && !curP && cur.node, f.flags & F.Capture)
+  if (typeof r === 'object') {
+    // It stays like that, until its content arrives from the server or what suspended is ready.
+    f.node = r[0]
+    if (r[1]) attachPing(r[1], wipRoot!, f)
+    f.child = f.state = null
+    return null
+  }
+  if (r != null) place = r
+  if (place) f.flags |= F.Placement
   if (!(f.flags & F.Capture)) {
     // Try the content.
     P = curP ? clone(curP, { children: props.children }) : mk(T.Off, { children: props.children }, null)
@@ -546,6 +567,11 @@ function begin(f: Fiber): Fiber | null {
   const cur = f.alt
   const type = f.type
   if (f.tag === T.Off) f.pl = subLanes
+  else if (H) {
+    if ((f.tag === T.Susp || f.tag === T.Err) && !(f.flags & F.Capture)) H.save(f)
+    // The server renders no portals.
+    if (f.tag === T.Portal) H.off(f)
+  }
   if (cur && f.tag === T.Func && type.$$typeof === MEMO && cur.props !== f.props && (type.compare || shallowEqual)(cur.props, f.props))
     f.props = cur.props
   if (cur && cur.props === f.props && !(f.lanes & subLanes) && !(f.flags & F.Capture)) {
@@ -562,9 +588,17 @@ function begin(f: Fiber): Fiber | null {
   switch (f.tag) {
     case T.Root:
       kids = f.node.el
+      if (H) H.root(f.node.c)
       break
     case T.Host:
-      if (!f.node) f.node = createNode(type, props, hostAt(f.parent!))
+      if (!f.node) {
+        if ((f.node = H && H.element(type))) f.flags |= F.Hydrate
+        else {
+          // Not in the server's markup: built here, with everything in it.
+          if (H && H.off(f)) f.flags |= F.Placement
+          f.node = createNode(type, props, hostAt(f.parent!))
+        }
+      }
       kids = props.dangerouslySetInnerHTML ? null : props.children
       break
     case T.Text:
@@ -630,16 +664,25 @@ function begin(f: Fiber): Fiber | null {
 
 function complete(f: Fiber) {
   const cur = f.alt
+  if (H) H.back(f)
   if (f.tag === T.Host) {
-    if (!cur) {
+    // What the server put in there for an inner HTML or as the text of a textarea is not rendered.
+    if (f.flags & F.Hydrate) H!.close(f.node, f.props.dangerouslySetInnerHTML || f.type === 'textarea')
+    else if (!cur) {
       for (let c = f.child; c; c = c.sibling) insert(c, f.node, null)
       updateProps(f.node, {}, f.props)
     } else if (cur.props !== f.props) f.flags |= F.Update
     if ((cur && cur.props.ref) != f.props.ref || (!cur && f.props.autoFocus)) f.flags |= F.Ref
   } else if (f.tag === T.Text) {
-    if (!f.node) f.node = document.createTextNode(f.props)
-    else if (cur && cur.props !== f.props) f.flags |= F.Update
+    if (!f.node) {
+      const n = H && H.text()
+      if (n) {
+        if (n.data !== f.props) f.flags |= F.Update
+      } else if (H && H.on) f.flags |= F.Placement
+      f.node = n || document.createTextNode(f.props)
+    } else if (cur && cur.props !== f.props) f.flags |= F.Update
   } else if (f.tag === T.Off) subLanes = f.pl
+  else if (H && (f.tag === T.Root || f.tag === T.Susp)) H.end(f)
   // Bubble flags and lanes. Children shared with the committed tree carry stale flags.
   const shared = !!cur && cur.child === f.child
   let sub = 0
@@ -668,6 +711,61 @@ const completeUnit = (f: Fiber) => {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Hydration
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What takes the DOM nodes of the server's markup for the fibers of a root, instead of creating
+ * them: see hydrate.ts, which is only in a bundle that uses `hydrateRoot`. It knows the markup and
+ * where in it the render is; the reconciler tells it what it renders, and sets the flags.
+ */
+export interface Hydration {
+  /** Hydrating: the fibers that are rendered now take their nodes from the markup. */
+  readonly on: boolean
+  /** A render starts. */
+  reset(): void
+  /** The root is rendered: its first render hydrates what is in `container`. */
+  root(container: any): void
+  /** A boundary is begun: remembers where hydration is, for `restore`. */
+  save(f: Fiber): void
+  /** A boundary caught what was thrown inside of it: goes back to where it was begun. */
+  restore(f: Fiber): void
+  /** There is no markup for `f`: turns hydration off until `back(f)`. Returns whether it was on. */
+  off(f: Fiber): boolean | undefined
+  /** `f` is complete. */
+  back(f: Fiber): void
+  /** The element of this type that is next in the markup, if there is one; then goes into it. */
+  element(type: string): any
+  /** Leaves an element that `element` returned. Unless `kept`, what is left in it is removed. */
+  close(node: any, kept: any): void
+  /** The text that is next in the markup, if there is one. */
+  text(): any
+  /**
+   * A Suspense boundary is begun. `at`: where its markup starts, when it is one that stayed as the
+   * server sent it. Returns nothing when there is nothing to hydrate, 0 when the content is
+   * hydrated, 1 when the client has to render the boundary, and when it stays as the server sent
+   * it, where its markup starts, with a promise that is resolved when its content may have arrived.
+   */
+  boundary(f: Fiber, at: any, captured: any): 0 | 1 | [start: any, arrival?: Promise<void>] | undefined
+  /** A root or a Suspense boundary is complete. */
+  end(f: Fiber): void
+  /** The nodes of a boundary that stayed as the server sent it. */
+  range(start: any): any[]
+  /** Gives a node of the markup what markup cannot say: event handlers. */
+  props(node: any, props: any): void
+  /** The render is committed: removes the markup that nothing took. */
+  commit(): void
+  /** The id of `useId` for a component that is hydrated. */
+  id(f: Fiber): string
+}
+
+/** The hydration of the root that is rendered or committed, if it was made by `hydrateRoot`. */
+let H: Hydration | undefined
+
+/** A boundary that is still as the server sent it. */
+const dehydrated = (f: Fiber) => f.tag === T.Susp && !f.child && f.node
+
+// ---------------------------------------------------------------------------------------------
 // Commit phase
 // ---------------------------------------------------------------------------------------------
 
@@ -676,7 +774,8 @@ const insert = (f: Fiber, parent: any, before: any, owner?: any) => {
   if (f.tag === T.Host || f.tag === T.Text) {
     parent.insertBefore(f.node, before)
     if (owner) adopt(f.node, owner)
-  } else if (f.tag !== T.Portal) for (let c = f.child; c; c = c.sibling) insert(c, parent, before, owner)
+  } else if (dehydrated(f)) for (const n of H!.range(f.node)) parent.insertBefore(n, before)
+  else if (f.tag !== T.Portal) for (let c = f.child; c; c = c.sibling) insert(c, parent, before, owner)
 }
 
 const hostSibling = (f: Fiber): any => {
@@ -687,6 +786,7 @@ const hostSibling = (f: Fiber): any => {
     }
     f = f.sibling
     while (f.tag !== T.Host && f.tag !== T.Text) {
+      if (!(f.flags & F.Placement) && dehydrated(f)) return f.node
       if (f.flags & F.Placement || !f.child || f.tag === T.Portal) continue outer
       f = f.child
     }
@@ -772,6 +872,7 @@ function unmount(f: Fiber, host: any) {
     }
   const own = f.tag === T.Host || f.tag === T.Text
   if (f.tag === T.Host) detachRef(f)
+  if (host && dehydrated(f)) for (const n of H!.range(f.node)) n.remove()
   for (let c = f.child; c; c = c.sibling) unmount(c, f.tag === T.Portal ? f.node : own ? null : host)
   if (own && host) {
     host.removeChild(f.node)
@@ -783,7 +884,13 @@ const toggle = (f: Fiber, hide: boolean) => {
   for (let c = f.child; c; c = c.sibling) {
     if (c.tag === T.Host) c.node.style.setProperty('display', hide ? 'none' : ((c.props.style && c.props.style.display) ?? ''), hide ? 'important' : '')
     else if (c.tag === T.Text) c.node.data = hide ? '' : c.props
-    else if (c.tag !== T.Portal && !(c.tag === T.Off && c.state)) toggle(c, hide)
+    else if (dehydrated(c)) {
+      // There is no hiding what was never rendered here: it goes, and the client renders it.
+      for (const n of H!.range(c.node)) n.remove()
+      c.node = null
+      if (c.alt) c.alt.node = null
+      scheduleUpdate(c, L.Retry)
+    } else if (c.tag !== T.Portal && !(c.tag === T.Off && c.state)) toggle(c, hide)
   }
 }
 
@@ -818,6 +925,7 @@ function mutate(f: Fiber) {
     f.flags &= ~F.Placement
   }
   if (flags & F.Ref && cur) detachRef(cur)
+  if (flags & F.Hydrate) H!.props(f.node, f.props)
   if (flags & F.Update) {
     if (f.tag === T.Text) f.node.data = f.props
     else updateProps(f.node, cur!.props, f.props)
@@ -842,7 +950,7 @@ function layout(f: Fiber, all?: any) {
   if (all || f.sub & (F.Layout | F.Ref | F.Visibility)) for (let c = f.child; c; c = c.sibling) layout(c, all)
   if (all || f.flags & F.Layout) runCreate(f, all ? E.Layout : E.Layout | E.Has)
   if (f.flags & F.Ref || (all && f.tag === T.Host && f.props.ref)) {
-    if (!f.alt && f.props.autoFocus) f.node.focus()
+    if (!f.alt && f.props.autoFocus && !(f.flags & F.Hydrate)) f.node.focus()
     attachRef(f)
   }
 }
@@ -890,6 +998,7 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
   working = true
   snapshot(finished)
   mutate(finished)
+  if (H) H.commit()
   root.cur = finished
   layout(finished)
   working = false
@@ -912,6 +1021,10 @@ let rerender = false
 /** Whether anything the rendering component reads (state, context, promise) changed. */
 let changed = false
 let ids = 0
+/** How many times the rendering component has called `useId`. */
+let idn = 0
+/** Rendering on the server. */
+let srv = false
 
 const renderWithHooks = (f: Fiber, fn: any, props: any) => {
   let kids
@@ -923,6 +1036,7 @@ const renderWithHooks = (f: Fiber, fn: any, props: any) => {
     tail = null
     rerender = false
     rendering = f
+    idn = 0
     f.state = f.fx = f.deps = null
     f.flags &= ~(F.Layout | F.Passive)
     kids = fn(props)
@@ -1096,9 +1210,23 @@ export function use(usable: any): any {
   return readThenable(usable)
 }
 
+/**
+ * What is rendered on the server, and what is hydrated from that, gets an id that says where the
+ * component is in the tree, which is the same on both sides whatever is rendered first. It is the
+ * index of each fiber on the way down from the root: a number in base 32 between two `x` when it
+ * is not 0, with the number of zeros in a row written in between. Anything else gets a number.
+ */
 export function useId(): string {
   const h = nextHook()
-  return (h.s ||= '_r_' + (ids++).toString(32) + '_')
+  const n = idn++
+  if (!h.s) {
+    let f = rendering!
+    let id: any
+    if (srv) id = f.node + (f.index || '')
+    else if (H && H.on) id = H.id(f)
+    h.s = '_' + (id != null ? id + (n ? 'y' + n.toString(32) : '') : 'r_' + (ids++).toString(32)) + '_'
+  }
+  return h.s
 }
 
 export function useImperativeHandle<T, R extends T>(ref: Ref<T> | undefined, init: () => R, deps?: DependencyList): void
@@ -1153,12 +1281,13 @@ const inc = (x: number) => x + 1
 export function useSyncExternalStore<Snapshot>(
   subscribe: (onStoreChange: () => void) => () => void,
   getSnapshot: () => Snapshot,
-  _getServerSnapshot?: () => Snapshot,
+  getServerSnapshot?: () => Snapshot,
 ): Snapshot {
-  const value = getSnapshot()
   const [, force] = useReducer(inc, 0)
   const ref = useRef<any>(null)
-  const inst = (ref.current ||= { v: value, g: getSnapshot })
+  // What is hydrated is first rendered with what the server rendered (`s`, until it is committed).
+  const inst = (ref.current ||= { v: 0, g: getSnapshot, s: H && H.on })
+  const value = (srv || inst.s) && getServerSnapshot ? getServerSnapshot() : getSnapshot()
   // External stores cannot be rendered concurrently, so a change always re-renders synchronously.
   const check = () => {
     if (!is(inst.v, inst.g())) {
@@ -1177,6 +1306,7 @@ export function useSyncExternalStore<Snapshot>(
   useLayoutEffect(() => {
     inst.v = value
     inst.g = getSnapshot
+    inst.s = 0
     check() // the store may have changed between render and commit
   }, [subscribe, value, getSnapshot])
   useEffect(() => {
@@ -1279,11 +1409,12 @@ export function useActionState(action: any, initial: any, _permalink?: string): 
 // Roots
 // ---------------------------------------------------------------------------------------------
 
-export function createRoot(container: Container): PublicRoot {
+/** Not public: `createRoot`, or with `h`, a root that hydrates what is in the container. */
+export const makeRoot = (container: any, h?: Hydration): PublicRoot => {
   const cur = mk(T.Root, null, null)
-  const root: Root = { c: container, cur, el: null, pending: 0, suspended: 0, pinged: 0 }
+  const root: Root = { c: container, cur, el: null, pending: 0, suspended: 0, pinged: 0, h }
   cur.node = root
-  container.textContent = ''
+  if (!h) container.textContent = ''
   return {
     render(element: ReactNode) {
       root.el = element
@@ -1296,6 +1427,8 @@ export function createRoot(container: Container): PublicRoot {
     },
   }
 }
+
+export const createRoot = (container: Container): PublicRoot => makeRoot(container)
 
 export function flushSync<R>(fn: () => R): R
 export function flushSync(): void
@@ -1347,11 +1480,15 @@ export function act(fn?: () => any): any {
 
 /**
  * Renders an element that is not a host element or a Suspense boundary. Returns its children, and
- * the fiber to pass as `parent` when rendering them.
+ * the fiber to pass as `parent` when rendering them. `id` and `zeros` say where the element is in
+ * the tree, as `useId` writes it: the id up to the last index that is not 0, and the zeros since.
  */
-export function serverRender(type: any, props: any, parent: Fiber | null): [kids: any, parent: Fiber | null] {
+export function serverRender(type: any, props: any, parent: Fiber | null, id: string, zeros: number): [kids: any, parent: Fiber | null] {
   const f = mk(tagOf(type, props), props, null, type)
   f.parent = parent
+  // Where it is in the tree, for `useId`.
+  f.node = id
+  f.index = zeros
   let kids = props.children
   if (f.tag === T.Prov) parent = f
   else if (f.tag === T.Cons) kids = kids(lookup(f, type._c))
@@ -1365,12 +1502,14 @@ export function serverRender(type: any, props: any, parent: Fiber | null): [kids
 
 /** Runs `fn` with the state of the hooks set aside, so that it can render even in the middle of a render. */
 export function serverScope<R>(fn: () => R): R {
-  const saved = [rendering, src, last, tail, rerender, changed, rootLanes, subLanes] as const
+  const saved = [rendering, src, last, tail, rerender, changed, rootLanes, subLanes, idn, H, srv] as const
   rootLanes = subLanes = 0
+  H = undefined
+  srv = true
   try {
     return fn()
   } finally {
-    ;[rendering, src, last, tail, rerender, changed, rootLanes, subLanes] = saved
+    ;[rendering, src, last, tail, rerender, changed, rootLanes, subLanes, idn, H, srv] = saved
   }
 }
 

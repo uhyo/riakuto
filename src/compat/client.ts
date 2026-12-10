@@ -1,14 +1,10 @@
 // `riakuto/compat/client`: alias `react-dom/client` to this module.
 import './setup'
 import { createRoot as coreCreateRoot } from '../core'
+import { hydrateRoot as coreHydrateRoot } from '../hydrate'
 
 export const createRoot = (container: Element | DocumentFragment, _options?: any) => coreCreateRoot(container)
 
-/** Hydration is not implemented: the server markup is replaced by a client render. */
-export const hydrateRoot = (container: Element | Document, element: any, _options?: any) => {
-  const root = coreCreateRoot(container as Element)
-  root.render(element)
-  return root
-}
+export const hydrateRoot = (container: Element | Document, element: any, options?: any) => coreHydrateRoot(container, element, options)
 
 export default { createRoot, hydrateRoot }

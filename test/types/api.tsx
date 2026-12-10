@@ -13,6 +13,7 @@ import {
   createPortal,
   createRef,
   createRoot,
+  hydrateRoot,
   flushSync,
   forwardRef,
   isValidElement,
@@ -331,6 +332,12 @@ root.unmount()
 createRoot(document.createDocumentFragment())
 // @ts-expect-error not a DOM node
 createRoot('#root')
+const hydrated = hydrateRoot(document, <Components />, { identifierPrefix: 'a-' })
+hydrated.render('text')
+hydrated.unmount()
+hydrateRoot(document.body, 'text')
+// @ts-expect-error what to hydrate is not optional
+hydrateRoot(document.body)
 createPortal(<p />, document.body, 'key')
 is<number>()(flushSync(() => 1))
 flushSync()
