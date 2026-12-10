@@ -100,7 +100,7 @@ function make(C: any) {
       inst = holder.current = new C(props, ctx)
       // In a StrictMode, React calls twice what has to be pure: the constructor, getDerivedStateFromProps,
       // shouldComponentUpdate and render. (And the updaters of setState, which the reducer below gets.)
-      // `strict` is only set in a development build; core.ts says why the environment is tested too.
+      // `strict` is only set in a development build; env.ts says why the environment is tested too.
       if (strict && process.env.NODE_ENV !== 'production') new C(props, ctx)
       inst._cb = []
       if (old) {

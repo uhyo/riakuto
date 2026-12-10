@@ -41,12 +41,21 @@ export const Profiler: ExoticComponent<ProfilerProps> = <any> Symbol.for('react.
  */
 export const ErrorBoundary: ExoticComponent<ErrorBoundaryProps> = <any> Symbol.for('riakuto.error_boundary')
 
+import { DEV } from './env'
+import { staticChildren } from './dev'
+
 export const jsx = (type: any, props: any, key?: any): ReactElement<any, any> => (<any>{
   $$typeof: ELEMENT,
   type,
   key: key === undefined ? null : '' + key,
   props,
 })
+/** `isStatic`: the children are written in the element one by one, so those need no keys. */
+export const jsxDEV = (type: any, props: any, key?: any, isStatic?: boolean): ReactElement<any, any> => {
+  if (DEV && process.env.NODE_ENV !== 'production' && isStatic) staticChildren(props.children)
+  return jsx(type, props, key)
+}
+export const jsxs = (type: any, props: any, key?: any): ReactElement<any, any> => jsxDEV(type, props, key, true)
 
 export function createElement<K extends keyof JSX.IntrinsicElements>(
   type: K,
@@ -69,6 +78,7 @@ export function createElement(type: any, config?: any, ...children: any[]): any 
   let key
   for (const k in config) k === 'key' ? (key = config[k]) : (props[k] = config[k])
   if (children.length) props.children = children.length > 1 ? children : children[0]
+  if (DEV && process.env.NODE_ENV !== 'production') staticChildren(children)
   return jsx(type, props, key)
 }
 
@@ -84,6 +94,7 @@ export function cloneElement(el: any, config?: any, ...children: any[]): any {
   let key = el.key
   for (const k in config) k === 'key' ? (key = config[k]) : (props[k] = config[k])
   if (children.length) props.children = children.length > 1 ? children : children[0]
+  if (DEV && process.env.NODE_ENV !== 'production') staticChildren(children)
   return jsx(el.type, props, key === null ? undefined : key)
 }
 

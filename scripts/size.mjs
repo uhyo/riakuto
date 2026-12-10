@@ -1,5 +1,5 @@
 // Bundles the public entry points and reports their minified / gzipped / brotli size.
-// With --check, fails when an entry point exceeds its gzip budget.
+// With --check, fails when an entry point exceeds its gzip budget, or has development-only code in it.
 import { build } from 'esbuild'
 import { gzipSync, brotliCompressSync } from 'node:zlib'
 
@@ -31,16 +31,20 @@ for (const { name, file, budget, without } of entries) {
     format: 'esm',
     target: 'es2022',
     write: false,
+    metafile: true,
     logLevel: 'silent',
     plugins: without ? [leaveOut(without)] : [],
   })
   const code = out.outputFiles[0].contents
   const gzip = gzipSync(code).length
   const over = gzip > budget
-  failed ||= over
+  // The bundles are production builds (esbuild sets NODE_ENV when it minifies): the warnings must be gone.
+  const dev = Object.values(out.metafile.outputs).reduce((n, o) => n + (o.inputs['src/dev.ts']?.bytesInOutput ?? 0), 0)
+  failed ||= over || dev > 0
   console.log(
     `${name.padEnd(24)} min: ${kb(code.length)}  gzip: ${kb(gzip)}  brotli: ${kb(brotliCompressSync(code).length)}` +
-      (check ? `  budget: ${kb(budget)} ${over ? 'EXCEEDED' : 'ok'}` : ''),
+      (check ? `  budget: ${kb(budget)} ${over ? 'EXCEEDED' : 'ok'}` : '') +
+      (dev ? `  ${dev} bytes of src/dev.ts are in it` : ''),
   )
 }
 if (check && failed) process.exit(1)

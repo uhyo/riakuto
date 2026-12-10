@@ -44,6 +44,7 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
 | `flushSync`, `act` | ✅ |
 | `<StrictMode>` in a development build: renders twice, and runs the effects of what is mounted twice | ✅ |
+| Warnings in a development build: keys, the order of hooks, updates during a render, HTML nesting | ✅ |
 | Server rendering: `renderToString`, `renderToStaticMarkup` and streaming `renderToReadableStream` from `riakuto/server` | ✅ |
 | Hydration: `hydrateRoot`, boundary by boundary, also of a page that is still streaming | ✅ |
 
@@ -203,7 +204,28 @@ One difference: React 19 only runs the effects again when the `<StrictMode>` is 
 `<StrictMode>` inside of a component that is mounted along with it does nothing for effects). In riakuto it works
 wherever it is.
 
-Nothing of this is in a production build. **A development build is one where `process.env.NODE_ENV` is not
+### Warnings
+
+A development build also warns, with `console.error` and in the words of React, each message once:
+
+- **Keys.** An element without a `key` in an array (not among children that are written one by one in JSX), and
+  two children with the same key. The message names the component that rendered them.
+- **The order of hooks.** A component that calls other hooks than in its render before, more of them or fewer,
+  with a table of the two renders up to where they differ. A hook is named as it is written: `useTransition` is
+  one row, whatever it keeps inside.
+- **An update during the render of another component** (a `setState` of a parent called while a child renders).
+- **HTML that a parser would not build as it is written**, such as a `<div>` in a `<p>`, an `<a>` in an `<a>`, a
+  `<tr>` that is not in a `<tbody>`, or text between the rows of a table: a browser moves or closes such elements
+  when it reads the markup of the server, so hydration would not find what the client renders. The rules are
+  those of React, except that the children of a `<select>` are not checked. It is checked where an element is
+  created or hydrated, not by `renderToString`.
+
+An update to a component that is unmounted is ignored without a warning, as in React since version 18.
+
+### What a development build is
+
+Nothing of this is in a production build: `npm run size:check` fails if a byte of the warnings is in a bundle. **A
+development build is one where `process.env.NODE_ENV` is not
 `'production'`**, which is the convention of React: Vite, webpack, esbuild and the others replace that expression when
 they bundle, and a minifier then removes the code, so it costs no bytes in production. In Node, the variable is read
 when riakuto is loaded. Where nothing replaces it and there is no `process` (a browser without a bundler), the build
@@ -335,7 +357,7 @@ Known gaps in compat. The first is pinned by a test that must fail until the gap
 - Server Components
 - `<Activity>` and `<ViewTransition>`
 - Document metadata hoisting (`<title>`, `<meta>`, `<link>`), stylesheet precedence, resource preloading
-- Development-only warnings (missing keys, hook order changes, invalid DOM nesting) and component stacks
+- Component stacks (`componentStack` of an error is an empty string, and the warnings only name one component)
 
 ## Development
 
