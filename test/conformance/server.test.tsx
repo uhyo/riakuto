@@ -158,6 +158,18 @@ describe('elements', () => {
     expect(renderToString(<p style={{}} />)).toBe('<p></p>')
   })
 
+  it('writes numbers as they are for unitless style properties', () => {
+    const style: any = { aspectRatio: 2, tabSize: 4, scale: 2, strokeWidth: 3, strokeDasharray: 5, strokeDashoffset: 6, strokeMiterlimit: 7, borderImageSlice: 8, borderImageWidth: 9, borderImageOutset: 10, boxFlex: 1, boxFlexGroup: 2, boxOrdinalGroup: 3, columns: 2, flexOrder: 1, gridRowSpan: 2, gridColumnStart: 3, gridArea: 4, WebkitLineClamp: 2, MozBoxFlex: 1, msFlexPositive: 1 }
+    expect(renderToString(<div style={style} />)).toBe(
+      '<div style="aspect-ratio:2;tab-size:4;scale:2;stroke-width:3;stroke-dasharray:5;stroke-dashoffset:6;stroke-miterlimit:7;border-image-slice:8;border-image-width:9;border-image-outset:10;box-flex:1;box-flex-group:2;box-ordinal-group:3;columns:2;flex-order:1;grid-row-span:2;grid-column-start:3;grid-area:4;-webkit-line-clamp:2;-moz-box-flex:1;-ms-flex-positive:1"></div>',
+    )
+    // Grid tracks and gaps are lengths, although their names look like the unitless grid lines.
+    const lengths: any = { gridAutoRows: 10, gridTemplateColumns: 20, gridRowGap: 5, gridGap: 4, columnGap: 6, flexBasis: 7, columnWidth: 8, outlineOffset: 9, strokeLinecap: 1 }
+    expect(renderToString(<div style={lengths} />)).toBe(
+      '<div style="grid-auto-rows:10px;grid-template-columns:20px;grid-row-gap:5px;grid-gap:4px;column-gap:6px;flex-basis:7px;column-width:8px;outline-offset:9px;stroke-linecap:1px"></div>',
+    )
+  })
+
   it('writes SVG attributes under their SVG names', () => {
     expect(
       renderToString(
