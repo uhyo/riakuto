@@ -7,7 +7,7 @@
 // The markup is React's: `<!-- -->` keeps apart two texts that the HTML parser would merge, a
 // Suspense boundary is `<!--$-->content<!--/$-->`, and one whose content could not be rendered is
 // `<!--$!--><template></template>fallback<!--/$-->`, which tells the client to render the content.
-import { ELEMENT, PORTAL, Fragment, Suspense } from './element'
+import { ELEMENT, PORTAL, Fragment, Suspense, Activity } from './element'
 import { NON_DIMENSIONAL, SVG_KEBAB } from './dom'
 import { readThenable, serverRender, serverScope, type Fiber } from './core'
 import { DEV } from './env'
@@ -355,6 +355,16 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
       if (DEV && process.env.NODE_ENV !== 'production') trail = { tag: +(typeof type === 'string'), type, parent: up }
       if (typeof type === 'string') host(o, type, props, parent, h, id, z)
       else if (type === Suspense) suspense(o, props, parent, h, id, z)
+      else if (type === Activity) {
+        // What is hidden is left to the client, which renders it when it has nothing else to do.
+        if (props.mode !== 'hidden') {
+          if (!plain) o.h += '<!--&-->'
+          o.t = false
+          list(o, props.children, parent, h, id, z)
+          if (!plain) o.h += '<!--/&-->'
+          o.t = false
+        }
+      }
       else {
         let r
         try {

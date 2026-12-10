@@ -114,6 +114,15 @@ export interface SuspenseProps {
   fallback?: ReactNode
   name?: string | undefined
 }
+export interface ActivityProps {
+  children?: ReactNode | undefined
+  /**
+   * `'hidden'`: the content is not shown and its effects are cleaned up, but it keeps its state,
+   * and it is rendered when there is nothing else to do. Default: `'visible'`.
+   */
+  mode?: 'hidden' | 'visible' | undefined
+  name?: string | undefined
+}
 export interface ErrorBoundaryProps {
   children?: ReactNode | undefined
   /**

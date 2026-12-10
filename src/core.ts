@@ -4,10 +4,11 @@
 // - Double-buffered fiber tree (`alt`), so a render never touches what is on screen and can be
 //   thrown away or resumed at any point.
 // - Lanes: Sync (DOM events, flushed in a microtask), Default (everything else urgent),
-//   16 transition lanes, Retry (Suspense retries) and Deferred (useDeferredValue).
+//   16 transition lanes, Retry (Suspense retries), Deferred (useDeferredValue) and Idle (what a
+//   hidden <Activity> has in it).
 //   Only non-urgent lanes are time-sliced.
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
-import { ELEMENT, PORTAL, Fragment, Suspense, StrictMode, Profiler, ErrorBoundary, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
+import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
 import { S, adopt, createNode, report, updateProps } from './dom'
 import { DEV } from './env'
 import { checkKeys, checkNesting, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, updateInRender } from './dev'
@@ -34,7 +35,7 @@ import type {
 // Root, Host and Portal come first: `tag < 3` means "owns a DOM container".
 const enum T { Root, Host, Portal, Text, Func, Frag, Susp, Off, Prov, Cons, Err }
 const enum F { Placement = 1, Update = 2, Deletion = 4, Ref = 8, Layout = 16, Passive = 32, Visibility = 64, Capture = 128, Hydrate = 256, Strict = 512, Mutation = 351 }
-const enum L { Sync = 1, Default = 2, Urgent = 3, T1 = 4, Transitions = 0x3fffc, Retry = 1 << 18, Deferred = 1 << 19 }
+const enum L { Sync = 1, Default = 2, Urgent = 3, T1 = 4, Transitions = 0x3fffc, Retry = 1 << 18, Deferred = 1 << 19, Idle = 1 << 20 }
 const enum E { Has = 1, Insertion = 2, Layout = 4, Passive = 8, Snapshot = 16 }
 
 export interface Fiber {
@@ -42,7 +43,10 @@ export interface Fiber {
   type: any
   key: string | null
   props: any
-  /** Func: hook list. Susp: truthy while showing the fallback. Off: hidden base lanes. Err: `{error, info}`. */
+  /**
+   * Func: hook list. Susp: truthy while showing the fallback. Err: `{error, info}`.
+   * Off: while it is hidden, the lanes that were not rendered in it.
+   */
   state: any
   /**
    * Host/Text: DOM node. Root: the Root. Portal: container. Err: shared instance.
@@ -294,7 +298,7 @@ const attachPing = (thenable: any, root: Root, boundary: Fiber | null) => {
     const wake = () => {
       pings.delete(thenable)
       set.forEach((x) => {
-        if (x.tag === T.Susp) scheduleUpdate(x, L.Retry)
+        if (x.tag) scheduleUpdate(x, x.tag === T.Susp ? L.Retry : L.Idle)
         else {
           if (x === wipRoot) pinged = true
           x.pinged |= x.suspended
@@ -316,7 +320,12 @@ function handleThrow(e: any) {
   const thenable = e && typeof e.then === 'function'
   let b = wip
   for (; b; b = b.parent) {
-    if (b.tag === T.Off) subLanes = b.pl
+    if (b.tag === T.Off) {
+      subLanes = b.pl
+      // What is thrown in a hidden <Activity> stays in there: it keeps what it has, until the
+      // promise settles or it is rendered again, which it is when it is shown.
+      if (b.type && b.props.mode === 'hidden') break
+    }
     if (!(b.flags & F.Capture) && b.tag === (thenable ? T.Susp : T.Err)) break
   }
   if (thenable) {
@@ -329,17 +338,17 @@ function handleThrow(e: any) {
     }
     // A non-urgent render never hides content that is already visible; it waits instead.
     // The rest of the tree keeps rendering so that sibling data requests start early.
-    if (!(rootLanes & L.Urgent) && b.alt && b.alt.child && !b.alt.state) delayed = true
+    if (b.tag === T.Susp && !(rootLanes & L.Urgent) && b.alt && b.alt.child && !b.alt.state) delayed = true
   } else if (!b) {
     fatal = [e]
     wip = null
     return
-  } else {
+  } else if (b.tag === T.Err) {
     const info = infoOf(wip!)
     b.state = { error: e, info }
     if (b.props.onError) b.props.onError(e, info)
   }
-  if (H) H.restore(b)
+  if (H && b.tag !== T.Off) H.restore(b)
   b.flags = (b.flags & F.Placement) | F.Capture
   b.del = null
   wip = b
@@ -370,6 +379,7 @@ const tagOf = (type: any, props: any): number => {
     : typeof type === 'function' ? T.Func
     : type === Fragment || type === StrictMode || type === Profiler ? T.Frag
     : type === Suspense ? T.Susp
+    : type === Activity ? T.Off
     : type === ErrorBoundary ? T.Err
     : type && (type.$$typeof === CONTEXT ? T.Prov : type.$$typeof === CONSUMER ? T.Cons : type.$$typeof === MEMO || type.$$typeof === LAZY ? T.Func : 0)
   if (!t) throw Error('Invalid element type: ' + String(type))
@@ -586,8 +596,14 @@ function begin(f: Fiber): Fiber | null {
   const type = f.type
   // The top of what is mounted in a StrictMode: see `strictEffects`. As in React, not what is hydrated.
   if (DEV && process.env.NODE_ENV !== 'production' && !cur && !(H && H.on) && (type === StrictMode || f.parent!.alt) && isStrict(f)) f.flags |= F.Strict
-  if (f.tag === T.Off) f.pl = subLanes
-  else if (H) {
+  // The content of a Suspense boundary has no type. A hidden <Activity> is rendered last, when
+  // nothing else is left to do: until then it keeps what it has, and the lanes that it was not
+  // rendered in.
+  let later: any
+  if (f.tag === T.Off) {
+    f.pl = subLanes
+    later = type && f.props.mode === 'hidden' && (!(rootLanes & L.Idle) || f.flags & F.Capture)
+  } else if (H) {
     if ((f.tag === T.Susp || f.tag === T.Err) && !(f.flags & F.Capture)) H.save(f)
     // The server renders no portals.
     if (f.tag === T.Portal) H.off(f)
@@ -597,10 +613,18 @@ function begin(f: Fiber): Fiber | null {
   if (cur && cur.props === f.props && !(f.lanes & subLanes) && !(f.flags & F.Capture)) {
     if (!(f.cl & subLanes)) return null
     // A boundary showing its fallback retries its content whenever something inside has work.
-    if (f.tag !== T.Susp || !f.state) {
+    if (!later && (f.tag !== T.Susp || !f.state)) {
       cloneChildren(f)
       return f.child
     }
+  }
+  if (later) {
+    f.state = (cur && cur.state) | subLanes
+    // Something was thrown in it (`F.Capture`): then it is not tried again by itself.
+    f.lanes = f.flags & F.Capture ? 0 : L.Idle
+    f.child = cur ? cur.child : null
+    if (cur && !cur.state) f.flags |= F.Visibility | F.Passive
+    return null
   }
   f.lanes = 0
   const props = f.props
@@ -671,12 +695,16 @@ function begin(f: Fiber): Fiber | null {
     case T.Susp:
       return beginSuspense(f)
     case T.Off:
-      if (cur && cur.state) {
+      // Here, a hidden <Activity> is rendered with what it skipped, and stays hidden (`later`).
+      later = type && props.mode === 'hidden'
+      if (later || (cur && cur.state)) {
         // Revealing a hidden tree: also render what was skipped while it was hidden.
-        subLanes |= cur.state
-        f.flags |= F.Visibility
+        if (cur) subLanes |= cur.state
+        // What is rendered in a hidden tree is hidden in the commit. An <Activity> also takes the
+        // passive effects away, and brings them back.
+        f.flags |= type ? F.Visibility | F.Passive : F.Visibility
       }
-      f.state = 0
+      f.state = later ? L.Idle : 0
       kids = props.children
       break
     default:
@@ -717,7 +745,8 @@ function complete(f: Fiber) {
     if (!shared) sub |= c.flags | c.sub
   }
   f.sub = sub
-  f.cl = cl
+  // What a hidden <Activity> was not rendered in is not left to do in those lanes: it is in Idle.
+  f.cl = f.type ? cl & ~f.state : cl
 }
 
 const completeUnit = (f: Fiber) => {
@@ -920,16 +949,25 @@ const toggle = (f: Fiber, hide: boolean) => {
   }
 }
 
+/** Whether `f` is in content that is hidden, up to the element that it is in. */
+const hidden = (f: Fiber | null) => {
+  for (; f && f.tag > 2; f = f.parent) if (f.tag === T.Off && f.state) return true
+  return false
+}
+
 /**
  * Hidden content is disconnected as if it were unmounted: layout effects are cleaned up and refs
- * detached. State and passive effects stay. `layout` reconnects it when it is shown again.
+ * detached (`t`: `E.Layout`). State stays, and so do passive effects, unless it is an <Activity>
+ * that hides it (`E.Passive`). `layout` and `passive` reconnect it when it is shown again.
+ * Content in there that was hidden before is disconnected already; behind a Suspense boundary,
+ * its passive effects are not.
  */
-const disconnect = (f: Fiber) => {
+const disconnect = (f: Fiber, t: number) => {
   for (let c = f.child; c; c = c.sibling)
-    if (!(c.tag === T.Off && c.state)) {
-      runDestroy(c, E.Layout)
-      if (c.tag === T.Host) detachRef(c)
-      disconnect(c)
+    if (!(c.tag === T.Off && c.state && (t & E.Layout || c.type))) {
+      runDestroy(c, t)
+      if (t & E.Layout && c.tag === T.Host) detachRef(c)
+      disconnect(c, t)
     }
 }
 
@@ -962,8 +1000,9 @@ function mutate(f: Fiber) {
     runDestroy(f, E.Layout | E.Has)
   }
   if (flags & F.Visibility) {
-    toggle(f, !!f.state)
-    if (f.state) disconnect(f)
+    // Content that is shown inside of hidden content stays hidden.
+    toggle(f, hidden(f))
+    if (f.state) disconnect(f, E.Layout)
   }
 }
 
@@ -1023,9 +1062,18 @@ const strictEffects = (f: Fiber, strict?: boolean) => {
     }
 }
 
-const passive = (f: Fiber, destroy: boolean) => {
-  if (f.sub & F.Passive) for (let c = f.child; c; c = c.sibling) passive(c, destroy)
-  if (f.flags & F.Passive) (destroy ? runDestroy : runCreate)(f, E.Passive | E.Has)
+/** `all`: this is content of an <Activity> that was hidden and is shown again, so every effect is due. */
+const passive = (f: Fiber, destroy: boolean, all?: any) => {
+  if (f.tag === T.Off && f.type) {
+    if (f.state) {
+      // In a hidden <Activity>, no effect runs.
+      if (destroy && f.flags & F.Visibility) disconnect(f, E.Passive)
+      return
+    }
+    all ||= !destroy && f.flags & F.Visibility
+  }
+  if (all || f.sub & F.Passive) for (let c = f.child; c; c = c.sibling) passive(c, destroy, all)
+  if (all || f.flags & F.Passive) (destroy ? runDestroy : runCreate)(f, all ? E.Passive : E.Passive | E.Has)
 }
 
 function flushPassive() {
