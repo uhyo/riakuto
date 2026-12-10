@@ -11,7 +11,7 @@
 // componentWillUpdate, with or without the UNSAFE_ prefix.
 // Not supported, as in React 19: legacy context, string refs.
 import { ErrorBoundary, jsx } from '../element'
-import { flushSync, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useSnapshotEffect } from '../core'
+import { flushSync, strict, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useSnapshotEffect } from '../core'
 
 export const Component: any = function (this: any, props: any, context: any) {
   this.props = props
@@ -98,6 +98,10 @@ function make(C: any) {
     let inst = holder.current
     if (!inst) {
       inst = holder.current = new C(props, ctx)
+      // In a StrictMode, React calls twice what has to be pure: the constructor, getDerivedStateFromProps,
+      // shouldComponentUpdate and render. (And the updaters of setState, which the reducer below gets.)
+      // `strict` is only set in a development build; core.ts says why the environment is tested too.
+      if (strict && process.env.NODE_ENV !== 'production') new C(props, ctx)
       inst._cb = []
       if (old) {
         // Nothing is mounted yet: a setState in componentWillMount goes straight into the first state.
@@ -134,6 +138,7 @@ function make(C: any) {
     if (second === 2) forced = true
     if (derive) {
       const d = derive(props, state)
+      if (strict && process.env.NODE_ENV !== 'production') derive(props, state)
       if (d != null) {
         const merged = { ...state, ...d }
         if (!shallowEqual(merged, state)) {
@@ -171,10 +176,12 @@ function make(C: any) {
     }
     if (!skip) {
       if (c) {
-        if (!forced && ctx === c.x)
+        if (!forced && ctx === c.x) {
           update = inst.shouldComponentUpdate
             ? !!inst.shouldComponentUpdate(props, state, ctx)
             : !proto.isPureReactComponent || !shallowEqual(c.p, props) || !shallowEqual(c.s, state)
+          if (strict && process.env.NODE_ENV !== 'production' && inst.shouldComponentUpdate) inst.shouldComponentUpdate(props, state, ctx)
+        }
         if (old && update) legacy(inst, 'componentWillUpdate', props, state, ctx)
       }
       inst.props = props
@@ -182,6 +189,7 @@ function make(C: any) {
       inst.context = ctx
     }
     let out = skip ? null : update ? inst.render() : c.o
+    if (strict && process.env.NODE_ENV !== 'production' && update && !skip) inst.render()
     if (boundary && update && !skip)
       out = jsx(ErrorBoundary, {
         fallback: (e: any, r: any) => jsx(Caught, { i: inst, e, r, C }),

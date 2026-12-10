@@ -3,7 +3,7 @@
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
 - **Small.** The whole library (core, DOM renderer, hooks, actions, hydration) is about **10.8 kB** min+gzip, and
-  **9.8 kB** in an application that does not hydrate (`npm run size`).
+  **9.9 kB** in an application that does not hydrate (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
 - **Async React first.** `use`, Suspense, async transitions, `useOptimistic`, `useActionState` and form actions
@@ -43,6 +43,7 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Form controls: controlled and uncontrolled inputs, radio groups, `<select>`, `defaultValue`, form reset | ✅ |
 | Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
 | `flushSync`, `act` | ✅ |
+| `<StrictMode>` in a development build: renders twice, and runs the effects of what is mounted twice | ✅ |
 | Server rendering: `renderToString`, `renderToStaticMarkup` and streaming `renderToReadableStream` from `riakuto/server` | ✅ |
 | Hydration: `hydrateRoot`, boundary by boundary, also of a page that is still streaming | ✅ |
 
@@ -177,6 +178,37 @@ application that only uses `createRoot`.
 
 Not there yet: Server Components.
 
+## StrictMode and the development build
+
+```tsx
+createRoot(el).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)
+```
+
+In a development build, `<StrictMode>` does what it does in React to everything inside of it:
+
+- **What has to be pure is called twice**: components, the initializers of `useState`, `useReducer` and `useMemo`,
+  reducers, and the updaters passed to a `setState`. The second call of a component continues with the hooks of
+  the first, so state, refs and memoized values are the same in both.
+- **What is mounted is taken down and put up again**, once, right after its effects have run: the cleanups of its
+  layout effects and its refs, the cleanups of its passive effects, and then the effects and refs again. That is
+  what happens to content that a `<Suspense>` boundary hides and shows, so an effect that does not clean up after
+  itself shows it at once. It also happens to content that a boundary shows again, and, as in React, not to what
+  is hydrated.
+
+One difference: React 19 only runs the effects again when the `<StrictMode>` is at the top of what is mounted (a
+`<StrictMode>` inside of a component that is mounted along with it does nothing for effects). In riakuto it works
+wherever it is.
+
+Nothing of this is in a production build. **A development build is one where `process.env.NODE_ENV` is not
+`'production'`**, which is the convention of React: Vite, webpack, esbuild and the others replace that expression when
+they bundle, and a minifier then removes the code, so it costs no bytes in production. In Node, the variable is read
+when riakuto is loaded. Where nothing replaces it and there is no `process` (a browser without a bundler), the build
+is a production build.
+
 ## TypeScript
 
 riakuto ships its own types; do not install `@types/react` for an application written against `riakuto`. With
@@ -248,7 +280,9 @@ The compat layer adds about 1.9 kB on top of the core and provides:
   `UNSAFE_` prefix, under React's rules (not on a class that has `getDerivedStateFromProps` or
   `getSnapshotBeforeUpdate`). Class state
   lives in a reducer hook, so class updates take part in transitions like any other. An element keeps the class as
-  its `type`, so statics and `child.type === SomeClass` checks work.
+  its `type`, so statics and `child.type === SomeClass` checks work. In a [`<StrictMode>`](#strictmode-and-the-development-build),
+  the constructor, `getDerivedStateFromProps`, `shouldComponentUpdate` and `render` are called twice, and a
+  component is mounted, unmounted and mounted again, as in React.
 - **Event extras** on the native event: `nativeEvent`, `persist()`, `isDefaultPrevented()`, `isPropagationStopped()`.
 - **`onChange` for a native `change` event** on a text or file input whose edit no `input` event has reported, which
   is how tests change a control (`fireEvent.change`).
@@ -301,7 +335,7 @@ Known gaps in compat. The first is pinned by a test that must fail until the gap
 - Server Components
 - `<Activity>` and `<ViewTransition>`
 - Document metadata hoisting (`<title>`, `<meta>`, `<link>`), stylesheet precedence, resource preloading
-- StrictMode double-invocation and other development-only warnings
+- Development-only warnings (missing keys, hook order changes, invalid DOM nesting) and component stacks
 
 ## Development
 
