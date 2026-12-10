@@ -1,4 +1,5 @@
-import { Component, Suspense, use, useEffect, useLayoutEffect, useState, useTransition, type ReactNode } from 'react'
+import { Component, Fragment, StrictMode, Suspense, createContext, forwardRef, lazy, memo, use, useEffect, useLayoutEffect, useState, useTransition, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, click, deferred, mount, quiet } from './util'
 
@@ -231,5 +232,119 @@ describe('error boundaries', () => {
     )
     expect(c.textContent).toBe('boundary: late 2')
     expect(take().sort()).toEqual(['boundary caught late 2 string', 'cleanup'])
+  })
+})
+
+// React also says where in the source each component is: `    at Name (file:line:column)`, and
+// `(<anonymous>)` for a host element. riakuto only has the names.
+const names = (stack: unknown) => (stack as string).replace(/ \(.*\)$/gm, '')
+
+describe('componentStack', () => {
+  let stack: unknown
+  class Catch extends Component<{ children?: ReactNode }, { failed: boolean }> {
+    state = { failed: false }
+    static getDerivedStateFromError() {
+      return { failed: true }
+    }
+    componentDidCatch(_error: unknown, info: { componentStack?: string | null }) {
+      stack = info.componentStack
+    }
+    render() {
+      return this.state.failed ? 'failed' : this.props.children
+    }
+  }
+  const Pass = ({ children }: { children?: ReactNode }) => children
+
+  it('names what an error was thrown in, from the inside out', async () => {
+    const { c } = await mount(
+      <Catch>
+        <div>
+          <Pass>
+            <p>
+              <Throw msg="x" />
+            </p>
+          </Pass>
+        </div>
+      </Catch>,
+    )
+    expect(c.textContent).toBe('failed')
+    expect(names(stack)).toBe('\n    at Throw\n    at p\n    at Pass\n    at div\n    at Catch')
+  })
+
+  it('has components, host elements and Suspense boundaries, and nothing else', async () => {
+    const Ctx = createContext(0)
+    const Memoized = memo(function Inner({ children }: { children?: ReactNode }) {
+      return children
+    })
+    const Forwarded = forwardRef<unknown, { children?: ReactNode }>(function Render({ children }, _ref) {
+      return children
+    })
+    class Cls extends Component<{ children?: ReactNode }> {
+      render() {
+        return this.props.children
+      }
+    }
+    const Lazy = lazy(async () => ({ default: function Loaded({ children }: { children?: ReactNode }) {
+      return children
+    } }))
+    const elsewhere = document.createElement('div')
+    await mount(
+      <StrictMode>
+        <Catch>
+          <Ctx.Provider value={1}>
+            <Suspense fallback="loading">
+              <Memoized>
+                <Forwarded>
+                  <Cls>
+                    <Fragment key="k">
+                      <Lazy>
+                        <svg>
+                          <g>
+                            {[
+                              <form key="a">
+                                <Ctx.Consumer>{() => createPortal(<span><Throw msg="x" /></span>, elsewhere)}</Ctx.Consumer>
+                              </form>,
+                            ]}
+                          </g>
+                        </svg>
+                      </Lazy>
+                    </Fragment>
+                  </Cls>
+                </Forwarded>
+              </Memoized>
+            </Suspense>
+          </Ctx.Provider>
+        </Catch>
+      </StrictMode>,
+    )
+    await act(async () => {})
+    expect(names(stack)).toBe(
+      '\n    at Throw\n    at span\n    at form\n    at g\n    at svg\n    at Loaded\n    at Cls\n    at Render\n    at Inner\n    at Suspense\n    at Catch',
+    )
+  })
+
+  it('starts at the component whose effect threw', async () => {
+    const InEffect = ({ layout }: { layout?: boolean }) => {
+      ;(layout ? useLayoutEffect : useEffect)(() => {
+        throw new Error('effect')
+      }, [])
+      return <i />
+    }
+    await mount(
+      <Catch>
+        <p>
+          <InEffect />
+        </p>
+      </Catch>,
+    )
+    expect(names(stack)).toBe('\n    at InEffect\n    at p\n    at Catch')
+    await mount(
+      <Catch>
+        <h1>
+          <InEffect layout />
+        </h1>
+      </Catch>,
+    )
+    expect(names(stack)).toBe('\n    at InEffect\n    at h1\n    at Catch')
   })
 })

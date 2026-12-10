@@ -10,6 +10,8 @@
 import { ELEMENT, PORTAL, Fragment, Suspense } from './element'
 import { NON_DIMENSIONAL, SVG_KEBAB } from './dom'
 import { readThenable, serverRender, serverScope, type Fiber } from './core'
+import { DEV } from './env'
+import { componentStack } from './dev'
 //
 // `renderToReadableStream` waits for data. What suspends becomes a task that is run again when its
 // promise settles, writing into a segment of its own (an `Out` inside an `Out`). Everything outside
@@ -18,7 +20,7 @@ import { readThenable, serverRender, serverScope, type Fiber } from './core'
 // `<?start name="B:0">fallback<?end>`, and its content follows later in the same response as
 // `<template for="B:0"><!--$-->content<!--/$--></template>`. The HTML parser of the browser puts
 // that in place of the fallback (Declarative Partial Updates), so no script is involved.
-import type { ReactNode } from './types'
+import type { ErrorInfo, ReactNode } from './types'
 
 /**
  * The HTML written so far: `p`, then `h`. `p` alternates a string and what was not ready when the
@@ -56,6 +58,8 @@ interface Task {
   o: Out
   id: string
   z: number
+  /** Development: the elements that it is in. */
+  t: Trail | null
 }
 interface Request {
   /** The shell. */
@@ -71,13 +75,26 @@ interface Request {
   /** 0 rendering the shell, 1 streaming, 2 ended: finished, failed or aborted. */
   s: number
   work: () => void
-  onError: (e: unknown) => void
-  fatal: (e: unknown) => void
+  onError: (e: unknown, info: ErrorInfo) => void
+  fatal: (e: unknown, info: ErrorInfo) => void
 }
 /** The stream that is rendering now. */
 let req: Request | null = null
 /** `renderToStaticMarkup` is rendering: nothing is written that only a client needs. */
 let plain = false
+
+// Development: the component stack of an error. `trail` is the element that is being rendered,
+// and through `parent` the ones that it is in. An element is taken off when it is done, not when
+// something is thrown in it: whoever catches that finds where it was thrown, and puts `trail` back.
+interface Trail {
+  /** 1 for a host element. */
+  tag: number
+  type: any
+  parent: Trail | null
+}
+let trail: Trail | null = null
+/** What `onError` is told with an error that was thrown just now. */
+const thrownAt = (): ErrorInfo => ({ componentStack: DEV && process.env.NODE_ENV !== 'production' ? componentStack(trail, 1) : '' })
 
 const out = (b: Boundary | null, t = false): Out => ({ h: '', t, p: [], b })
 /**
@@ -258,7 +275,8 @@ function hole(o: Out, x: Out | Boundary) {
 function defer(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: number, e: any): boolean {
   const r = req
   if (!r || !e || typeof e.then !== 'function') return false
-  const task: Task = { f: node, c, parent, h, o: out(o.b, o.t), id, z }
+  // The task renders `c` again, which is the last of the trail when it is an element.
+  const task: Task = { f: node, c, parent, h, o: out(o.b, o.t), id, z, t: trail && c.$$typeof === ELEMENT ? trail.parent : trail }
   task.o.a = segmentBefore(o)
   hole(o, task.o)
   if (o.b) o.b.n++
@@ -285,12 +303,14 @@ function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host,
   const b = { id: r.ids++, s: 0, n: 0, sent: false, f: out(o.b) } as Boundary
   b.o = out(b)
   hole(o, b)
+  const up = trail
   try {
     list(b.o, props.children, parent, h, id, z + 1)
     if (!b.n) b.s = 1
   } catch (e) {
     b.s = 2
-    r.onError(e)
+    r.onError(e, thrownAt())
+    trail = up
   }
   // The fallback belongs to what is around the boundary: that waits for it, and gets its errors.
   if (b.s !== 1) list(b.f, props.fallback, parent, h, at(id, z, 1), 0)
@@ -301,10 +321,12 @@ function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host,
 function suspense(o: Out, props: any, parent: Fiber | null, h: Host, id: string, z: number) {
   if (req) return streamed(req, o, props, parent, h, id, z)
   const content = out(null)
+  const up = trail
   try {
     list(content, props.children, parent, h, id, z + 1)
     if (!plain) o.h += '<!--$-->'
   } catch {
+    trail = up
     // The content suspended or threw. Either way the client renders it, and reports the error if
     // it fails there too. An error in the fallback goes to the boundary above.
     content.h = ''
@@ -329,6 +351,8 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
   } else if (t === 'object' && c) {
     if (c.$$typeof === ELEMENT) {
       const { type, props } = c
+      const up = trail
+      if (DEV && process.env.NODE_ENV !== 'production') trail = { tag: +(typeof type === 'string'), type, parent: up }
       if (typeof type === 'string') host(o, type, props, parent, h, id, z)
       else if (type === Suspense) suspense(o, props, parent, h, id, z)
       else {
@@ -336,11 +360,11 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
         try {
           r = serverRender(type, props, parent, id, z)
         } catch (e) {
-          if (defer(o, c, parent, h, id, z, e)) return
-          throw e
+          if (!defer(o, c, parent, h, id, z, e)) throw e
         }
-        list(o, r[0], r[1], h, id, z)
+        if (r) list(o, r[0], r[1], h, id, z)
       }
+      trail = up
     } else if (c.$$typeof === PORTAL) throw Error('Portals cannot be rendered on the server')
     else if (typeof c.then === 'function') {
       let v
@@ -392,9 +416,11 @@ function sync(children: ReactNode, options: RenderToStringOptions | undefined, i
   const o = out(null)
   const saved = req
   const savedPlain = plain
+  const savedTrail = trail
   const id = ids(options && options.identifierPrefix)
   req = null
   plain = isPlain
+  trail = null
   try {
     serverScope(() => list(o, children, null, ROOT, id, 0))
   } catch (e: any) {
@@ -404,6 +430,7 @@ function sync(children: ReactNode, options: RenderToStringOptions | undefined, i
   } finally {
     req = saved
     plain = savedPlain
+    trail = savedTrail
   }
   return o.h
 }
@@ -417,8 +444,11 @@ export interface RenderToReadableStreamOptions {
   identifierPrefix?: string
   /** Ends the render: what is still waiting keeps its fallback, and the stream is closed. */
   signal?: AbortSignal
-  /** Called with an error that leaves a boundary as its fallback, and with the one that fails the render. */
-  onError?: (error: unknown) => void
+  /**
+   * Called with an error that leaves a boundary as its fallback, and with the one that fails the
+   * render. In a development build, `errorInfo.componentStack` says where it was thrown.
+   */
+  onError?: (error: unknown, errorInfo: ErrorInfo) => void
   /** The text of a `<script>` that is sent right after the shell, before the scripts below. */
   bootstrapScriptContent?: string
   /** Scripts that are sent right after the shell, as `<script async>`: where `hydrateRoot` is called. */
@@ -490,13 +520,15 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
   let allReady!: () => void
   const promise = new Promise<RiakutoReadableStream>((res, rej) => ((ready = res), (failed = rej)))
 
-  const within = (fn: () => void) => {
+  /** Runs a task. `trail` is left as it is, for the caller to put back: after an error, it says where that was thrown. */
+  const within = (task: Task) => {
     const saved = req
     const savedPlain = plain
     req = r
     plain = false
+    trail = task.t
     try {
-      serverScope(fn)
+      serverScope(() => task.f(task.o, task.c, task.parent, task.h, task.id, task.z))
     } finally {
       req = saved
       plain = savedPlain
@@ -539,29 +571,32 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
     q: [],
     s: 0,
     onError,
-    fatal(e) {
+    fatal(e, info) {
       if (r.s) return
       r.s = 2
-      onError(e)
+      onError(e, info)
       failed(e)
     },
     work() {
       const tasks = r.pinged
+      const up = trail
       r.pinged = []
       for (const task of tasks) {
-        const { o, h } = task
-        const b = o.b
+        const b = task.o.b
         // Nothing waits for it when the boundary has failed, or when the render has ended.
         if (r.s > 1 || (b && b.s)) continue
         try {
-          within(() => task.f(o, task.c, task.parent, h, task.id, task.z))
+          within(task)
         } catch (e) {
+          const info = thrownAt()
+          trail = up
           if (b) {
             b.s = 2
-            onError(e)
-          } else r.fatal(e)
+            onError(e, info)
+          } else r.fatal(e, info)
           continue
         }
+        trail = up
         if (!b) r.n--
         else if (!--b.n) {
           b.s = 1
@@ -595,17 +630,19 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
 
   const abort = () => {
     const reason = signal!.reason
-    if (!r.s) r.fatal(reason)
+    // Nothing was thrown: there is no place to tell.
+    const info = { componentStack: '' }
+    if (!r.s) r.fatal(reason, info)
     else if (r.s === 1) {
       r.s = 2
-      onError(reason)
+      onError(reason, info)
       settle()
     }
   }
   if (signal) signal.aborted ? queueMicrotask(abort) : signal.addEventListener('abort', abort, { once: true })
 
   // The first pass is a task of the shell that was pinged.
-  r.pinged.push({ f: list, c: children, parent: null, h: ROOT, o: r.o, id, z: 0 })
+  r.pinged.push({ f: list, c: children, parent: null, h: ROOT, o: r.o, id, z: 0, t: null })
   r.work()
   return promise
 }

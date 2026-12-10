@@ -291,6 +291,30 @@ describe('renderToReadableStream', () => {
     expect(scripts(await read(stream))).toBe('<div>x</div><script>go()</script><script type="module" src="/m.js" async=""></script>')
   })
 
+  it('tells onError where the error was thrown', async () => {
+    const stacks: string[] = []
+    // React also says where in the source each component is; riakuto only has the names.
+    const onError = (_e: unknown, info: { componentStack?: string | null }) => void stacks.push(info.componentStack!.replace(/ \(.*\)$/gm, ''))
+    const Page = ({ children }: { children?: ReactNode }) => <main>{children}</main>
+    const stream = await renderToReadableStream(
+      <Page>
+        <Suspense fallback="no">
+          <p>
+            <Boom />
+          </p>
+        </Suspense>
+        <Suspense fallback="wait">
+          <Show of={later(<Boom />)} />
+        </Suspense>
+      </Page>,
+      { onError },
+    )
+    await stream.allReady
+    expect(stacks).toEqual(['\n    at Boom\n    at p\n    at Suspense\n    at main\n    at Page', '\n    at Boom\n    at Show\n    at Suspense\n    at main\n    at Page'])
+    await expect(renderToReadableStream(<Page><Boom /></Page>, { onError })).rejects.toThrow('boom')
+    expect(stacks[2]).toBe('\n    at Boom\n    at main\n    at Page')
+  })
+
   it('rejects when the shell fails', async () => {
     const errors: unknown[] = []
     await expect(renderToReadableStream(<Boom />, { onError: (e) => void errors.push((e as Error).message) })).rejects.toThrow('boom')

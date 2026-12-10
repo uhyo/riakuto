@@ -45,13 +45,15 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | `flushSync`, `act` | ✅ |
 | `<StrictMode>` in a development build: renders twice, and runs the effects of what is mounted twice | ✅ |
 | Warnings in a development build: keys, the order of hooks, updates during a render, HTML nesting | ✅ |
+| Component stacks in a development build: where an error was thrown, for `onError` and `componentDidCatch` | ✅ |
 | Server rendering: `renderToString`, `renderToStaticMarkup` and streaming `renderToReadableStream` from `riakuto/server` | ✅ |
 | Hydration: `hydrateRoot`, boundary by boundary, also of a page that is still streaming | ✅ |
 
 ### Deliberate differences from React
 
 - **Error boundaries are a component**, since there are no classes:
-  `<ErrorBoundary fallback={(error, reset) => …} onError={…}>`.
+  `<ErrorBoundary fallback={(error, reset, info) => …} onError={(error, info) => …}>`. `info.componentStack` says
+  [where the error was thrown](#component-stacks).
 - **Native events.** Handlers receive the native DOM event. `onChange` maps to the `input` event (to `change` on a
   `<select>`), so it fires on every edit as in React, and `onFocus`/`onBlur` bubble. Everything else is the browser's
   own event: `onMouseEnter` has the entered element as its `target`, `onLoad` does not bubble, and so on.
@@ -118,8 +120,9 @@ So a streamed page works with JavaScript turned off, and needs no `nonce` for a 
   complete page with no fallbacks instead (to a crawler, say), `await stream.allReady` before the stream is read.
 - **Everything in a boundary starts at once.** A component that suspends does not hold back its siblings, so their
   data is requested in parallel. It is rendered again from the start when its promise settles.
-- **Errors.** `onError` is called with an error that is thrown inside a boundary; the boundary keeps its fallback,
-  for the client to render the content. An error in the shell rejects the promise.
+- **Errors.** `onError` is called with an error that is thrown inside a boundary, and with
+  [where it was thrown](#component-stacks); the boundary keeps its fallback, for the client to render the content.
+  An error in the shell rejects the promise.
 - **`signal`** ends the render: what is still waiting keeps its fallback and the stream is closed (the promise is
   rejected when the shell is not ready yet).
 - **`identifierPrefix`** starts the names of the boundaries (`B:0`, `B:1`, …), which have to be unique in the
@@ -222,9 +225,29 @@ A development build also warns, with `console.error` and in the words of React, 
 
 An update to a component that is unmounted is ignored without a warning, as in React since version 18.
 
+### Component stacks
+
+In a development build, an error comes with the place in the tree where it was thrown, as the `componentStack` of
+the second argument of `onError` (of an `<ErrorBoundary>`, which also passes it to a `fallback` function as its
+third argument, and of `renderToReadableStream`), and of `componentDidCatch` in `riakuto/compat`:
+
+```
+    at Price
+    at td
+    at Row
+    at Suspense
+    at Cart
+```
+
+There is a line for each component, host element and Suspense boundary, from the inside out, starting with the
+component that threw, or whose effect did. The lines are those of React, without the `(file:line:column)` that
+React adds to them. A component is called by its `displayName` or else by its name, `memo` and `forwardRef` by what
+they wrap, and a component without a name has no line. In a production build `componentStack` is an empty string.
+
 ### What a development build is
 
-Nothing of this is in a production build: `npm run size:check` fails if a byte of the warnings is in a bundle. **A
+Nothing of this is in a production build: `npm run size:check` fails if a byte of the warnings or of the component
+stacks is in a bundle. **A
 development build is one where `process.env.NODE_ENV` is not
 `'production'`**, which is the convention of React: Vite, webpack, esbuild and the others replace that expression when
 they bundle, and a minifier then removes the code, so it costs no bytes in production. In Node, the variable is read
@@ -357,7 +380,6 @@ Known gaps in compat. The first is pinned by a test that must fail until the gap
 - Server Components
 - `<Activity>` and `<ViewTransition>`
 - Document metadata hoisting (`<title>`, `<meta>`, `<link>`), stylesheet precedence, resource preloading
-- Component stacks (`componentStack` of an error is an empty string, and the warnings only name one component)
 
 ## Development
 

@@ -37,7 +37,7 @@ export const StrictMode: ExoticComponent<{ children?: ReactNode | undefined }> =
 export const Profiler: ExoticComponent<ProfilerProps> = <any> Symbol.for('react.profiler')
 /**
  * Built-in error boundary (riakuto has no class components).
- * `<ErrorBoundary fallback={(error, reset) => ...} onError={...}>`
+ * `<ErrorBoundary fallback={(error, reset, info) => ...} onError={(error, info) => ...}>`
  */
 export const ErrorBoundary: ExoticComponent<ErrorBoundaryProps> = <any> Symbol.for('riakuto.error_boundary')
 
@@ -128,9 +128,12 @@ export const memo: Memo = (type: any, compare?: any): any => ({ $$typeof: MEMO, 
 
 /** Kept only for compatibility: `ref` is a regular prop. */
 export const forwardRef =
-  <T, P = {}>(render: ForwardRefRenderFunction<T, PropsWithoutRef<P>>): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<T>> =>
-  (props: any) =>
-    render(props, props.ref ?? null)
+  <T, P = {}>(render: ForwardRefRenderFunction<T, PropsWithoutRef<P>>): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<T>> => {
+    const f: ForwardRefExoticComponent<any> = (props: any) => render(props, props.ref ?? null)
+    // Development: what it is called in a warning or a component stack, unless it is given another name.
+    if (DEV && process.env.NODE_ENV !== 'production') f.displayName = render.displayName || render.name
+    return f
+  }
 
 export const lazy = <T extends JSXElementConstructor<any>>(load: () => Promise<{ default: T }>): LazyExoticComponent<T> => (<any>{ $$typeof: LAZY, _l: load, _p: null, _s: 0, _r: null })
 
