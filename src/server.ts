@@ -1,6 +1,6 @@
-// Server rendering: `renderToString`.
+// Server rendering: `renderToString` and `renderToReadableStream`.
 //
-// One synchronous pass over the element tree that writes HTML. Components are called through the
+// `renderToString` is one synchronous pass over the element tree that writes HTML. Components are called through the
 // reconciler's hooks (see "Server rendering" in core.ts), so every hook works: state has its
 // initial value, a state update during render re-runs the component, and effects never run.
 //
@@ -10,28 +10,87 @@
 import { ELEMENT, PORTAL, Suspense } from './element'
 import { NON_DIMENSIONAL, SVG_KEBAB } from './dom'
 import { readThenable, serverRender, serverScope, type Fiber } from './core'
+//
+// `renderToReadableStream` waits for data. What suspends becomes a task that is run again when its
+// promise settles, writing into a segment of its own (an `Out` inside an `Out`). Everything outside
+// of a Suspense boundary is the shell, which is sent first and complete. A boundary whose content
+// is not ready by then is sent as its fallback between two processing instructions,
+// `<?start name="B:0">fallback<?end>`, and its content follows later in the same response as
+// `<template for="B:0"><!--$-->content<!--/$--></template>`. The HTML parser of the browser puts
+// that in place of the fallback (Declarative Partial Updates), so no script is involved.
 import type { ReactNode } from './types'
 
-/** The HTML written so far. `t`: it ends with a text, which the next text has to be kept apart from. */
+/**
+ * The HTML written so far: `p`, then `h`. `p` alternates a string and what was not ready when the
+ * string ended: a segment or a boundary. `t`: it ends with a text, which the next text has to be
+ * kept apart from. `b`: the boundary whose content this is part of, null for the shell.
+ */
 interface Out {
   h: string
   t: boolean
+  p: (string | Out | Boundary)[]
+  b: Boundary | null
+  /** For a segment: the segment that ends where this one starts. */
+  a?: Out | null
+  /** For a segment: a text follows it, so one that it ends with has to be kept apart from that. */
+  sep?: boolean
 }
+/** A Suspense boundary that is streamed. `s`: 0 waiting, 1 content ready, 2 failed. `n`: tasks left. */
+interface Boundary {
+  id: number
+  s: number
+  n: number
+  /** The client has its fallback, so the content has to be sent as a patch. */
+  sent: boolean
+  o: Out
+  /** The fallback. */
+  f: Out
+}
+/** Something that suspended, to be rendered into `o` when its promise settles. */
+interface Task {
+  c: any
+  parent: Fiber | null
+  h: Host
+  o: Out
+}
+interface Request {
+  /** The shell. */
+  o: Out
+  /** Tasks left in the shell. */
+  n: number
+  ids: number
+  prefix: string
+  /** Tasks whose promise has settled. */
+  pinged: Task[]
+  /** Boundaries that became ready after their fallback was sent. */
+  q: Boundary[]
+  /** 0 rendering the shell, 1 streaming, 2 ended: finished, failed or aborted. */
+  s: number
+  work: () => void
+  onError: (e: unknown) => void
+  fatal: (e: unknown) => void
+}
+/** The stream that is rendering now. */
+let req: Request | null = null
+
+const out = (b: Boundary | null, t = false): Out => ({ h: '', t, p: [], b })
 /**
  * What an element gets from the host elements around it. `svg`: it is an SVG element.
  * `sel`: the values of the enclosing select, when it has a value. `raw`: how text is written, see `RAW`.
+ * `math`: it is in MathML.
  */
 interface Host {
   svg: boolean
   sel: string[] | null
   raw: number
+  math: boolean
 }
 /**
  * Elements whose content is text only, so that a comment between two texts would be shown as text.
  * 1: escaped as usual. 2, 3: not escaped at all, only kept from closing the element.
  */
 const RAW: Record<string, number | undefined> = { title: 1, script: 2, style: 3 }
-const ROOT: Host = { svg: false, sel: null, raw: 0 }
+const ROOT: Host = { svg: false, sel: null, raw: 0, math: false }
 
 const isArray = Array.isArray
 
@@ -101,6 +160,8 @@ function text(o: Out, s: string, raw: number) {
     o.h += s.replace(RegExp('(</?)(s)(?=' + name + ')', 'gi'), (_, lt, c) => lt + (c === 's' ? lower : upper))
   } else {
     if (o.t && !raw) o.h += '<!-- -->'
+    const before = raw ? null : segmentBefore(o)
+    if (before) before.sep = true
     o.h += escape(s)
     o.t = true
   }
@@ -135,22 +196,96 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host) {
   }
   o.h += html + '>'
   const start = o.h.length
+  const parts = o.p.length
   if (type === 'textarea') o.h += escape('' + (value ?? textOf(kids)))
   else if (inner) o.h += inner.__html ?? ''
   else {
     const sel = type === 'select' ? (value == null ? null : (isArray(value) ? value : [value]).map(String)) : h.sel
     const inSvg = svg && type !== 'foreignObject'
     const raw = RAW[type] || 0
-    node(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw ? h : { svg: inSvg, sel, raw })
+    const math = h.math || type === 'math'
+    node(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw && math === h.math ? h : { svg: inSvg, sel, raw, math })
   }
   // An HTML parser drops a newline at the very start of these elements.
-  if (/^(?:pre|listing|textarea)$/.test(type) && o.h[start] === '\n') o.h = o.h.slice(0, start) + '\n' + o.h.slice(start)
+  if (/^(?:pre|listing|textarea)$/.test(type)) {
+    // The start is in `p` when something inside the element suspended.
+    const s = o.p.length > parts ? (o.p[parts] as string) : o.h
+    if (s[start] === '\n') {
+      const fixed = s.slice(0, start) + '\n' + s.slice(start)
+      if (o.p.length > parts) o.p[parts] = fixed
+      else o.h = fixed
+    }
+  }
   o.h += '</' + type + '>'
   o.t = false
 }
 
+/** The segment that ends where `o` ends now, if there is one. */
+const segmentBefore = (o: Out): Out | null | undefined => {
+  const last = o.p[o.p.length - 1] as Out | Boundary | undefined
+  return o.h ? null : last ? ('p' in last ? last : null) : o.a
+}
+/** Whether what is before the end of `o` is a text, once everything is rendered. */
+const endsWithText = (o: Out): boolean => {
+  const before = segmentBefore(o)
+  return before ? endsWithText(before) : o.t
+}
+
+/** Leaves a place in `o` for what is not ready. */
+function hole(o: Out, x: Out | Boundary) {
+  o.p.push(o.h, x)
+  o.h = ''
+  o.t = false
+}
+
+/**
+ * When `e` is a promise thrown while a stream renders `c`: makes a task that renders `c` into a
+ * segment of `o` once the promise settles, and returns true.
+ */
+function defer(o: Out, c: any, parent: Fiber | null, h: Host, e: any): boolean {
+  const r = req
+  if (!r || !e || typeof e.then !== 'function') return false
+  const task: Task = { c, parent, h, o: out(o.b, o.t) }
+  task.o.a = segmentBefore(o)
+  hole(o, task.o)
+  if (o.b) o.b.n++
+  else r.n++
+  const ping = () => {
+    r.pinged.push(task) === 1 && queueMicrotask(r.work)
+  }
+  e.then(ping, ping)
+  return true
+}
+
+/** A boundary of a stream: its content may come later than what is around it. */
+function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host) {
+  // The content of a patch is parsed as HTML, whatever it replaces: text in a <title> is not markup,
+  // and an SVG or MathML element would become an HTML element. There, the boundary is only content
+  // that the parent waits for.
+  if (h.raw || h.svg || h.math) {
+    if (!h.raw) o.h += '<!--$-->'
+    node(o, props.children, parent, h)
+    if (!h.raw) o.h += '<!--/$-->'
+    o.t = false
+    return
+  }
+  const b = { id: r.ids++, s: 0, n: 0, sent: false, f: out(o.b) } as Boundary
+  b.o = out(b)
+  hole(o, b)
+  try {
+    node(b.o, props.children, parent, h)
+    if (!b.n) b.s = 1
+  } catch (e) {
+    b.s = 2
+    r.onError(e)
+  }
+  // The fallback belongs to what is around the boundary: that waits for it, and gets its errors.
+  if (b.s !== 1) node(b.f, props.fallback, parent, h)
+}
+
 function suspense(o: Out, props: any, parent: Fiber | null, h: Host) {
-  const content: Out = { h: '', t: false }
+  if (req) return streamed(req, o, props, parent, h)
+  const content = out(null)
   try {
     node(content, props.children, parent, h)
     o.h += '<!--$-->'
@@ -175,11 +310,26 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host): void {
       if (typeof type === 'string') host(o, type, props, parent, h)
       else if (type === Suspense) suspense(o, props, parent, h)
       else {
-        const [kids, p] = serverRender(type, props, parent)
-        node(o, kids, p, h)
+        let r
+        try {
+          r = serverRender(type, props, parent)
+        } catch (e) {
+          if (defer(o, c, parent, h, e)) return
+          throw e
+        }
+        node(o, r[0], r[1], h)
       }
     } else if (c.$$typeof === PORTAL) throw Error('Portals cannot be rendered on the server')
-    else if (typeof c.then === 'function') node(o, readThenable(c), parent, h)
+    else if (typeof c.then === 'function') {
+      let v
+      try {
+        v = readThenable(c)
+      } catch (e) {
+        if (defer(o, c, parent, h, e)) return
+        throw e
+      }
+      node(o, v, parent, h)
+    }
     else if (c[Symbol.iterator]) for (const x of c) node(o, x, parent, h)
     else throw Error('Objects are not valid as a child')
   }
@@ -191,13 +341,187 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host): void {
  * Outside of a Suspense boundary, an error is thrown to the caller, and so is suspending.
  */
 export function renderToString(children: ReactNode): string {
-  const o: Out = { h: '', t: false }
+  const o = out(null)
+  const saved = req
+  req = null
   try {
     serverScope(() => node(o, children, null, ROOT))
   } catch (e: any) {
     throw e && typeof e.then === 'function'
       ? Error('A component suspended outside of a Suspense boundary. renderToString does not wait for data: wrap the component in <Suspense>.')
       : e
+  } finally {
+    req = saved
   }
   return o.h
+}
+
+// ---------------------------------------------------------------------------------------------
+// Streaming
+// ---------------------------------------------------------------------------------------------
+
+export interface RenderToReadableStreamOptions {
+  /** Starts the names of the boundaries, which have to be unique in the document. Letters, digits and `_ : . -`. */
+  identifierPrefix?: string
+  /** Ends the render: what is still waiting keeps its fallback, and the stream is closed. */
+  signal?: AbortSignal
+  /** Called with an error that leaves a boundary as its fallback, and with the one that fails the render. */
+  onError?: (error: unknown) => void
+}
+
+export interface RiakutoReadableStream extends ReadableStream<Uint8Array> {
+  /** Resolved when nothing is waiting for data any more. A stream that is first read then has no fallbacks. */
+  allReady: Promise<void>
+}
+
+/** The HTML of `o`. A boundary that is still waiting is written as its fallback, and marked as sent. */
+function html(r: Request, o: Out): string {
+  let s = ''
+  for (const x of o.p)
+    if (typeof x === 'string') s += x
+    else if ('p' in x) s += html(r, x) + (x.sep && endsWithText(x) ? '<!-- -->' : '')
+    else if (x.s === 1) s += '<!--$-->' + html(r, x.o) + '<!--/$-->'
+    else if (x.s) s += '<!--$!--><template></template>' + html(r, x.f) + '<!--/$-->'
+    else {
+      x.sent = true
+      s += '<?start name="' + r.prefix + x.id.toString(32) + '">' + html(r, x.f) + '<?end>'
+    }
+  return s + o.h
+}
+
+/** Whether a boundary that the client gets (or has got) is still waiting. */
+const waiting = (o: Out): boolean => o.p.some((x) => typeof x !== 'string' && ('p' in x ? waiting(x) : x.s ? waiting(x.s === 1 ? x.o : x.f) : true))
+
+/**
+ * Renders to a stream of HTML that waits for data. The promise is resolved when everything outside
+ * of Suspense boundaries is rendered, and rejected when that fails. The content of a boundary that
+ * is not ready when the stream is read is sent later, as a `<template for>` that the HTML parser
+ * of the browser puts in place of the fallback (Declarative Partial Updates).
+ */
+export function renderToReadableStream(children: ReactNode, options: RenderToReadableStreamOptions = {}): Promise<RiakutoReadableStream> {
+  const { identifierPrefix = '', signal, onError = () => {} } = options
+  if (/[^\w:.-]/.test(identifierPrefix)) throw Error('Invalid identifierPrefix: ' + identifierPrefix)
+  const encoder = new TextEncoder()
+  let ctrl: ReadableStreamDefaultController<Uint8Array> | undefined
+  let shellSent = false
+  /** What closes a document, kept back so that the patches are inside of the body. */
+  let tail = ''
+  let ready!: (s: RiakutoReadableStream) => void
+  let failed!: (e: unknown) => void
+  let allReady!: () => void
+  const promise = new Promise<RiakutoReadableStream>((res, rej) => ((ready = res), (failed = rej)))
+
+  const within = (fn: () => void) => {
+    const saved = req
+    req = r
+    try {
+      serverScope(fn)
+    } finally {
+      req = saved
+    }
+  }
+
+  /** Sends what is ready, once the stream is being read. */
+  const flush = () => {
+    if (!ctrl || !r.s) return
+    let s = ''
+    if (!shellSent) {
+      shellSent = true
+      s = html(r, r.o).replace(/<\/body>(?:<\/html>)?$/, (m) => ((tail = m), ''))
+    }
+    for (const b of r.q) s += '<template for="' + r.prefix + b.id.toString(32) + '"><!--$-->' + html(r, b.o) + '<!--/$--></template>'
+    r.q = []
+    const end = r.s > 1 || !waiting(r.o)
+    if (end) s += tail
+    if (s) ctrl.enqueue(encoder.encode(s))
+    if (end) {
+      ctrl.close()
+      ctrl = undefined
+    }
+  }
+
+  const settle = () => {
+    if (r.s === 1 && !waiting(r.o)) r.s = 2
+    if (r.s > 1) allReady()
+    flush()
+  }
+
+  const r: Request = {
+    o: out(null),
+    n: 1,
+    ids: 0,
+    prefix: identifierPrefix + 'B:',
+    pinged: [],
+    q: [],
+    s: 0,
+    onError,
+    fatal(e) {
+      if (r.s) return
+      r.s = 2
+      onError(e)
+      failed(e)
+    },
+    work() {
+      const tasks = r.pinged
+      r.pinged = []
+      for (const task of tasks) {
+        const { o, h } = task
+        const b = o.b
+        // Nothing waits for it when the boundary has failed, or when the render has ended.
+        if (r.s > 1 || (b && b.s)) continue
+        try {
+          within(() => node(o, task.c, task.parent, h))
+        } catch (e) {
+          if (b) {
+            b.s = 2
+            onError(e)
+          } else r.fatal(e)
+          continue
+        }
+        if (!b) r.n--
+        else if (!--b.n) {
+          b.s = 1
+          if (b.sent) r.q.push(b)
+        }
+      }
+      if (!r.s && !r.n) {
+        r.s = 1
+        ready(stream)
+      }
+      settle()
+    },
+  }
+
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull(c) {
+        ctrl = c
+        flush()
+      },
+      cancel() {
+        ctrl = undefined
+        if (r.s < 2) r.s = 2
+        allReady()
+      },
+    },
+    { highWaterMark: 0 },
+  ) as RiakutoReadableStream
+  stream.allReady = new Promise<void>((res) => (allReady = res))
+  promise.catch(() => allReady())
+
+  const abort = () => {
+    const reason = signal!.reason
+    if (!r.s) r.fatal(reason)
+    else if (r.s === 1) {
+      r.s = 2
+      onError(reason)
+      settle()
+    }
+  }
+  if (signal) signal.aborted ? queueMicrotask(abort) : signal.addEventListener('abort', abort, { once: true })
+
+  // The first pass is a task of the shell that was pinged.
+  r.pinged.push({ c: children, parent: null, h: ROOT, o: r.o })
+  r.work()
+  return promise
 }
