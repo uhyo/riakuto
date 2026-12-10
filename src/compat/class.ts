@@ -7,8 +7,9 @@
 // componentDidMount, componentDidUpdate, componentWillUnmount, shouldComponentUpdate,
 // getSnapshotBeforeUpdate, PureComponent, static contextType, static defaultProps,
 // static getDerivedStateFromProps, static getDerivedStateFromError, componentDidCatch, and `ref`
-// to the instance.
-// Not supported: UNSAFE_* lifecycles, legacy context, string refs.
+// to the instance, and the legacy componentWillMount / componentWillReceiveProps /
+// componentWillUpdate, with or without the UNSAFE_ prefix.
+// Not supported, as in React 19: legacy context, string refs.
 import { ErrorBoundary, jsx } from '../element'
 import { flushSync, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useSnapshotEffect } from '../core'
 
@@ -75,8 +76,16 @@ const Ok = ({ i }: any) => {
   return null
 }
 
+/** Calls a legacy lifecycle under both of its names. */
+const legacy = (inst: any, name: string, a?: any, b?: any, c?: any) => {
+  if (inst[name]) inst[name](a, b, c)
+  if (inst[(name = 'UNSAFE_' + name)]) inst[name](a, b, c)
+}
+
 function make(C: any) {
   const proto = C.prototype
+  // As in React, a class that uses one of the newer lifecycles does not get the legacy ones.
+  const old = !C.getDerivedStateFromProps && !proto.getSnapshotBeforeUpdate
   const boundary = C.getDerivedStateFromError || proto.componentDidCatch
   const W = (all: any) => {
     let props: any = {}
@@ -90,6 +99,14 @@ function make(C: any) {
     if (!inst) {
       inst = holder.current = new C(props, ctx)
       inst._cb = []
+      if (old) {
+        // Nothing is mounted yet: a setState in componentWillMount goes straight into the first state.
+        inst._d = (u: any) => {
+          const partial = typeof u === 'function' ? u.call(inst, inst.state, props) : u
+          if (partial != null) inst.state = { ...inst.state, ...partial }
+        }
+        legacy(inst, 'componentWillMount')
+      }
     }
     const [tick, force] = useReducer(inc, 0)
     const [base, dispatch] = useReducer(
@@ -130,15 +147,35 @@ function make(C: any) {
       }
     }
 
-    const c = inst._c // what is on screen: { p: props, s: state, x: context, o: output }
+    const c = inst._c // what is on screen: { a: all, p: props, s: state, x: context, o: output }
     let update = true
+    if (c) {
+      inst.props = c.p
+      inst.state = c.s
+      inst.context = c.x
+      // componentWillReceiveProps: its setState is a render-phase update like the one above, and
+      // the second pass must not call it again.
+      if (old && !second && (all !== c.a || ctx !== c.x)) {
+        let n = 0
+        inst._d = (u: any) => {
+          n++
+          dispatch(u)
+        }
+        legacy(inst, 'componentWillReceiveProps', props, ctx)
+        inst._d = dispatch
+        if (n) {
+          inst._g = forced ? 2 : 1
+          skip = true
+        }
+      }
+    }
     if (!skip) {
-      if (c && !forced && ctx === c.x) {
-        inst.props = c.p
-        inst.state = c.s
-        update = inst.shouldComponentUpdate
-          ? !!inst.shouldComponentUpdate(props, state, ctx)
-          : !proto.isPureReactComponent || !shallowEqual(c.p, props) || !shallowEqual(c.s, state)
+      if (c) {
+        if (!forced && ctx === c.x)
+          update = inst.shouldComponentUpdate
+            ? !!inst.shouldComponentUpdate(props, state, ctx)
+            : !proto.isPureReactComponent || !shallowEqual(c.p, props) || !shallowEqual(c.s, state)
+        if (old && update) legacy(inst, 'componentWillUpdate', props, state, ctx)
       }
       inst.props = props
       inst.state = state
@@ -168,7 +205,7 @@ function make(C: any) {
       })
     useLayoutEffect(() => {
       const c = inst._c
-      inst._c = { p: props, s: state, x: ctx, o: out }
+      inst._c = { a: all, p: props, s: state, x: ctx, o: out }
       sync()
       if (c && update && !inst._h && inst.componentDidUpdate) inst.componentDidUpdate(c.p, c.s, inst._s)
     })

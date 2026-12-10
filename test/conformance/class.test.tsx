@@ -1,6 +1,6 @@
 import { Component, PureComponent, Suspense, createContext, createElement, createRef, lazy, memo, startTransition, useState, type ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
-import { act, click, mount } from './util'
+import { act, click, mount, quiet } from './util'
 
 const log: string[] = []
 const take = () => log.splice(0)
@@ -326,5 +326,235 @@ describe('class components', () => {
     expect(seen.splice(0)).toEqual(['a 11', 'b 11'])
     await render(<App v={3} />) // shouldComponentUpdate said no: no snapshot, no update
     expect(seen).toEqual([])
+  })
+})
+
+describe('legacy lifecycles', () => {
+  it('calls UNSAFE_componentWillMount before the first render, and its setState is part of that render', async () => {
+    const seen: string[] = []
+    class C extends Component<{ v: number }, { a: number; b: string }> {
+      state = { a: 1, b: 'keep' }
+      UNSAFE_componentWillMount() {
+        seen.push(`willMount ${this.props.v} ${this.state.a}`)
+        this.setState({ a: 2 })
+        this.setState((s, p) => ({ a: s.a + p.v }))
+      }
+      componentDidMount() {
+        seen.push('didMount')
+      }
+      render() {
+        seen.push(`render ${this.state.a}${this.state.b}`)
+        return <p>{this.state.a}</p>
+      }
+    }
+    const { c } = await mount(<C v={10} />)
+    expect(c.textContent).toBe('12')
+    expect(seen).toEqual(['willMount 10 1', 'render 12keep', 'didMount'])
+  })
+
+  it('calls UNSAFE_componentWillReceiveProps when the parent renders, not for its own state', async () => {
+    const seen: string[] = []
+    class C extends Component<{ v: number }, { n: number; from: number }> {
+      state = { n: 0, from: -1 }
+      UNSAFE_componentWillReceiveProps(next: { v: number }) {
+        seen.push(`receive ${this.props.v}->${next.v} n=${this.state.n}`)
+        if (next.v !== this.props.v) this.setState({ from: this.props.v })
+      }
+      componentDidUpdate(_p: unknown, prev: { from: number }) {
+        seen.push(`didUpdate from ${prev.from}->${this.state.from}`)
+      }
+      render() {
+        seen.push(`render ${this.props.v} ${this.state.from} ${this.state.n}`)
+        return <button onClick={() => this.setState({ n: this.state.n + 1 })}>{this.state.from}</button>
+      }
+    }
+    const App = ({ v }: { v: number }) => <C v={v} />
+    const { c, render } = await mount(<App v={1} />)
+    expect(seen.splice(0)).toEqual(['render 1 -1 0'])
+    await render(<App v={2} />)
+    expect(seen.splice(0)).toEqual(['receive 1->2 n=0', 'render 2 1 0', 'didUpdate from -1->1'])
+    expect(c.textContent).toBe('1')
+    await click(c.querySelector('button'))
+    expect(seen.splice(0)).toEqual(['render 2 1 1', 'didUpdate from 1->1'])
+    await render(<App v={2} />) // same values, but new props
+    expect(seen.splice(0)).toEqual(['receive 2->2 n=1', 'render 2 1 1', 'didUpdate from 1->1'])
+  })
+
+  it('renders when a setState in UNSAFE_componentWillReceiveProps changes nothing', async () => {
+    let renders = 0
+    class C extends Component<{ v: number }, { n: number }> {
+      state = { n: 0 }
+      UNSAFE_componentWillReceiveProps() {
+        this.setState(null)
+        this.setState((s) => (s.n > 5 ? { n: 0 } : null))
+      }
+      render() {
+        renders++
+        return <p>{this.props.v}</p>
+      }
+    }
+    const { c, render } = await mount(<C v={1} />)
+    await render(<C v={2} />)
+    expect(c.innerHTML).toBe('<p>2</p>')
+    expect(renders).toBe(2)
+    await act(async () => startTransition(() => void render(<C v={3} />)))
+    expect(c.innerHTML).toBe('<p>3</p>')
+  })
+
+  it('calls UNSAFE_componentWillReceiveProps even when shouldComponentUpdate then says no', async () => {
+    const seen: string[] = []
+    class C extends Component<{ v: number }> {
+      UNSAFE_componentWillReceiveProps(next: { v: number }) {
+        seen.push(`receive ${this.props.v}->${next.v}`)
+      }
+      shouldComponentUpdate(next: { v: number }) {
+        return next.v % 2 === 0
+      }
+      UNSAFE_componentWillUpdate(next: { v: number }) {
+        seen.push(`willUpdate ${this.props.v}->${next.v}`)
+      }
+      render() {
+        return <p>{this.props.v}</p>
+      }
+    }
+    const { c, render } = await mount(<C v={0} />)
+    await render(<C v={1} />)
+    expect(seen.splice(0)).toEqual(['receive 0->1'])
+    await render(<C v={2} />)
+    expect(seen.splice(0)).toEqual(['receive 1->2', 'willUpdate 1->2'])
+    expect(c.textContent).toBe('2')
+  })
+
+  it('calls UNSAFE_componentWillUpdate before each update with the next props and state', async () => {
+    const seen: string[] = []
+    const ref = createRef<C>()
+    class C extends Component<{ v: number }, { n: number }> {
+      state = { n: 0 }
+      UNSAFE_componentWillUpdate(nextProps: { v: number }, nextState: { n: number }) {
+        seen.push(`willUpdate ${this.props.v}->${nextProps.v} ${this.state.n}->${nextState.n} dom=${document.querySelector('#wu')!.textContent}`)
+      }
+      componentDidUpdate() {
+        seen.push('didUpdate')
+      }
+      render() {
+        seen.push('render')
+        return (
+          <button id="wu" onClick={() => this.setState({ n: this.state.n + 1 })}>
+            {this.props.v}/{this.state.n}
+          </button>
+        )
+      }
+    }
+    const { c, render } = await mount(<C ref={ref} v={1} />)
+    expect(seen.splice(0)).toEqual(['render'])
+    await render(<C ref={ref} v={2} />)
+    expect(seen.splice(0)).toEqual(['willUpdate 1->2 0->0 dom=1/0', 'render', 'didUpdate'])
+    await click(c.querySelector('button'))
+    expect(seen.splice(0)).toEqual(['willUpdate 2->2 0->1 dom=2/0', 'render', 'didUpdate'])
+    await act(async () => ref.current!.forceUpdate())
+    expect(seen.splice(0)).toEqual(['willUpdate 2->2 1->1 dom=2/1', 'render', 'didUpdate'])
+  })
+
+  it('calls UNSAFE_componentWillReceiveProps when the context changes', async () => {
+    const seen: string[] = []
+    const Ctx = createContext('a')
+    class C extends Component {
+      static contextType = Ctx
+      declare context: string
+      UNSAFE_componentWillReceiveProps(_next: unknown, nextContext: string) {
+        seen.push(`receive ${this.context}->${nextContext}`)
+      }
+      shouldComponentUpdate() {
+        return true
+      }
+      render() {
+        return <p>{this.context}</p>
+      }
+    }
+    const child = <C />
+    const { c, render } = await mount(<Ctx value="a">{child}</Ctx>)
+    await render(<Ctx value="b">{child}</Ctx>)
+    expect(seen).toEqual(['receive a->b'])
+    expect(c.textContent).toBe('b')
+  })
+
+  it('calls the names without the prefix too, in order', async () => {
+    const restore = quiet()
+    try {
+      const seen: string[] = []
+      class C extends Component<{ v: number }> {
+        componentWillMount() {
+          seen.push('willMount')
+        }
+        UNSAFE_componentWillMount() {
+          seen.push('UNSAFE willMount')
+        }
+        componentWillReceiveProps(next: { v: number }) {
+          seen.push(`receive ${next.v}`)
+        }
+        UNSAFE_componentWillReceiveProps(next: { v: number }) {
+          seen.push(`UNSAFE receive ${next.v}`)
+        }
+        componentWillUpdate(next: { v: number }) {
+          seen.push(`willUpdate ${next.v}`)
+        }
+        UNSAFE_componentWillUpdate(next: { v: number }) {
+          seen.push(`UNSAFE willUpdate ${next.v}`)
+        }
+        render() {
+          return <p>{this.props.v}</p>
+        }
+      }
+      const { render } = await mount(<C v={1} />)
+      await render(<C v={2} />)
+      expect(seen).toEqual(['willMount', 'UNSAFE willMount', 'receive 2', 'UNSAFE receive 2', 'willUpdate 2', 'UNSAFE willUpdate 2'])
+    } finally {
+      restore()
+    }
+  })
+
+  it('calls none of them on a class with getDerivedStateFromProps or getSnapshotBeforeUpdate', async () => {
+    const restore = quiet()
+    try {
+      const seen: string[] = []
+      class Old extends Component<{ v: number }> {
+        UNSAFE_componentWillMount() {
+          seen.push('willMount')
+        }
+        UNSAFE_componentWillReceiveProps() {
+          seen.push('receive')
+        }
+        UNSAFE_componentWillUpdate() {
+          seen.push('willUpdate')
+        }
+        render() {
+          return <p>{this.props.v}</p>
+        }
+      }
+      class Derived extends Old {
+        state = {}
+        static getDerivedStateFromProps() {
+          return null
+        }
+      }
+      class Snap extends Old {
+        getSnapshotBeforeUpdate() {
+          return null
+        }
+        componentDidUpdate() {}
+      }
+      const App = ({ v }: { v: number }) => (
+        <>
+          <Derived v={v} />
+          <Snap v={v} />
+        </>
+      )
+      const { c, render } = await mount(<App v={1} />)
+      await render(<App v={2} />)
+      expect(c.textContent).toBe('22')
+      expect(seen).toEqual([])
+    } finally {
+      restore()
+    }
   })
 })
