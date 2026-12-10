@@ -42,7 +42,7 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Form controls: controlled and uncontrolled inputs, radio groups, `<select>`, `defaultValue`, form reset | ✅ |
 | Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
 | `flushSync`, `act` | ✅ |
-| Server rendering to a string: `renderToString` from `riakuto/server` (no streaming or hydration yet) | ✅ |
+| Server rendering: `renderToString` and streaming `renderToReadableStream` from `riakuto/server` (no hydration yet) | ✅ |
 
 ### Deliberate differences from React
 
@@ -79,7 +79,53 @@ const html = renderToString(<App />)
   DOM that a client render builds.
 - Portals cannot be rendered on the server. A `<form action={fn}>` is written without an action.
 
-Not there yet: streaming, hydration (`createRoot` replaces the server's markup with a client render), ids from `useId`
+### Streaming
+
+```tsx
+import { renderToReadableStream } from 'riakuto/server'
+
+const stream = await renderToReadableStream(<App />, { onError: console.error })
+return new Response(stream, { headers: { 'content-type': 'text/html' } })
+```
+
+`renderToReadableStream` waits for data. The promise is resolved when the shell is rendered, which is everything
+outside of `<Suspense>` boundaries, and rejected when the shell fails. A boundary whose content is not ready when the
+stream is read is sent as its fallback, and its content follows in the same response when it is ready.
+
+**No script puts the content in place.** React sends the content in a hidden element with an inline script that moves
+it. riakuto uses [Declarative Partial Updates](https://developer.chrome.com/docs/web-platform/declarative-partial-updates),
+which are part of HTML: the fallback is sent between two processing instructions, and the content in a
+`<template for>` that the HTML parser of the browser puts in their place.
+
+```html
+<main><h1>Title</h1><?start name="B:0"><i>Loading…</i><?end></main>
+<!-- later, in the same response -->
+<template for="B:0"><!--$--><p>The content</p><!--/$--></template>
+```
+
+So a streamed page works with JavaScript turned off, and needs no `nonce` for a Content Security Policy.
+
+- **Browser support.** Chrome and Edge 150 or later. Firefox and Safari have not shipped it yet (both are in
+  favour); there, the fallbacks stay until a client render replaces them, or load the
+  [`template-for-polyfill`](https://github.com/GoogleChromeLabs/template-for-polyfill) in the `<head>`. To send a
+  complete page with no fallbacks instead (to a crawler, say), `await stream.allReady` before the stream is read.
+- **Everything in a boundary starts at once.** A component that suspends does not hold back its siblings, so their
+  data is requested in parallel. It is rendered again from the start when its promise settles.
+- **Errors.** `onError` is called with an error that is thrown inside a boundary; the boundary keeps its fallback,
+  for the client to render the content. An error in the shell rejects the promise.
+- **`signal`** ends the render: what is still waiting keeps its fallback and the stream is closed (the promise is
+  rejected when the shell is not ready yet).
+- **`identifierPrefix`** starts the names of the boundaries (`B:0`, `B:1`, …), which have to be unique in the
+  document. Use it when one document gets more than one stream.
+- **Where the stream goes.** The templates are sent after the shell, and a template finds its fallback among the
+  descendants of its own parent element. Render the whole document (`<html>`; the closing `</body></html>` is kept
+  back until the end), or put the stream inside one element, such as `<div id="root">`.
+- **Where a boundary is not streamed.** The content of a template is parsed as HTML, so a boundary inside `<svg>`
+  (outside of `<foreignObject>`), `<math>`, `<title>`, `<script>` or `<style>` is only content that the boundary
+  around it, or the shell, waits for. A boundary cannot be around `<html>`, `<head>` or `<body>`.
+- A fallback that suspends is waited for by what is around its boundary.
+
+Not there yet: hydration (`createRoot` replaces the server's markup with a client render), ids from `useId`
 that are the same on both sides, and `getServerSnapshot` of `useSyncExternalStore`, which is not called.
 
 ## TypeScript
@@ -121,7 +167,7 @@ Alias the React packages to the compat entry points and existing libraries run o
 | `react-dom` | `riakuto/compat/dom` |
 | `react-dom/client` | `riakuto/compat/client` |
 | `react/jsx-runtime`, `react/jsx-dev-runtime` | `riakuto/compat/jsx-runtime` |
-| `react-dom/server` | `riakuto/compat/server` (`renderToString` only, for now) |
+| `react-dom/server` | `riakuto/compat/server` (`renderToString` and `renderToReadableStream`, for now) |
 | `react-dom/test-utils` | `riakuto/compat/test-utils` |
 
 ```ts
@@ -184,7 +230,7 @@ Known gaps in compat. The first is pinned by a test that must fail until the gap
 
 ## Not implemented yet
 
-- Streaming server rendering, hydration and Server Components
+- Hydration and Server Components
 - `<Activity>` and `<ViewTransition>`
 - Document metadata hoisting (`<title>`, `<meta>`, `<link>`), stylesheet precedence, resource preloading
 - StrictMode double-invocation and other development-only warnings
@@ -198,7 +244,7 @@ npm run typecheck   # also runs the type tests (see below)
 npm run size:check  # bundle sizes against their budgets
 npm run build       # emits dist/
 npm run smoke       # bundles an app against dist/ with react aliased to riakuto/compat
-npm run test:browser  # real clicks and typing in Chromium (once: npx playwright install chromium)
+npm run test:browser  # real clicks, typing and a streamed page in Chromium (once: npx playwright install chromium)
 ```
 
 ### Tests
@@ -213,7 +259,9 @@ npm run test:browser  # real clicks and typing in Chromium (once: npx playwright
 
 `npm run test:browser` runs `test/browser/app.tsx` in Chromium, again on both React and riakuto/compat, for what
 jsdom cannot show: a browser runs microtasks between the listeners of one event (which is what update batching has
-to get right), and it moves the caret when a value is written.
+to get right), and it moves the caret when a value is written. It then streams `test/fixtures/stream-page.tsx` to
+Chromium over HTTP, one Suspense boundary at a time, and checks the document in between and at the end, where it
+must be the one that the browser builds from the same page sent complete.
 
 Types are tested by `npm run typecheck`, in `test/types`:
 
@@ -229,6 +277,6 @@ When riakuto knowingly differs, write the test with `knownGap(...)` from `test/c
 on React and fail on riakuto, so closing the gap turns the suite red until the marker is removed.
 
 Source layout: `src/core.ts` (reconciler, scheduler, hooks), `src/dom.ts` (DOM props and events),
-`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/server.ts` (`renderToString`), `src/types.ts` (public types of the
+`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/server.ts` (`renderToString`, `renderToReadableStream`), `src/types.ts` (public types of the
 core API), `src/dom-types.ts` (JSX elements, attributes and events), `src/compat/` (the React aliases
 and the class component shim).

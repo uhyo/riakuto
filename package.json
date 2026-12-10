@@ -68,7 +68,7 @@
     "test:compat": "vitest run --project compat",
     "test:react": "vitest run --project react",
     "smoke": "node scripts/smoke.mjs",
-    "test:browser": "node scripts/browser.mjs"
+    "test:browser": "node scripts/browser.mjs && node scripts/browser-stream.mjs"
   },
   "devDependencies": {
     "@emotion/react": "^11.14.0",
