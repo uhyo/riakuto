@@ -47,6 +47,22 @@ describe('host props', () => {
     expect(s.width).toBe('')
   })
 
+  it('writes numbers as they are for unitless style properties', async () => {
+    const unitless = { aspectRatio: 2, tabSize: 4, scale: 2, strokeWidth: 3, strokeDasharray: 5, strokeDashoffset: 6, strokeMiterlimit: 7, borderImageSlice: 8, borderImageWidth: 9, borderImageOutset: 10, columns: 2, order: 1, zIndex: 3, lineHeight: 1.5, flex: 1, gridRow: 2, gridColumnEnd: 3, WebkitLineClamp: 2 }
+    // Grid tracks and gaps are lengths, although their names look like the unitless grid lines.
+    const lengths = { gridAutoRows: 10, gridTemplateColumns: 20, gridRowGap: 5, columnGap: 6, flexBasis: 7, columnWidth: 8, outlineOffset: 9, strokeLinecap: 1 }
+    const { c } = await mount(<div style={{ ...unitless, ...lengths } as any} />)
+    const set = (c.firstElementChild as HTMLElement).style
+    // What the DOM keeps of a value depends on the DOM; what matters is that both libraries hand it the same one.
+    const seen: Record<string, string> = {}
+    for (const k in { ...unitless, ...lengths }) seen[k] = (set as any)[k]
+    const expected = document.createElement('div').style as any
+    for (const k in unitless) expected[k] = '' + (unitless as any)[k]
+    for (const k in lengths) expected[k] = (lengths as any)[k] + 'px'
+    for (const k in seen) expect([k, seen[k]]).toEqual([k, expected[k]])
+    expect(set.aspectRatio).not.toBe('')
+  })
+
   it('handles label, input and boolean attributes', async () => {
     const { c } = await mount(
       <form>
