@@ -7,6 +7,19 @@ const test = (p: string) => fileURLToPath(new URL(`./test/${p}`, import.meta.url
 // Tests written against the React API (test/conformance, test/ecosystem) run twice: once on real
 // React, which proves the test itself is right, and once with `react` aliased to riakuto/compat.
 const shared = ['test/conformance/**/*.test.tsx', 'test/ecosystem/**/*.test.tsx']
+
+// Vitest resolves dependencies as Node would (the `node` export condition, no `module` one), which
+// often selects a CommonJS build. Vite merges condition lists, so `node` can only be taken out by
+// a plugin that runs after Vitest's own.
+const browserConditions = {
+  name: 'browser-conditions',
+  configEnvironment: {
+    order: 'post' as const,
+    handler(_name: string, config: { resolve?: { conditions?: string[] } }) {
+      ;(config.resolve ??= {}).conditions = ['module', 'browser', 'development|production']
+    },
+  },
+}
 const reactJsx = { jsx: { runtime: 'automatic' as const, importSource: 'react' } }
 
 export default defineConfig({
@@ -26,7 +39,7 @@ export default defineConfig({
         oxc: reactJsx,
         define: { __RIAKUTO__: 'true' },
         resolve: {
-          // Prefer ES module builds, as a bundler would: only those can be aliased.
+          // Prefer ES module builds, as a bundler for the browser would: only those can be aliased.
           mainFields: ['module', 'main'],
           alias: [
             { find: /^react\/jsx-(dev-)?runtime$/, replacement: src('compat/jsx-runtime.ts') },
@@ -37,6 +50,7 @@ export default defineConfig({
             { find: /^use-sync-external-store(\/.*)?$/, replacement: test('ecosystem/shims/use-sync-external-store.ts') },
           ],
         },
+        plugins: [browserConditions],
         test: {
           name: 'compat',
           environment: 'jsdom',

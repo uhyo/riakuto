@@ -432,3 +432,97 @@ describe('a native change event without an input event', () => {
     expect(calls).toBe(1)
   })
 })
+
+// Libraries with a custom checkbox (Radix UI) keep a hidden input in step with it: they set
+// `checked` through the prototype's setter and dispatch a plain `click` event, which does not
+// toggle the input. React calls onChange for a click that finds the checked state changed.
+describe('a click event that reports a checked state set from outside', () => {
+  const set = (el: Element | null, checked: boolean, bubbles = true) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')!.set!.call(el, checked)
+      el!.dispatchEvent(new Event('click', { bubbles }))
+    })
+
+  it('calls onChange of a checkbox, also on an ancestor, and only when the state changed', async () => {
+    const log: string[] = []
+    const { c } = await mount(
+      <form onChange={(e) => log.push('form ' + (e.target as EventTarget as HTMLInputElement).checked)}>
+        <input type="checkbox" defaultChecked onChange={(e) => log.push('input ' + e.target.checked)} />
+      </form>,
+    )
+    const box = c.querySelector('input')!
+    await set(box, true)
+    expect(log).toEqual([])
+    await set(box, false)
+    expect(log).toEqual(['input false', 'form false'])
+    await set(box, false)
+    expect(log.length).toBe(2)
+    // A real click still reports its change once, and is what a later click is compared with.
+    await click(box)
+    expect(log).toEqual(['input false', 'form false', 'input true', 'form true'])
+    await set(box, true)
+    expect(log.length).toBe(4)
+    await set(box, false)
+    expect(log.length).toBe(6)
+  })
+
+  it('does not call onChange for a click that does not bubble', async () => {
+    const log: boolean[] = []
+    const { c } = await mount(<input type="checkbox" onChange={(e) => log.push(e.target.checked)} />)
+    await set(c.querySelector('input'), true, false)
+    expect(log).toEqual([])
+  })
+
+  it('calls onChange of a controlled checkbox, which is then put back', async () => {
+    const log: boolean[] = []
+    function App() {
+      const [on, setOn] = useState(false)
+      return (
+        <>
+          <input type="checkbox" checked={on} onChange={(e) => log.push(e.target.checked)} />
+          <button onClick={() => setOn(!on)} />
+        </>
+      )
+    }
+    const { c } = await mount(<App />)
+    const box = c.querySelector('input')!
+    await set(box, true)
+    expect(log).toEqual([true])
+    expect(box.checked).toBe(false)
+    await click(c.querySelector('button'))
+    expect(box.checked).toBe(true)
+    await set(box, true)
+    expect(log).toEqual([true])
+    await set(box, false)
+    expect(log).toEqual([true, false])
+  })
+
+  it('calls onChange of each radio button of a group whose state changed', async () => {
+    const log: string[] = []
+    const { c } = await mount(
+      <div onChange={(e) => log.push((e.target as HTMLInputElement).value + ' ' + (e.target as HTMLInputElement).checked)}>
+        <input type="radio" name="r" value="a" defaultChecked />
+        <input type="radio" name="r" value="b" />
+        <input type="radio" name="r" value="c" />
+      </div>,
+    )
+    const [a, b, d] = c.querySelectorAll('input')
+    // What Radix does when its radio group goes from a to b: the two inputs change one by one.
+    await set(a, false)
+    await set(b, true)
+    expect(log).toEqual(['a false', 'b true'])
+    // Checking c unchecks b; the report of c covers the other radio buttons of the group.
+    await set(d, true)
+    await set(b, false)
+    expect(log).toEqual(['a false', 'b true', 'c true'])
+    // So does the report of a real click.
+    await click(a)
+    expect(log).toEqual(['a false', 'b true', 'c true', 'a true'])
+    await set(d, false)
+    await set(a, true)
+    expect(log.length).toBe(4)
+    await set(b, true)
+    await set(a, false)
+    expect(log).toEqual(['a false', 'b true', 'c true', 'a true', 'b true'])
+  })
+})
