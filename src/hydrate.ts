@@ -16,6 +16,7 @@
 //   those): the fallback of a streamed boundary whose content has not arrived. While the document
 //   is loading, the boundary waits for the parser to put the content there. After that, nothing
 //   will arrive, and it is rendered like `$!`.
+// The comments around an `<Activity>` (`&` and `/&`) are passed over, like any other comment.
 // Until a boundary is hydrated, nothing in the render phase changes the DOM between its markers.
 import { makeRoot, type Fiber, type Hydration } from './core'
 import { hydrateProps } from './dom'
@@ -98,7 +99,7 @@ function hydration(prefix: string): Hydration {
         for (; at !== n; at = at.nextSibling) drop(at)
         return n
       }
-      if (/^[$/?]/.test(k) || (n.nodeType === 1 && (strict || !foreign(n)))) return
+      if (/^([$?]|\/\$)/.test(k) || (n.nodeType === 1 && (strict || !foreign(n)))) return
     }
   }
   /** Drops what is left, up to `end`. */

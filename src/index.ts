@@ -1,6 +1,7 @@
 export {
   Fragment,
   Suspense,
+  Activity,
   StrictMode,
   Profiler,
   ErrorBoundary,

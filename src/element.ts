@@ -22,6 +22,7 @@ import type {
   RefAttributes,
   RefObject,
   SuspenseProps,
+  ActivityProps,
 } from './types'
 
 export const ELEMENT = Symbol.for('react.transitional.element')
@@ -33,6 +34,8 @@ export const LAZY = Symbol.for('react.lazy')
 
 export const Fragment: ExoticComponent<{ children?: ReactNode | undefined }> = <any> Symbol.for('react.fragment')
 export const Suspense: ExoticComponent<SuspenseProps> = <any> Symbol.for('react.suspense')
+/** `<Activity mode="hidden">` hides its content and keeps the state of it. */
+export const Activity: ExoticComponent<ActivityProps> = <any> Symbol.for('react.activity')
 export const StrictMode: ExoticComponent<{ children?: ReactNode | undefined }> = <any> Symbol.for('react.strict_mode')
 export const Profiler: ExoticComponent<ProfilerProps> = <any> Symbol.for('react.profiler')
 /**

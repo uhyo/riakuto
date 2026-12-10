@@ -7,6 +7,7 @@
 // code compiles against riakuto when only the import changes.
 import * as React from 'react'
 import {
+  Activity,
   Children,
   Fragment,
   Suspense,
@@ -313,6 +314,9 @@ function App({ results }: { results: Promise<string[]> }) {
         {open && <Settings tone="loud">Close</Settings>}
         <Search results={results} />
       </Suspense>
+      <Activity mode={open ? 'visible' : 'hidden'}>
+        <span>Kept</span>
+      </Activity>
       <Polymorphic as="section" className="x" />
       <Decorated>
         <TitledIcon width={24} />

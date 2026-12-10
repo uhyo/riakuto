@@ -2,8 +2,8 @@
 
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
-- **Small.** The whole library (core, DOM renderer, hooks, actions, hydration) is about **10.8 kB** min+gzip, and
-  **9.9 kB** in an application that does not hydrate (`npm run size`).
+- **Small.** The whole library (core, DOM renderer, hooks, actions, hydration) is about **11.2 kB** min+gzip, and
+  **10.2 kB** in an application that does not hydrate (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
 - **Async React first.** `use`, Suspense, async transitions, `useOptimistic`, `useActionState` and form actions
@@ -39,6 +39,7 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | `useState` `useReducer` `useEffect` `useLayoutEffect` `useInsertionEffect` `useMemo` `useCallback` `useRef` `useContext` `useId` `useImperativeHandle` `useSyncExternalStore` `useEffectEvent` | ✅ |
 | Concurrent rendering: time slicing, interruption, lanes, update rebasing, `startTransition`, `useTransition`, `useDeferredValue` | ✅ |
 | Suspense with `use(promise)`; hidden-not-unmounted content when an urgent update suspends; sibling pre-rendering | ✅ |
+| `<Activity>`: hidden content keeps its state, loses its effects, and is rendered when nothing else is left to do | ✅ |
 | Async transitions (actions), `useOptimistic`, `useActionState`, `<form action>`, `formAction`, `useFormStatus` | ✅ |
 | Form controls: controlled and uncontrolled inputs, radio groups, `<select>`, `defaultValue`, form reset | ✅ |
 | Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
@@ -182,6 +183,31 @@ application that only uses `createRoot`.
 
 Not there yet: Server Components.
 
+## Activity
+
+```tsx
+<Activity mode={tab === 'settings' ? 'visible' : 'hidden'}>
+  <Settings />
+</Activity>
+```
+
+`<Activity mode="hidden">` takes its content off the screen without unmounting it, as in React:
+
+- **The state stays**, of the components and of the DOM (what is typed in an input, a scroll position). The
+  elements get `display: none !important`, and texts are emptied.
+- **The effects are cleaned up** when it hides, layout and passive, and refs are detached; they all run again when
+  it is shown. Content that is mounted hidden has had no effect run. (Insertion effects are not part of this: they
+  run when a component is mounted, hidden or not.)
+- **Hidden content is rendered last.** Mounting it, new props for it and updates inside of it wait until
+  everything visible is rendered and committed, and are then rendered in the background, interruptible like a
+  transition. So it costs the visible page nothing, and it is ready when it is shown.
+- **What is thrown in hidden content stays there.** A promise does not show the fallback of a `<Suspense>` around
+  the `<Activity>`, and an error does not reach an `<ErrorBoundary>`: the content keeps what it had, and is rendered
+  again when the promise settles or when it is shown, where it is thrown again if it still fails.
+- **On the server**, hidden content is not rendered, and the client renders it after hydrating. Visible content
+  is written between the comments `<!--&-->` and `<!--/&-->`, as React writes it; riakuto hydrates it together with
+  what is around it (React can hydrate each `<Activity>` on its own).
+
 ## StrictMode and the development build
 
 ```tsx
@@ -199,7 +225,7 @@ In a development build, `<StrictMode>` does what it does in React to everything 
   the first, so state, refs and memoized values are the same in both.
 - **What is mounted is taken down and put up again**, once, right after its effects have run: the cleanups of its
   layout effects and its refs, the cleanups of its passive effects, and then the effects and refs again. That is
-  what happens to content that a `<Suspense>` boundary hides and shows, so an effect that does not clean up after
+  what happens to content that a `<Suspense>` boundary or an `<Activity>` hides and shows, so an effect that does not clean up after
   itself shows it at once. It also happens to content that a boundary shows again, and, as in React, not to what
   is hydrated.
 
@@ -239,7 +265,7 @@ third argument, and of `renderToReadableStream`), and of `componentDidCatch` in 
     at Cart
 ```
 
-There is a line for each component, host element and Suspense boundary, from the inside out, starting with the
+There is a line for each component, host element, Suspense boundary and `<Activity>`, from the inside out, starting with the
 component that threw, or whose effect did. The lines are those of React, without the `(file:line:column)` that
 React adds to them. A component is called by its `displayName` or else by its name, `memo` and `forwardRef` by what
 they wrap, and a component without a name has no line. In a production build `componentStack` is an empty string.
@@ -378,7 +404,7 @@ Known gaps in compat. The first is pinned by a test that must fail until the gap
 ## Not implemented yet
 
 - Server Components
-- `<Activity>` and `<ViewTransition>`
+- `<ViewTransition>`
 - Document metadata hoisting (`<title>`, `<meta>`, `<link>`), stylesheet precedence, resource preloading
 
 ## Development

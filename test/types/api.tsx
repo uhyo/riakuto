@@ -6,6 +6,7 @@ import {
   Profiler,
   StrictMode,
   Suspense,
+  Activity,
   act,
   cloneElement,
   createContext,
@@ -259,6 +260,12 @@ function Components() {
       <MemoCompared label="a" />
       {/* @ts-expect-error label is required */}
       <MemoButton />
+      <Activity mode="hidden" name="tab">
+        <i />
+      </Activity>
+      <Activity>text</Activity>
+      {/* @ts-expect-error not a mode */}
+      <Activity mode="shown" />
       <Suspense fallback={<i>…</i>}>
         <LazyButton label="a" />
         <AsyncComponent id={1} />
