@@ -15,6 +15,12 @@ import {
   createRef,
   createRoot,
   hydrateRoot,
+  preconnect,
+  prefetchDNS,
+  preinit,
+  preinitModule,
+  preload,
+  preloadModule,
   flushSync,
   forwardRef,
   isValidElement,
@@ -357,8 +363,29 @@ renderToString('text')
 renderToString([1, null, <p key="p" />])
 // @ts-expect-error not a node
 renderToString({})
+// --- the head ----------------------------------------------------------------------------------
+prefetchDNS('https://a.example')
+preconnect('https://a.example', { crossOrigin: 'use-credentials' })
+preload('/f.woff2', { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous', fetchPriority: 'high' })
+// @ts-expect-error what it is has to be said
+preload('/f.woff2', {})
+preloadModule('/m.js', { integrity: 'sha' })
+preinit('/a.css', { as: 'style', precedence: 'high' })
+// @ts-expect-error only a stylesheet or a script
+preinit('/a.png', { as: 'image' })
+preinitModule('/m.js')
+is<void>()(preload('/a.css', { as: 'style' }))
+const head = (
+  <>
+    <link rel="stylesheet" href="/a.css" precedence="default" />
+    <style href="a" precedence="default">{'p{}'}</style>
+    <script async src="/a.js" />
+    <title>a</title>
+  </>
+)
+
 is<Promise<number>>()(act(() => 1))
 is<Promise<number>>()(act(async () => 1))
 is<Promise<void>>()(act())
 
-export { State, Refs, Effects }
+export { State, Refs, Effects, head }

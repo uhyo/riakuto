@@ -9,7 +9,7 @@
 //   Only non-urgent lanes are time-sliced.
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
-import { S, adopt, createNode, report, updateProps } from './dom'
+import { S, acquire, adopt, createNode, hoist, isResource, report, toHead, updateProps } from './dom'
 import { DEV } from './env'
 import { checkKeys, checkNesting, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, updateInRender } from './dev'
 import { Form } from './form'
@@ -375,7 +375,7 @@ const htmlAround = (f: Fiber) => {
 
 const tagOf = (type: any, props: any): number => {
   const t =
-    typeof type === 'string' ? (type === 'form' && !props.$f ? T.Func : T.Host)
+    typeof type === 'string' ? ((type === 'form' && !props.$f) || isResource(type, props) ? T.Func : T.Host)
     : typeof type === 'function' ? T.Func
     : type === Fragment || type === StrictMode || type === Profiler ? T.Frag
     : type === Suspense ? T.Susp
@@ -636,14 +636,22 @@ function begin(f: Fiber): Fiber | null {
       break
     case T.Host:
       if (!f.node) {
-        if ((f.node = H && H.element(type))) f.flags |= F.Hydrate
-        else {
-          // Not in the server's markup: built here, with everything in it.
-          if (H && H.off(f)) f.flags |= F.Placement
-          f.node = createNode(type, props, hostAt(f.parent!))
+        const at = hostAt(f.parent!)
+        if ((f.node = hoist(type, props, at, H && H.on))) {
+          // It goes into the head, in the commit: the markup does not have it here. One that the
+          // document has already (it has a parent) is hydrated where it is.
+          if (H) H.off(f, f.node.parentNode && f.node)
+          f.flags |= F.Placement
+        } else {
+          if ((f.node = H && H.element(type))) f.flags |= F.Hydrate
+          else {
+            // Not in the server's markup: built here, with everything in it.
+            if (H && H.off(f)) f.flags |= F.Placement
+            f.node = createNode(type, props, at)
+          }
+          // What is in an `<svg>` or a `<math>` has no such rules.
+          if (DEV && process.env.NODE_ENV !== 'production' && f.node.namespaceURI.endsWith('xhtml')) checkNesting(type, htmlAround(f))
         }
-        // What is in an `<svg>` or a `<math>` has no such rules.
-        if (DEV && process.env.NODE_ENV !== 'production' && f.node.namespaceURI.endsWith('xhtml')) checkNesting(type, htmlAround(f))
       }
       kids = props.dangerouslySetInnerHTML ? null : props.children
       break
@@ -652,6 +660,7 @@ function begin(f: Fiber): Fiber | null {
     case T.Func: {
       let fn = type
       if (fn === 'form') fn = Form
+      else if (typeof fn === 'string') fn = Resource
       else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : readLazy(fn)
       // A class of compat calls what StrictMode calls twice itself, in the order of React.
       const w = S.w ? S.w(fn) : fn
@@ -784,8 +793,11 @@ export interface Hydration {
   save(f: Fiber): void
   /** A boundary caught what was thrown inside of it: goes back to where it was begun. */
   restore(f: Fiber): void
-  /** There is no markup for `f`: turns hydration off until `back(f)`. Returns whether it was on. */
-  off(f: Fiber): boolean | undefined
+  /**
+   * There is no markup for `f` where the render is: turns hydration off until `back(f)`, and
+   * returns whether it was on. Or the markup is elsewhere, in `node`: goes there until `back(f)`.
+   */
+  off(f: Fiber, node?: any): boolean | undefined
   /** `f` is complete. */
   back(f: Fiber): void
   /** The element of this type that is next in the markup, if there is one; then goes into it. */
@@ -826,7 +838,9 @@ const dehydrated = (f: Fiber) => f.tag === T.Susp && !f.child && f.node
 /** `owner`: for what goes into a portal, the DOM parent that the portal itself has (for events). */
 const insert = (f: Fiber, parent: any, before: any, owner?: any) => {
   if (f.tag === T.Host || f.tag === T.Text) {
-    parent.insertBefore(f.node, before)
+    // What goes into the head is put there by the commit, not when its parent is built in a render.
+    if (!f.node._h) parent.insertBefore(f.node, before)
+    else if (!wipRoot) toHead(f.node)
     if (owner) adopt(f.node, owner)
   } else if (dehydrated(f)) for (const n of H!.range(f.node)) parent.insertBefore(n, before)
   else if (f.tag !== T.Portal) for (let c = f.child; c; c = c.sibling) insert(c, parent, before, owner)
@@ -844,7 +858,7 @@ const hostSibling = (f: Fiber): any => {
       if (f.flags & F.Placement || !f.child || f.tag === T.Portal) continue outer
       f = f.child
     }
-    if (!(f.flags & F.Placement)) return f.node
+    if (!(f.flags & F.Placement) && !f.node._h) return f.node
   }
 }
 
@@ -929,23 +943,37 @@ function unmount(f: Fiber, host: any) {
   if (f.tag === T.Host) detachRef(f)
   if (host && dehydrated(f)) for (const n of H!.range(f.node)) n.remove()
   for (let c = f.child; c; c = c.sibling) unmount(c, f.tag === T.Portal ? f.node : own ? null : host)
-  if (own && host) {
-    host.removeChild(f.node)
+  // What is in the head goes even when an element around it is removed with all that is in it.
+  if (own && (host || f.node._h)) {
+    f.node.remove()
     f.node._o = 0 // no longer in a portal
   }
 }
 
-const toggle = (f: Fiber, hide: boolean) => {
+/**
+ * Hides or shows the elements and texts of `f`. What they have in the head is taken out of it and
+ * put back, however deep it is in them; `inner`: this is inside of an element that is hidden itself.
+ */
+const toggle = (f: Fiber, hide: boolean, inner?: any) => {
   for (let c = f.child; c; c = c.sibling) {
-    if (c.tag === T.Host) c.node.style.setProperty('display', hide ? 'none' : ((c.props.style && c.props.style.display) ?? ''), hide ? 'important' : '')
-    else if (c.tag === T.Text) c.node.data = hide ? '' : c.props
-    else if (dehydrated(c)) {
-      // There is no hiding what was never rendered here: it goes, and the client renders it.
-      for (const n of H!.range(c.node)) n.remove()
-      c.node = null
-      if (c.alt) c.alt.node = null
-      scheduleUpdate(c, L.Retry)
-    } else if (c.tag !== T.Portal && !(c.tag === T.Off && c.state)) toggle(c, hide)
+    const n = c.node
+    if (c.tag === T.Host) {
+      if (n._h) hide ? n.remove() : toHead(n)
+      else {
+        if (!inner) n.style.setProperty('display', hide ? 'none' : ((c.props.style && c.props.style.display) ?? ''), hide ? 'important' : '')
+        toggle(c, hide, 1)
+      }
+    } else if (c.tag === T.Text || dehydrated(c)) {
+      if (inner) continue
+      if (c.tag === T.Text) n.data = hide ? '' : c.props
+      else {
+        // There is no hiding what was never rendered here: it goes, and the client renders it.
+        for (const n of H!.range(c.node)) n.remove()
+        c.node = null
+        if (c.alt) c.alt.node = null
+        scheduleUpdate(c, L.Retry)
+      }
+    } else if (c.tag !== T.Portal && !(c.tag === T.Off && c.state)) toggle(c, hide, inner)
   }
 }
 
@@ -1145,6 +1173,28 @@ let ids = 0
 let idn = 0
 /** Rendering on the server. */
 let srv = false
+
+/** `act` is rendering: see `Resource`. */
+let acting = 0
+
+/**
+ * Renders a resource (see dom.ts): the document gets it here, in the render, and keeps it. While
+ * a stylesheet is still loading, content is not shown without its styles, as in React. In an
+ * urgent render, a Suspense boundary around it shows its fallback, as for a promise. Otherwise
+ * the render is not committed: it goes on, so that the other stylesheets load at the same time.
+ * Not in `act`: a test has no stylesheets that load.
+ */
+const Resource = (props: any): null => {
+  const n = acquire(rendering!.type, props, wipRoot!.c)
+  if (n._w && !acting) {
+    let b = rootLanes & L.Urgent ? rendering : null
+    while (b && b.tag !== T.Susp) b = b.parent
+    if (b) throw n._w
+    delayed = true
+    attachPing(n._w, wipRoot!, null)
+  }
+  return null
+}
 
 /** `once`: the component is not called twice in a StrictMode. */
 const renderWithHooks = (f: Fiber, fn: any, props: any, once?: boolean) => {
@@ -1601,19 +1651,29 @@ export function flushSync(fn?: () => any): any {
 export function act<R>(fn: () => R | Promise<R>): Promise<R>
 export function act(): Promise<void>
 export function act(fn?: () => any): any {
-  const r = fn && fn()
+  let r: any
+  acting++
   const settle = async () => {
-    const v = await r
-    do await new Promise((resolve) => setTimeout(resolve))
-    while (roots.size || passiveRoot || macroQueued || microQueued)
-    return v
+    try {
+      const v = await r
+      do await new Promise((resolve) => setTimeout(resolve))
+      while (roots.size || passiveRoot || macroQueued || microQueued)
+      return v
+    } finally {
+      acting--
+    }
   }
-  if (r && typeof r.then === 'function') return settle()
-  // Render all lanes of all roots and run the passive effects, without yielding.
-  deadline = 1 / 0
-  while (!working && (roots.size || passiveRoot)) flush(false)
+  try {
+    r = fn && fn()
+    if (r && typeof r.then === 'function') return acting++, settle()
+    // Render all lanes of all roots and run the passive effects, without yielding.
+    deadline = 1 / 0
+    while (!working && (roots.size || passiveRoot)) flush(false)
+  } finally {
+    acting--
+  }
   // As in React, nothing more happens unless the result is awaited.
-  return { then: (res: any, rej: any) => settle().then(res, rej) }
+  return { then: (res: any, rej: any) => (acting++, settle().then(res, rej)) }
 }
 
 // ---------------------------------------------------------------------------------------------

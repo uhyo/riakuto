@@ -2,8 +2,8 @@
 
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
-- **Small.** The whole library (core, DOM renderer, hooks, actions, hydration) is about **11.2 kB** min+gzip, and
-  **10.2 kB** in an application that does not hydrate (`npm run size`).
+- **Small.** The whole library (core, DOM renderer, hooks, actions, hydration) is about **12.4 kB** min+gzip, and
+  **11.3 kB** in an application that does not hydrate (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
 - **Async React first.** `use`, Suspense, async transitions, `useOptimistic`, `useActionState` and form actions
@@ -43,6 +43,7 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Async transitions (actions), `useOptimistic`, `useActionState`, `<form action>`, `formAction`, `useFormStatus` | ✅ |
 | Form controls: controlled and uncontrolled inputs, radio groups, `<select>`, `defaultValue`, form reset | ✅ |
 | Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
+| `<title>`, `<meta>` and `<link>` rendered anywhere go into the `<head>`; stylesheets with a `precedence`; `preload`, `preinit` and the like | ✅ |
 | `flushSync`, `act` | ✅ |
 | `<StrictMode>` in a development build: renders twice, and runs the effects of what is mounted twice | ✅ |
 | Warnings in a development build: keys, the order of hooks, updates during a render, HTML nesting | ✅ |
@@ -85,6 +86,8 @@ const html = renderToString(<App />)
   `<!--$!--><template></template>…<!--/$-->` around one that shows its fallback. A browser that parses it gets the
   DOM that a client render builds.
 - Portals cannot be rendered on the server. A `<form action={fn}>` is written without an action.
+- What a component renders for the `<head>` is written there, or in front of everything else: see
+  [The head](#the-head-metadata-stylesheets-and-preloading).
 
 `renderToStaticMarkup` is `renderToString` for HTML that no client takes over, such as an e-mail: it leaves out the
 comments, which only `hydrateRoot` needs. A boundary whose content suspends is its fallback and nothing else.
@@ -207,6 +210,76 @@ Not there yet: Server Components.
 - **On the server**, hidden content is not rendered, and the client renders it after hydrating. Visible content
   is written between the comments `<!--&-->` and `<!--/&-->`, as React writes it; riakuto hydrates it together with
   what is around it (React can hydrate each `<Activity>` on its own).
+
+## The head: metadata, stylesheets and preloading
+
+```tsx
+function Article({ post }) {
+  return (
+    <article>
+      <title>{post.title}</title>
+      <meta name="description" content={post.summary} />
+      <link rel="canonical" href={post.url} />
+      <link rel="stylesheet" href="/article.css" precedence="default" />
+      <h1>{post.title}</h1>
+    </article>
+  )
+}
+```
+
+As in React, a component renders what the document needs where it knows about it:
+
+- **`<title>`, `<meta>` and `<link>` go into the `<head>`**, from anywhere in the tree. They are updated like any
+  element and removed when they are unmounted, or while their content is hidden (by a `<Suspense>` boundary that
+  shows its fallback, or by an `<Activity>`). A new `<title>` goes in front of the others, so the one that was
+  rendered last is the title of the document. An element inside an `<svg>` or with an `itemProp` stays where it is.
+- **A stylesheet with a `precedence`** (`<link rel="stylesheet" href precedence>`, or `<style href precedence>` for
+  inline rules) **is in the document once**, however many components render it, and stays when they are unmounted.
+  It goes after the last stylesheet of the same precedence, and a precedence that is new after all the others, so
+  the order of the cascade does not depend on which component is rendered first. In a shadow tree, it stays in
+  that tree. Without a `precedence`, a `<link>` or `<style>` is an element like any other, where it is rendered.
+- **`<script async src>` is in the document once** as well, in the head.
+- **Content is not shown without its styles.** A render that adds stylesheets is committed when they have loaded,
+  or failed to. They load at the same time, and the screen stays as it was in the meantime. Only in an urgent
+  update, a `<Suspense>` boundary around a stylesheet shows its fallback until then, as it does for data.
+- **`prefetchDNS`, `preconnect`, `preload`, `preloadModule`, `preinit` and `preinitModule`**, exported by `riakuto`,
+  say what will be needed before anything that needs it is rendered. They add a `<link>` to the head (or, for
+  `preinit`, the stylesheet or the script itself), once for each address, and can be called in a render, in an
+  event handler or in an effect.
+
+```tsx
+import { preconnect, preinit, preload } from 'riakuto'
+
+function Checkout() {
+  preconnect('https://pay.example')
+  preload('/fonts/price.woff2', { as: 'font', type: 'font/woff2' })
+  preinit('/checkout.css', { as: 'style', precedence: 'default' })
+  return <PaymentForm />
+}
+```
+
+**On the server**, all of it is written at the start of the `<head>`, or in front of everything else when the
+render has no `<head>`: the encoding and the viewport, connections, fonts and images of a high priority,
+stylesheets by precedence, scripts, other preloads, and then each title, meta and link, which is the order of
+React. A stream sends what the content of a boundary turns out to have for the head in front of that content,
+when the head is sent already. A `<title>`, `<meta>` or `<link>` in the fallback of a boundary is not written.
+
+**`hydrateRoot`** finds all of it wherever the server wrote it: a stylesheet or script is not added again, the
+`<title>` of the document is taken over, and a `<meta>` or `<link>` with the same attributes is.
+
+Where riakuto differs from React:
+
+- **There is no limit to the wait for a stylesheet**, where React commits after a minute: a browser reports a
+  stylesheet that does not load, and that ends the wait.
+- **Nothing is waited for in `act`**, since a stylesheet does not load in a test environment such as jsdom. (Nor
+  does React wait there.) Outside of `act`, such an environment has to dispatch `load` on the `<link>`.
+- **The stylesheet is put into the document when it is rendered**, not in the commit, which is how it starts to
+  load. React adds a `<link rel="preload" as="style">` at that point, and the stylesheet when it commits.
+- **A stream needs no script here either**: what is sent late for the head is in the body, where a browser
+  applies a stylesheet just as well. Such a stylesheet comes after those of the head in the cascade, whatever its
+  precedence. (React sends a script that moves it into the head.)
+- On the server, each `<style href precedence>` is its own element (React writes those of one precedence as one),
+  and the options of `preload` and the others are written as attributes in the order that they are given in.
 
 ## StrictMode and the development build
 
@@ -342,7 +415,7 @@ TypeScript still resolves `react` to `@types/react`, which is also what the decl
 import. The compat entry points therefore do not try to describe themselves as React; the few places where compat
 differs at runtime are listed under the known gaps below.
 
-The compat layer adds about 1.9 kB on top of the core and provides:
+The compat layer adds about 2 kB on top of the core and provides:
 
 - **Class components**, as a shim that lives only in compat: `Component`, `PureComponent`, `setState`, `forceUpdate`,
   `componentDidMount` / `DidUpdate` / `WillUnmount`, `shouldComponentUpdate`, `contextType`, `defaultProps`,
@@ -359,8 +432,8 @@ The compat layer adds about 1.9 kB on top of the core and provides:
   is how tests change a control (`fireEvent.change`).
 - **`onChange` for a `click` event that is not a mouse event** on a checkbox or radio button whose checked state has
   changed since it was last reported, which is how a custom control keeps a hidden input in step (Radix UI does).
-- The remaining `react` / `react-dom` exports (`version`, `createFactory`, `unstable_batchedUpdates`, `useFormState`,
-  no-op resource hints).
+- The remaining `react` / `react-dom` exports (`version`, `createFactory`, `unstable_batchedUpdates`, `useFormState`),
+  and `preload`, `preinit` and the others from `react-dom`, which are [those of riakuto](#the-head-metadata-stylesheets-and-preloading).
 
 Tested in CI against zustand, jotai, Redux Toolkit + react-redux, TanStack Query, SWR, react-router (including the
 data router), react-hook-form, react-error-boundary, Radix UI, Emotion, Motion, MobX (mobx-react-lite and
@@ -405,7 +478,6 @@ Known gaps in compat. The first is pinned by a test that must fail until the gap
 
 - Server Components
 - `<ViewTransition>`
-- Document metadata hoisting (`<title>`, `<meta>`, `<link>`), stylesheet precedence, resource preloading
 
 ## Development
 
@@ -450,7 +522,7 @@ When riakuto knowingly differs, write the test with `knownGap(...)` from `test/c
 on React and fail on riakuto, so closing the gap turns the suite red until the marker is removed.
 
 Source layout: `src/core.ts` (reconciler, scheduler, hooks), `src/dom.ts` (DOM props and events),
-`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/server.ts` (`renderToString`, `renderToStaticMarkup`, `renderToReadableStream`), `src/hydrate.ts` (`hydrateRoot`: the reconciler
+`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/resource.ts` (`preload` and the like; what goes into the head is in `src/dom.ts`), `src/server.ts` (`renderToString`, `renderToStaticMarkup`, `renderToReadableStream`), `src/hydrate.ts` (`hydrateRoot`: the reconciler
 asks it for the nodes of the server's markup, through the `Hydration` interface in `src/core.ts`), `src/types.ts` (public types of the
 core API), `src/dom-types.ts` (JSX elements, attributes and events), `src/compat/` (the React aliases
 and the class component shim).

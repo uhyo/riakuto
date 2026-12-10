@@ -32,8 +32,9 @@ export const Page = ({ g, client }: { g: Gates; client?: string }) => (
     <head>
       <title>Stream</title>
       {client && <script type="module" async src={client} />}
-      <Suspense fallback={<meta name="state" content="waiting" />}>
-        <Wait on={g.meta}>{(v) => <meta name="state" content={v} />}</Wait>
+      {/* With an itemProp, a meta stays where it is rendered: this is about a boundary in the head. */}
+      <Suspense fallback={<meta name="state" content="waiting" itemProp="state" />}>
+        <Wait on={g.meta}>{(v) => <meta name="state" content={v} itemProp="state" />}</Wait>
       </Suspense>
     </head>
     <body>
