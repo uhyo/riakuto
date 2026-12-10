@@ -1,5 +1,7 @@
 // Checks the built package the way an application consumes it: a small app written against
 // `react` / `react-dom` is bundled with those names aliased to dist/compat, then run in jsdom.
+// The same components are also rendered to a string with `react-dom/server` aliased to dist/compat/server,
+// in Node itself, where there is no DOM.
 // Run `npm run build` first.
 import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
@@ -30,23 +32,48 @@ const app = `
   el.querySelector('p').click()
   globalThis.result = [el.innerHTML, native, React.version.split('.')[0]].join(' | ')
 `
-const out = await build({
-  stdin: { contents: app, resolveDir: dist('.'), loader: 'js' },
-  bundle: true,
-  write: false,
-  format: 'iife',
-  alias: {
-    react: dist('compat/index.js'),
-    'react-dom': dist('compat/dom.js'),
-    'react-dom/client': dist('compat/client.js'),
-    'react/jsx-runtime': dist('compat/jsx-runtime.js'),
-  },
-})
-const dom = new JSDOM('<body></body>', { runScripts: 'outside-only' })
-dom.window.eval(out.outputFiles[0].text)
-const expected = '<p><b>hi 2</b></p> | true | 19'
-if (dom.window.result !== expected) {
-  console.error(`smoke test failed\n  expected: ${expected}\n  received: ${dom.window.result}`)
-  process.exit(1)
+const server = `
+  import { Component, Suspense, use, useState } from 'react'
+  import { renderToString } from 'react-dom/server'
+  import { jsx } from 'react/jsx-runtime'
+
+  class Hello extends Component {
+    render() {
+      return jsx('b', { children: 'hi ' + this.props.name })
+    }
+  }
+  const Later = () => use(new Promise(() => {}))
+  function App() {
+    const [n] = useState(1)
+    return jsx('p', { className: 'a', onClick() {}, children: [jsx(Hello, { name: n }), jsx(Suspense, { fallback: 'wait', children: jsx(Later, {}) })] })
+  }
+  globalThis.result = [renderToString(jsx(App, {})), typeof document].join(' | ')
+`
+const bundle = async (contents) => {
+  const out = await build({
+    stdin: { contents, resolveDir: dist('.'), loader: 'js' },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    alias: {
+      react: dist('compat/index.js'),
+      'react-dom': dist('compat/dom.js'),
+      'react-dom/client': dist('compat/client.js'),
+      'react-dom/server': dist('compat/server.js'),
+      'react/jsx-runtime': dist('compat/jsx-runtime.js'),
+    },
+  })
+  return out.outputFiles[0].text
 }
-console.log('smoke test passed: dist/compat works as an alias for react and react-dom')
+const check = (received, expected) => {
+  if (received !== expected) {
+    console.error(`smoke test failed\n  expected: ${expected}\n  received: ${received}`)
+    process.exit(1)
+  }
+}
+const dom = new JSDOM('<body></body>', { runScripts: 'outside-only' })
+dom.window.eval(await bundle(app))
+check(dom.window.result, '<p><b>hi 2</b></p> | true | 19')
+;(0, eval)(await bundle(server))
+check(globalThis.result, '<p class="a"><b>hi 1</b><!--$!--><template></template>wait<!--/$--></p> | undefined')
+console.log('smoke test passed: dist/compat works as an alias for react, react-dom and react-dom/server')

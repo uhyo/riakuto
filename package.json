@@ -24,6 +24,10 @@
       "types": "./dist/jsx-runtime.d.ts",
       "default": "./dist/jsx-runtime.js"
     },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
     "./compat": {
       "types": "./dist/compat/index.d.ts",
       "default": "./dist/compat/index.js"
@@ -43,6 +47,10 @@
     "./compat/client": {
       "types": "./dist/compat/client.d.ts",
       "default": "./dist/compat/client.js"
+    },
+    "./compat/server": {
+      "types": "./dist/compat/server.d.ts",
+      "default": "./dist/compat/server.js"
     },
     "./compat/test-utils": {
       "types": "./dist/compat/test-utils.d.ts",

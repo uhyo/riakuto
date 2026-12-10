@@ -40,6 +40,7 @@ import {
   useSyncExternalStore,
   useTransition,
 } from 'riakuto'
+import { renderToString } from 'riakuto/server'
 import type {
   ComponentProps,
   ComponentRef,
@@ -333,6 +334,12 @@ createRoot('#root')
 createPortal(<p />, document.body, 'key')
 is<number>()(flushSync(() => 1))
 flushSync()
+
+is<string>()(renderToString(<p />))
+renderToString('text')
+renderToString([1, null, <p key="p" />])
+// @ts-expect-error not a node
+renderToString({})
 is<Promise<number>>()(act(() => 1))
 is<Promise<number>>()(act(async () => 1))
 is<Promise<void>>()(act())

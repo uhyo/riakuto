@@ -20,6 +20,9 @@
       "riakuto": [
         "./src/index.ts"
       ],
+      "riakuto/server": [
+        "./src/server.ts"
+      ],
       "riakuto/jsx-runtime": [
         "./src/jsx-runtime.ts"
       ]

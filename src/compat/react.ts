@@ -11,6 +11,6 @@ export const version = '19.2.0'
 export const createFactory = (type: any) => (createElement as any).bind(null, type)
 
 export const unstable_batchedUpdates = <R>(fn: (...args: any[]) => R, ...args: any[]): R => fn(...args)
-/** There is no server renderer yet, so there is nothing for these to memoize across or report. */
+/** There are no Server Components, so there is nothing for these to memoize across or report. */
 export const cache = <F>(fn: F): F => fn
 export const captureOwnerStack = () => null
