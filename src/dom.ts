@@ -8,11 +8,21 @@
  * `w`, when set (by the compat layer), turns a component type into the function to render.
  * `busy` tells whether a DOM event still has handlers to run, and `fl` (set by the reconciler)
  * renders synchronous updates in a microtask: see `fire`.
+ * `rs` (set by the server renderer) takes what a document needs once, see `acquire`, and returns
+ * true, while the server is rendering.
  */
-export const S: { ev: number; on: ((e: Event) => void) | null; w: ((type: any) => any) | null; busy: () => boolean; fl: () => void } = {
+export const S: {
+  ev: number
+  on: ((e: Event) => void) | null
+  w: ((type: any) => any) | null
+  rs: ((type: string, props: any) => boolean) | null
+  busy: () => boolean
+  fl: () => void
+} = {
   ev: 0,
   on: null,
   w: null,
+  rs: null,
   busy: () => (open = open.filter(([e, k]) => e[k] && e.eventPhase)).length > 0,
   fl: () => {},
 }
@@ -37,12 +47,110 @@ export const SVG_KEBAB =
 const AS_ATTRIBUTE = /^(?:width|height|href|list|form|tabIndex|download|rowSpan|colSpan|role|popover)$/
 const EVENT_ALIAS: Record<string, string> = { doubleclick: 'dblclick', focus: 'focusin', blur: 'focusout' }
 
+/** The namespace of an element of this type in `parent`. */
+const namespace = (type: string, parent: any): string =>
+  type === 'svg' ? SVG : type === 'math' ? MATH : parent.localName === 'foreignObject' ? HTML : parent.namespaceURI || HTML
+
 export const createNode = (type: string, props: any, parent: any): Element =>
-  document.createElementNS(
-    type === 'svg' ? SVG : type === 'math' ? MATH : parent.localName === 'foreignObject' ? HTML : parent.namespaceURI || HTML,
-    type,
-    props.is ? { is: props.is } : undefined,
-  )
+  document.createElementNS(namespace(type, parent), type, props.is ? { is: props.is } : undefined)
+
+// What is rendered anywhere and ends up in the <head>.
+//
+// - `<title>`, `<meta>` and a `<link>` that is not a stylesheet are elements like any other, except
+//   for where their node is (`_h` on it): the commit puts it into the head and takes it out again.
+// - A stylesheet with a `precedence`, a `<style>` with one and an `href`, and an async script are
+//   resources: the document gets one of each, whoever renders it and however often, and keeps it.
+//   Such an element is rendered by a component (`Resource` in core.ts) that calls `acquire`.
+
+/** Whether an element is a title, a meta or a link that goes into the head (where it is HTML). */
+export const hoistable = (type: string, p: any): boolean =>
+  p.itemProp == null && (type === 'title' || type === 'meta' || (type === 'link' && p.rel && p.rel !== 'stylesheet' && p.href && !p.onLoad && !p.onError))
+
+/** Whether an element is a resource. */
+export const isResource = (type: string, p: any): boolean =>
+  p.itemProp == null &&
+  !p.onLoad &&
+  !p.onError &&
+  (type === 'script' ? p.async && p.src : p.href && typeof p.precedence === 'string' && (type === 'style' || (type === 'link' && p.rel === 'stylesheet' && p.disabled == null)))
+
+/** What tells one resource from another. */
+export const resourceKey = (type: string, p: any) => [type, p.rel, p.href, p.src, p.imageSrcSet] + ''
+
+/** The props of the element that a resource is in the document: its precedence is written as `data-precedence`. */
+export const resourceProps = (type: string, { precedence, ...p }: any) =>
+  type === 'style' ? { 'data-precedence': precedence, 'data-href': p.href, ...p, href: undefined } : precedence == null ? p : { ...p, 'data-precedence': precedence }
+
+/**
+ * The node of a `<title>`, `<meta>` or `<link>` that goes into the head, or nothing when the
+ * element stays where it is: in an `<svg>`, or with an `itemProp`. `adopt`: it is hydrated, so the
+ * document may have it already, from the server. Then it stays where the server put it, which is
+ * not the head when there was none to write it into, or when it was sent late in a stream.
+ */
+export const hoist = (type: string, props: any, parent: any, adopt: any) => {
+  if (hoistable(type, props) && namespace(type, parent) === HTML) {
+    const doc = parent.ownerDocument || parent
+    const title = type === 'title'
+    let n: any = title || createNode(type, props, parent)
+    if (adopt) {
+      // A title is the one that is there; anything else has to be the same element.
+      if (!title) updateProps(n, {}, props)
+      n = [...doc.querySelectorAll(type)].find((o: any) => !o._p && (title ? o.namespaceURI === HTML && !o.hasAttribute('itemprop') : o.isEqualNode(n))) || n
+    }
+    if (n === true) n = createNode(type, props, parent)
+    n._h = doc.head
+    return n
+  }
+}
+
+/** Puts the node of `hoist` into the head. The title of a document is its first one, so a new one goes in front. */
+export const toHead = (n: any) => {
+  const head = n._h
+  if (!n.parentNode) head.insertBefore(n, n.localName === 'title' ? head.querySelector('title') : null)
+}
+
+/**
+ * The node of a resource, which is put into the document when it is not there yet, be it from the
+ * server or from an earlier call. `at`: the container that it is rendered in. A stylesheet goes
+ * after the last one of its precedence, and a new precedence after all the others; in a shadow
+ * tree, it stays in that tree. A stylesheet that was put there and is still loading has the
+ * promise of that as `_w`, until it has loaded or failed to. This is also what `preload` and the like call, for a `<link>` that is
+ * not a stylesheet: the head gets one for each that is asked for here.
+ */
+export const acquire = (type: string, props: any, at: any) => {
+  const doc = at.ownerDocument || at
+  const precedence = props.precedence
+  const sheet = precedence != null
+  let root = at.getRootNode()
+  if (!sheet || !root.host) root = doc
+  const key = resourceKey(type, props)
+  const known = (root._s ||= new Map())
+  let n = known.get(key)
+  if (!n) {
+    const all: any[] =
+      sheet || type === 'script' ? [...root.querySelectorAll(sheet ? 'link[rel=stylesheet][data-precedence],style[data-precedence]' : 'script[async]')] : []
+    n = all.find((o) => (o.getAttribute('href') ?? o.dataset.href ?? o.getAttribute('src')) === (props.href ?? props.src))
+    if (!n) {
+      n = doc.createElement(type)
+      updateProps(n, {}, resourceProps(type, props))
+      if (type === 'style' && props.children != null) n.textContent = [].concat(props.children).join('')
+      if (sheet) {
+        const last = all[all.length - 1]
+        let prior = last
+        for (const o of all) {
+          if (o.dataset.precedence === precedence) prior = o
+          else if (prior !== last) break
+        }
+        if (prior) prior.after(n)
+        else (root.head || root).prepend(n)
+        // One that does not apply to this screen is not waited for.
+        if (type === 'link' && !(props.media && typeof matchMedia === 'function' && !matchMedia(props.media).matches))
+          n._w = new Promise((resolve) => (n.onload = n.onerror = resolve)).then(() => (n._w = 0))
+      } else doc.head.append(n)
+    }
+    known.set(key, n)
+  }
+  return n
+}
 
 const CONTROL = ['value', 'checked']
 const LATE = ['defaultValue', 'defaultChecked', ...CONTROL]

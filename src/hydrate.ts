@@ -28,6 +28,13 @@ const mark = (n: any): string => (n.nodeType === 8 ? n.data : n.nodeType === 7 ?
 const foreign = (n: any) => (n = n.parentNode).nodeType === 9 || /^(html|head|body)$/.test(n.localName)
 
 /**
+ * Elements that may be what the server wrote for the head, in front of everything else, when
+ * there was no `<head>` to write it into, or that a stream sent late: they are passed over, and the
+ * client finds them by itself (`hoist` and `acquire` in dom.ts).
+ */
+const HEAD = /^(title|meta|link|style|script)$/
+
+/**
  * The nodes of a boundary in the server's markup, from `n`: its first marker or a node in front of
  * that, up to the marker that ends it. `?start` ends at `?end`, the others at `/$`. While the
  * parser is putting content between `?start` and `?end`, that content has no `/$` yet.
@@ -81,6 +88,9 @@ function hydration(prefix: string): Hydration {
   let at: any
   /** The fiber that hydration was turned off for: it goes on after it. */
   let resume: Fiber | null = null
+  /** The fiber whose markup is elsewhere, in the head, and where to go on after it. */
+  let away: Fiber | null = null
+  let ret: any
   /** Nodes of the server's markup that nothing took, to remove in the commit. */
   let stale: any[] = []
   /** For each boundary of this render: `[on, at, stale.length, resume]` when it was begun, then the marker that ends it. */
@@ -99,7 +109,7 @@ function hydration(prefix: string): Hydration {
         for (; at !== n; at = at.nextSibling) drop(at)
         return n
       }
-      if (/^([$?]|\/\$)/.test(k) || (n.nodeType === 1 && (strict || !foreign(n)))) return
+      if (/^([$?]|\/\$)/.test(k) || (n.nodeType === 1 && (strict || !(foreign(n) || HEAD.test(n.localName))))) return
     }
   }
   /** Drops what is left, up to `end`. */
@@ -113,7 +123,7 @@ function hydration(prefix: string): Hydration {
     },
     reset() {
       on = false
-      resume = null
+      resume = away = null
       stale = []
     },
     root(container) {
@@ -128,14 +138,23 @@ function hydration(prefix: string): Hydration {
     restore(f) {
       ;[on, at, stale.length, resume] = marks.get(f)!
     },
-    off(f) {
-      if (on) {
+    off(f, node) {
+      if (node) {
+        away = f
+        ret = at
+        at = node.firstChild
+      } else if (on) {
         on = false
         resume = f
         return true
       }
     },
     back(f) {
+      if (away === f) {
+        away = null
+        sweep()
+        at = ret
+      }
       if (resume === f) {
         resume = null
         on = true
@@ -205,7 +224,8 @@ function hydration(prefix: string): Hydration {
     range,
     props: hydrateProps,
     commit() {
-      for (const n of stale) n.remove()
+      // A resource stays wherever the server put it, and so does a title, meta or link that the client took.
+      for (const n of stale) n._h || (n.matches && n.matches('[data-precedence],script[async]')) || n.remove()
       first = false
     },
     // Where the component is in the tree, which is the same on the server whatever is rendered

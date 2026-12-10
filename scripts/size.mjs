@@ -5,11 +5,11 @@ import { gzipSync, brotliCompressSync } from 'node:zlib'
 
 /** Gzip budgets in bytes. Raise one deliberately, in the same change that needs it. */
 const entries = [
-  { name: 'riakuto', file: 'src/index.ts', budget: 11550 },
+  { name: 'riakuto', file: 'src/index.ts', budget: 12750 },
   // What an application that does not call hydrateRoot gets: a bundler leaves src/hydrate.ts out.
-  { name: 'riakuto, no hydrateRoot', file: 'src/index.ts', budget: 10500, without: /[\\/]src[\\/]hydrate\.ts$/ },
+  { name: 'riakuto, no hydrateRoot', file: 'src/index.ts', budget: 11650, without: /[\\/]src[\\/]hydrate\.ts$/ },
   // Everything an app aliased to riakuto/compat loads: react + react-dom + react-dom/client + jsx-runtime.
-  { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 13550 },
+  { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 14850 },
 ]
 
 /** Leaves a module out, as tree shaking does when nothing of it is used. */

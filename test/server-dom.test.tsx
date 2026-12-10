@@ -70,7 +70,7 @@ describe('server markup, parsed, is the DOM of a client render', () => {
         <ol start={2} reversed />
         <video controls loop muted playsInline />
         <form acceptCharset="utf-8" noValidate action="/go" method="post" encType="multipart/form-data" />
-        <meta httpEquiv="x" content="c" />
+        <meta httpEquiv="x" content="c" itemProp="p" />
         {h('div', { unknown: 'u', camelCase: 1, yes: true, no: false })}
         {h('my-element', { className: 'c', someAttr: 'v', flag: true })}
       </div>,

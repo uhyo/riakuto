@@ -8,7 +8,7 @@
 // Suspense boundary is `<!--$-->content<!--/$-->`, and one whose content could not be rendered is
 // `<!--$!--><template></template>fallback<!--/$-->`, which tells the client to render the content.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity } from './element'
-import { NON_DIMENSIONAL, SVG_KEBAB } from './dom'
+import { NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps } from './dom'
 import { readThenable, serverRender, serverScope, type Fiber } from './core'
 import { DEV } from './env'
 import { componentStack } from './dev'
@@ -77,9 +77,67 @@ interface Request {
   work: () => void
   onError: (e: unknown, info: ErrorInfo) => void
   fatal: (e: unknown, info: ErrorInfo) => void
+  /** What it has for the head. */
+  c: Head
 }
 /** The stream that is rendering now. */
 let req: Request | null = null
+
+// What is rendered anywhere and written into the <head>: see dom.ts. It is collected while the
+// rest is rendered, and written where the `<head>` starts, or in front of everything when there
+// is none. Once that is sent, what the content of a boundary turns out to have for the head is
+// sent in front of that content: a browser takes a stylesheet from anywhere, and the client finds
+// a title, meta or link wherever it is. The order is that of React: the encoding and the viewport, connections and what is loaded
+// first (fonts, images of a high priority), stylesheets by precedence, scripts, other preloads,
+// and then each title, meta and link.
+interface Head {
+  /** The keys of the resources that it has. */
+  k: Set<string>
+  /** The HTML of the resources but the stylesheets: 1 what is first, 3 scripts, 4 preloads. */
+  b: string[]
+  /** The `<meta>` of the encoding and of the viewport, which are first of all. */
+  f: Out
+  /** Every other title, meta and link. */
+  e: Out
+  /** The HTML of the stylesheets of each precedence. */
+  s: Map<string, string>
+  /** Where it is written, when a `<head>` is rendered. */
+  o?: Out
+}
+/** What collects for the head now. */
+let head: Head | null = null
+/** How many fallbacks are being rendered, one inside the other: their titles, metas and links are not written. (Those of content that turns out not to be ready are, as in React.) */
+let fallbacks = 0
+const newHead = (): Head => ({ k: new Set(), b: ['', '', '', '', ''], s: new Map(), f: out(null), e: out(null) })
+/** The HTML of what is collected, which is then collected anew. */
+const headHtml = (c: Head, r: Request | null) => {
+  const s = html(r!, c.f) + c.b[1] + [...c.s.values()].join('') + c.b[3] + c.b[4] + html(r!, c.e)
+  Object.assign(c, newHead(), { k: c.k })
+  return s
+}
+
+/** A resource that is rendered, or that `preload` and the like ask for. */
+const collect = (S.rs = (type: string, props: any) => {
+  const c = head
+  const key = resourceKey(type, props)
+  if (!c || c.k.has(key)) return !!c
+  c.k.add(key)
+  const o = out(null)
+  const { precedence, rel, as } = props
+  host(o, type, resourceProps(type, props), null, ROOT, '', 0)
+  if (precedence != null) c.s.set(precedence, (c.s.get(precedence) || '') + o.h)
+  else c.b[type === 'script' ? 3 : /^(dns|preco)/.test(rel) || as === 'font' || props.fetchPriority === 'high' ? 1 : 4] += o.h
+  return true
+})
+/** Renders `fallback`, whose titles, metas and links are not for the head. */
+const fallback: typeof list = (...args) => {
+  fallbacks++
+  try {
+    list(...args)
+  } finally {
+    fallbacks--
+  }
+}
 /** `renderToStaticMarkup` is rendering: nothing is written that only a client needs. */
 let plain = false
 
@@ -224,6 +282,8 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
     return
   }
   o.h += html + '>'
+  // What is collected for the head is written here, once it is all known.
+  if (type === 'head' && head && !head.o) hole(o, (head.o = out(o.b)))
   const start = o.h.length
   const parts = o.p.length
   if (type === 'textarea') o.h += escape('' + (value ?? textOf(kids)))
@@ -313,7 +373,7 @@ function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host,
     trail = up
   }
   // The fallback belongs to what is around the boundary: that waits for it, and gets its errors.
-  if (b.s !== 1) list(b.f, props.fallback, parent, h, at(id, z, 1), 0)
+  if (b.s !== 1) fallback(b.f, props.fallback, parent, h, at(id, z, 1), 0)
 }
 
 // On the client, the content of a boundary is the only child of a fiber that is child 0 of the
@@ -330,7 +390,7 @@ function suspense(o: Out, props: any, parent: Fiber | null, h: Host, id: string,
     // The content suspended or threw. Either way the client renders it, and reports the error if
     // it fails there too. An error in the fallback goes to the boundary above.
     content.h = ''
-    list(content, props.fallback, parent, h, at(id, z, 1), 0)
+    fallback(content, props.fallback, parent, h, at(id, z, 1), 0)
     if (!plain) o.h += '<!--$!--><template></template>'
   }
   o.h += content.h + (plain ? '' : '<!--/$-->')
@@ -353,7 +413,13 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
       const { type, props } = c
       const up = trail
       if (DEV && process.env.NODE_ENV !== 'production') trail = { tag: +(typeof type === 'string'), type, parent: up }
-      if (typeof type === 'string') host(o, type, props, parent, h, id, z)
+      if (typeof type === 'string') {
+        const c = !h.svg && !h.math && head
+        if (c && isResource(type, props)) collect(type, props)
+        else if (c && hoistable(type, props)) {
+          if (!fallbacks) host(props.charSet != null || props.name === 'viewport' ? c.f : c.e, type, props, parent, h, id, z)
+        } else host(o, type, props, parent, h, id, z)
+      }
       else if (type === Suspense) suspense(o, props, parent, h, id, z)
       else if (type === Activity) {
         // What is hidden is left to the client, which renders it when it has nothing else to do.
@@ -427,6 +493,8 @@ function sync(children: ReactNode, options: RenderToStringOptions | undefined, i
   const saved = req
   const savedPlain = plain
   const savedTrail = trail
+  const savedHead = head
+  const c = (head = newHead())
   const id = ids(options && options.identifierPrefix)
   req = null
   plain = isPlain
@@ -441,8 +509,11 @@ function sync(children: ReactNode, options: RenderToStringOptions | undefined, i
     req = saved
     plain = savedPlain
     trail = savedTrail
+    head = savedHead
   }
-  return o.h
+  const first = headHtml(c, null)
+  if (c.o) c.o.h = first
+  return (c.o ? '' : first) + html(null!, o)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -534,7 +605,9 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
   const within = (task: Task) => {
     const saved = req
     const savedPlain = plain
+    const savedHead = head
     req = r
+    head = r.c
     plain = false
     trail = task.t
     try {
@@ -542,6 +615,7 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
     } finally {
       req = saved
       plain = savedPlain
+      head = savedHead
     }
   }
 
@@ -551,10 +625,15 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
     let s = ''
     if (!shellSent) {
       shellSent = true
+      const c = r.c
+      const first = headHtml(c, r)
+      if (c.o) c.o.h = first
       s = html(r, r.o).replace(/<\/body>(?:<\/html>)?$/, (m) => ((tail = m), ''))
       // A document is not complete, and not in standards mode, without a doctype.
-      s = (/^<html[\s>]/.test(s) ? '<!DOCTYPE html>' : '') + s + bootstrap()
+      s = (/^<html[\s>]/.test(s) ? '<!DOCTYPE html>' : '') + (c.o ? '' : first) + s + bootstrap()
     }
+    // What the content that is sent now has for the head.
+    else s = headHtml(r.c, r)
     for (const b of r.q) s += '<template for="' + r.prefix + b.id.toString(32) + '"><!--$-->' + html(r, b.o) + '<!--/$--></template>'
     r.q = []
     const end = r.s > 1 || !waiting(r.o)
@@ -580,6 +659,7 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
     pinged: [],
     q: [],
     s: 0,
+    c: newHead(),
     onError,
     fatal(e, info) {
       if (r.s) return
