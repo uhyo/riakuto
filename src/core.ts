@@ -10,7 +10,7 @@
 import { ELEMENT, PORTAL, Fragment, Suspense, StrictMode, Profiler, ErrorBoundary, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
 import { S, adopt, createNode, report, updateProps } from './dom'
 import { DEV } from './env'
-import { checkKeys, checkNesting, hookCalled, hookMade, hooksBegin, hooksEnd, updateInRender } from './dev'
+import { checkKeys, checkNesting, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, updateInRender } from './dev'
 import { Form } from './form'
 import type {
   ActionDispatch,
@@ -20,6 +20,7 @@ import type {
   DependencyList,
   Dispatch,
   EffectCallback,
+  ErrorInfo,
   ReactNode,
   Ref,
   RefObject,
@@ -41,7 +42,7 @@ export interface Fiber {
   type: any
   key: string | null
   props: any
-  /** Func: hook list. Susp: truthy while showing the fallback. Off: hidden base lanes. Err: `{error}`. */
+  /** Func: hook list. Susp: truthy while showing the fallback. Off: hidden base lanes. Err: `{error, info}`. */
   state: any
   /**
    * Host/Text: DOM node. Root: the Root. Portal: container. Err: shared instance.
@@ -307,6 +308,9 @@ const attachPing = (thenable: any, root: Root, boundary: Fiber | null) => {
   if (boundary) s.add(boundary)
 }
 
+/** What a boundary is told with an error thrown at `f`: where that is, which only a development build knows. */
+const infoOf = (f: Fiber): ErrorInfo => ({ componentStack: DEV && process.env.NODE_ENV !== 'production' ? componentStack(f, T.Host) : '' })
+
 function handleThrow(e: any) {
   rendering = null
   const thenable = e && typeof e.then === 'function'
@@ -331,8 +335,9 @@ function handleThrow(e: any) {
     wip = null
     return
   } else {
-    b.state = { error: e }
-    if (b.props.onError) b.props.onError(e)
+    const info = infoOf(wip!)
+    b.state = { error: e, info }
+    if (b.props.onError) b.props.onError(e, info)
   }
   if (H) H.restore(b)
   b.flags = (b.flags & F.Placement) | F.Capture
@@ -659,7 +664,7 @@ function begin(f: Fiber): Fiber | null {
           inst.p = null
           scheduleUpdate(inst.f, requestLane())
         }
-        kids = typeof fb === 'function' ? fb(f.state.error, inst.r) : fb
+        kids = typeof fb === 'function' ? fb(f.state.error, inst.r, f.state.info) : fb
       } else kids = props.children
       break
     }
@@ -817,8 +822,9 @@ const hostSibling = (f: Fiber): any => {
 const commitError = (f: Fiber, e: any) => {
   for (let b = f.parent; b; b = b.parent)
     if (b.tag === T.Err && !b.state) {
-      b.node.p = { error: e }
-      if (b.props.onError) b.props.onError(e)
+      const info = infoOf(f)
+      b.node.p = { error: e, info }
+      if (b.props.onError) b.props.onError(e, info)
       return scheduleUpdate(b, L.Sync)
     }
   report(e)

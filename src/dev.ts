@@ -1,9 +1,9 @@
-// Development: the warnings. Everything here is only called behind
+// Development: the warnings and the component stacks. Everything here is only called behind
 // `DEV && process.env.NODE_ENV !== 'production'` (env.ts says why), so nothing of this module is
 // in a production bundle: `npm run size:check` fails if a byte of it is.
 //
 // The wording follows React's, so that a search for a message finds what has been written about it.
-import { ELEMENT, MEMO, PORTAL } from './element'
+import { ELEMENT, MEMO, PORTAL, Suspense } from './element'
 
 const seen = new Set<string>()
 /** Each message is written once, with `console.error` as in React. */
@@ -14,10 +14,11 @@ const warn = (message: string) => {
   }
 }
 
-interface FiberLike { type: any; parent: FiberLike | null; state: any }
+interface FiberLike { type: any; parent: FiberLike | null; state?: any; tag?: number }
 
 const nameOfType = (type: any): string => {
-  while (type && type.$$typeof === MEMO) type = type.type
+  // What a memo wraps, and what a lazy has loaded.
+  while (type && (type.$$typeof === MEMO || type._s === 1)) type = type.$$typeof === MEMO ? type.type : type._r
   return (typeof type === 'function' && (type.displayName || type.name)) || ''
 }
 /** The name of the component that `f` is, or else is rendered by. */
@@ -27,6 +28,25 @@ const componentOf = (f: FiberLike | null) => {
     if (name) return name
   }
   return ''
+}
+
+// ---------------------------------------------------------------------------------------------
+// Component stacks
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Where `f` is in the tree, for the `componentStack` that is given with an error: a line for each
+ * component, host element and Suspense boundary from `f` up to the root, as React writes them. The
+ * lines of React also say where in the source a component is, which takes calling it once more to
+ * find out; these only have the names. `host`: the `tag` of a host element.
+ */
+export const componentStack = (f: FiberLike | null, host: number) => {
+  let stack = ''
+  for (; f; f = f.parent) {
+    const name = f.tag === host ? f.type : f.type === Suspense ? 'Suspense' : nameOfType(f.type)
+    if (name) stack += '\n    at ' + name
+  }
+  return stack
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -56,14 +56,14 @@ const shallowEqual = (a: any, b: any) => {
 const inc = (x: number) => x + 1
 
 /** Rendered in place of a class boundary's content when something below it threw. */
-const Caught = ({ i, e, r, C }: any) => {
+const Caught = ({ i, e, r, C, s }: any) => {
   // The boundary was just asked to retry and its content failed again: let the error go up.
   if (i._rs) throw e
   useLayoutEffect(() => {
     flushSync(() => {
       i._r = r
       if (C.getDerivedStateFromError) i.setState(C.getDerivedStateFromError(e))
-      if (i.componentDidCatch) i.componentDidCatch(e, { componentStack: '' })
+      if (i.componentDidCatch) i.componentDidCatch(e, s)
     })
   }, [e])
   return null
@@ -192,7 +192,7 @@ function make(C: any) {
     if (strict && process.env.NODE_ENV !== 'production' && update && !skip) inst.render()
     if (boundary && update && !skip)
       out = jsx(ErrorBoundary, {
-        fallback: (e: any, r: any) => jsx(Caught, { i: inst, e, r, C }),
+        fallback: (e: any, r: any, s: any) => jsx(Caught, { i: inst, e, r, C, s }),
         children: [out, jsx(Ok, { i: inst })],
       })
 

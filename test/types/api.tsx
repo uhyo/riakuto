@@ -278,7 +278,10 @@ function Components() {
           is<unknown>()(error)
           return <button onClick={reset}>{error instanceof Error ? error.message : String(error)}</button>
         }}
-        onError={(e) => is<unknown>()(e)}
+        onError={(e, info) => {
+          is<unknown>()(e)
+          is<string | null | undefined>()(info.componentStack)
+        }}
       >
         <Profiler id="p" onRender={() => {}}>
           <Fragment key="f">x</Fragment>
