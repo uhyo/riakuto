@@ -9,6 +9,8 @@
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
 import { ELEMENT, PORTAL, Fragment, Suspense, StrictMode, Profiler, ErrorBoundary, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
 import { S, adopt, createNode, report, updateProps } from './dom'
+import { DEV } from './env'
+import { checkKeys, checkNesting, hookCalled, hookMade, hooksBegin, hooksEnd, updateInRender } from './dev'
 import { Form } from './form'
 import type {
   ActionDispatch,
@@ -68,25 +70,11 @@ interface Root { c: any; cur: Fiber; el: any; pending: number; suspended: number
 interface Effect { t: number; c: () => any; i: { d: any }; d: DependencyList | undefined }
 interface Update { l: number; a: any; r: number }
 interface Queue { p: Update[]; r: any; s: any; d: any }
-interface Hook { s: any; b: any; bq: Update[]; q: Queue | null; n: Hook | null }
+/** `k`: in development, the name of the hook. */
+interface Hook { s: any; b: any; bq: Update[]; q: Queue | null; n: Hook | null; k?: string }
 
 const is = Object.is
 const isArray = Array.isArray
-
-/**
- * Whether this is a development build. What only such a build does (StrictMode) is behind
- * `DEV && process.env.NODE_ENV !== 'production'`, or behind `strict`, which is only set there, in
- * place of `DEV`. Both halves are needed. A bundler replaces `process.env.NODE_ENV`, so that in a
- * production build a minifier removes the code: that only happens where the expression itself is
- * written, not behind a constant (esbuild keeps what such a constant guards). And where nothing
- * replaces it, as in Node, `DEV` comes first because reading the environment there is slow.
- */
-let DEV = false
-try {
-  DEV = process.env.NODE_ENV !== 'production'
-} catch {
-  // Nothing replaced it and there is no `process`, as in a browser without a bundler.
-}
 
 const mk = (tag: number, props: any, key: string | null, type?: any): Fiber => ({
   tag, type, key, props, state: null, node: null, parent: null, child: null, sibling: null, index: 0,
@@ -362,6 +350,15 @@ const hostFiber = (f: Fiber) => {
 }
 const hostAt = (f: Fiber): any => ((f = hostFiber(f)).tag ? f.node : f.node.c)
 
+// Development: for the warning about HTML that a parser would not build as it is written.
+/** The tags of the elements that `f` is in, from the inside out, up to the container. */
+const htmlAround = (f: Fiber) => {
+  const tags: string[] = []
+  while ((f = hostFiber(f.parent!)).tag === T.Host) tags.push(f.type)
+  tags.push(hostAt(f).localName)
+  return tags
+}
+
 const tagOf = (type: any, props: any): number => {
   const t =
     typeof type === 'string' ? (type === 'form' && !props.$f ? T.Func : T.Host)
@@ -451,6 +448,7 @@ function reconcile(parent: Fiber, kids: any) {
 
   if (kids && kids.$$typeof === ELEMENT && kids.type === Fragment && kids.key === null) kids = kids.props.children
   if (!isArray(kids)) kids = [kids]
+  else if (DEV && process.env.NODE_ENV !== 'production') checkKeys(kids, parent)
 
   const take = (key: any, i: number): Fiber | null | undefined => {
     if (!map) {
@@ -615,6 +613,8 @@ function begin(f: Fiber): Fiber | null {
           if (H && H.off(f)) f.flags |= F.Placement
           f.node = createNode(type, props, hostAt(f.parent!))
         }
+        // What is in an `<svg>` or a `<math>` has no such rules.
+        if (DEV && process.env.NODE_ENV !== 'production' && f.node.namespaceURI.endsWith('xhtml')) checkNesting(type, htmlAround(f))
       }
       kids = props.dangerouslySetInnerHTML ? null : props.children
       break
@@ -694,6 +694,7 @@ function complete(f: Fiber) {
     if ((cur && cur.props.ref) != f.props.ref || (!cur && f.props.autoFocus)) f.flags |= F.Ref
   } else if (f.tag === T.Text) {
     if (!f.node) {
+      if (DEV && process.env.NODE_ENV !== 'production') checkNesting('#text', htmlAround(f), f.props)
       const n = H && H.text()
       if (n) {
         if (n.data !== f.props) f.flags |= F.Update
@@ -1106,7 +1107,9 @@ const renderWithHooks = (f: Fiber, fn: any, props: any, once?: boolean) => {
     idn = 0
     f.state = f.fx = f.deps = null
     f.flags &= ~(F.Layout | F.Passive)
+    if (DEV && process.env.NODE_ENV !== 'production') hooksBegin(f, src)
     kids = fn(props)
+    if (DEV && process.env.NODE_ENV !== 'production') hooksEnd(src)
   } while (rerender || (twice && process.env.NODE_ENV !== 'production' && !(twice = false)))
   rendering = null
   return kids
@@ -1117,6 +1120,7 @@ const nextHook = (): Hook => {
   const h: Hook = s ? { s: s.s, b: s.b, bq: s.bq, q: s.q, n: null } : { s: undefined, b: undefined, bq: [], q: null, n: null }
   if (s) src = s.n
   tail = tail ? (tail.n = h) : (rendering!.state = h)
+  if (DEV && process.env.NODE_ENV !== 'production') hookMade(h, s)
   return h
 }
 
@@ -1129,6 +1133,7 @@ function dispatch(f: Fiber, q: Queue, action: any, lane?: number, revert?: numbe
     rerender = true
     return
   }
+  if (DEV && process.env.NODE_ENV !== 'production' && rendering) updateInRender(f, rendering)
   if (!revert && !wipRoot && !f.lanes && !(f.alt && f.alt.lanes) && !q.p.length)
     try {
       if (is(q.r(q.s, action), q.s)) return // same state: nothing to do
@@ -1194,6 +1199,7 @@ export function useReducer<S, I, A extends AnyActionArg>(
   init: (i: I) => S,
 ): [S, ActionDispatch<A>]
 export function useReducer(reducer: any, arg?: any, init?: any): [any, any] {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useReducer')
   const h = nextHook()
   if (!last) {
     h.s = h.b = init ? init(arg) : arg
@@ -1208,12 +1214,14 @@ export function useReducer(reducer: any, arg?: any, init?: any): [any, any] {
 export function useState<S>(initialState: S | (() => S)): [S, Dispatch<SetStateAction<S>>]
 export function useState<S = undefined>(): [S | undefined, Dispatch<SetStateAction<S | undefined>>]
 export function useState(initial?: any): any {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useState')
   return useReducer(basicReducer, initial, lazyInit)
 }
 
 export function useOptimistic<S>(passthrough: S): [S, (action: S | ((pendingState: S) => S)) => void]
 export function useOptimistic<S, A>(passthrough: S, reducer: (state: S, action: A) => S): [S, (action: A) => void]
 export function useOptimistic(passthrough: any, reducer?: any): [any, any] {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useOptimistic')
   const h = nextHook()
   if (!last) {
     h.s = h.b = passthrough
@@ -1232,6 +1240,8 @@ export function useOptimistic(passthrough: any, reducer?: any): [any, any] {
 const depsChanged = (a: DependencyList, b: DependencyList | undefined) => !b || a.length !== b.length || a.some((x, i) => !is(x, b[i]))
 
 const addEffect = (tag: number, flag: number, create: () => any, deps?: DependencyList) => {
+  if (DEV && process.env.NODE_ENV !== 'production')
+    hookCalled(tag & E.Passive ? 'useEffect' : tag & E.Layout ? 'useLayoutEffect' : tag & E.Insertion ? 'useInsertionEffect' : 'useSnapshotEffect')
   const h = nextHook()
   const prev: Effect | undefined = h.s
   // In a call that follows another, `prev` is the effect of that call, with the same dependencies.
@@ -1249,6 +1259,7 @@ export const useSnapshotEffect = (effect: () => void): void => addEffect(E.Snaps
 
 export function useMemo<T>(factory: () => T, deps: DependencyList): T
 export function useMemo(fn: () => any, deps?: DependencyList): any {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useMemo')
   const h = nextHook()
   const p = h.s
   if (p && deps && !depsChanged(deps, p[1])) return p[0]
@@ -1257,12 +1268,16 @@ export function useMemo(fn: () => any, deps?: DependencyList): any {
   h.s = [v, deps]
   return v
 }
-export const useCallback = <T extends Function>(callback: T, deps: DependencyList): T => useMemo(() => callback, deps)
+export const useCallback = <T extends Function>(callback: T, deps: DependencyList): T => {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useCallback')
+  return useMemo(() => callback, deps)
+}
 
 export function useRef<T>(initialValue: T): RefObject<T>
 export function useRef<T>(initialValue: T | null): RefObject<T | null>
 export function useRef<T = undefined>(initialValue?: T): RefObject<T | undefined>
 export function useRef(initial?: any): any {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useRef')
   const h = nextHook()
   return last ? h.s : (h.s = { current: initial })
 }
@@ -1288,6 +1303,7 @@ export function use(usable: any): any {
  * is not 0, with the number of zeros in a row written in between. Anything else gets a number.
  */
 export function useId(): string {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useId')
   const h = nextHook()
   const n = idn++
   if (!h.s) {
@@ -1302,6 +1318,7 @@ export function useId(): string {
 
 export function useImperativeHandle<T, R extends T>(ref: Ref<T> | undefined, init: () => R, deps?: DependencyList): void
 export function useImperativeHandle(ref: any, create: () => any, deps?: DependencyList) {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useImperativeHandle')
   useLayoutEffect(
     () => {
       if (typeof ref === 'function') {
@@ -1321,6 +1338,7 @@ export const useDebugValue = <T>(_value: T, _format?: (value: T) => any): void =
 
 export function useEffectEvent<T extends Function>(callback: T): T
 export function useEffectEvent(fn: any): any {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useEffectEvent', 3)
   const ref = useRef(fn)
   useInsertionEffect(() => {
     ref.current = fn
@@ -1329,6 +1347,7 @@ export function useEffectEvent(fn: any): any {
 }
 
 export function useDeferredValue<T>(value: T, initialValue?: T): T {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useDeferredValue')
   const h = nextHook()
   const f = rendering!
   if (!last || (again && !f.alt)) {
@@ -1354,6 +1373,7 @@ export function useSyncExternalStore<Snapshot>(
   getSnapshot: () => Snapshot,
   getServerSnapshot?: () => Snapshot,
 ): Snapshot {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useSyncExternalStore', 4)
   const [, force] = useReducer(inc, 0)
   const ref = useRef<any>(null)
   // What is hydrated is first rendered with what the server rendered (`s`, until it is committed).
@@ -1420,6 +1440,7 @@ export function startTransition(fn: () => any) {
 }
 
 export function useTransition(): [boolean, TransitionStartFunction] {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useTransition', 3)
   // isPending is an optimistic update: true right away, reverted when the transition commits.
   const [pending, setPending] = useOptimistic(false)
   const [, setError] = useState<void>()
@@ -1453,6 +1474,7 @@ export function useActionState<State, Payload>(
   permalink?: string,
 ): [state: Awaited<State>, dispatch: (payload: Payload) => void, isPending: boolean]
 export function useActionState(action: any, initial: any, _permalink?: string): any {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useActionState', 6)
   type S = any
   type P = any
   const [state, setState] = useState<S>(initial)

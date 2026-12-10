@@ -1,5 +1,5 @@
-import { jsx, Fragment } from './element'
+import { jsx, jsxs, jsxDEV, Fragment } from './element'
 
-export { jsx, jsx as jsxs, jsx as jsxDEV, Fragment }
+export { jsx, jsxs, jsxDEV, Fragment }
 
 export type { JSX } from './types'

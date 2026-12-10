@@ -1,0 +1,229 @@
+// Development: the warnings. Everything here is only called behind
+// `DEV && process.env.NODE_ENV !== 'production'` (env.ts says why), so nothing of this module is
+// in a production bundle: `npm run size:check` fails if a byte of it is.
+//
+// The wording follows React's, so that a search for a message finds what has been written about it.
+import { ELEMENT, MEMO, PORTAL } from './element'
+
+const seen = new Set<string>()
+/** Each message is written once, with `console.error` as in React. */
+const warn = (message: string) => {
+  if (!seen.has(message)) {
+    seen.add(message)
+    console.error(message)
+  }
+}
+
+interface FiberLike { type: any; parent: FiberLike | null; state: any }
+
+const nameOfType = (type: any): string => {
+  while (type && type.$$typeof === MEMO) type = type.type
+  return (typeof type === 'function' && (type.displayName || type.name)) || ''
+}
+/** The name of the component that `f` is, or else is rendered by. */
+const componentOf = (f: FiberLike | null) => {
+  for (; f; f = f.parent) {
+    const name = nameOfType(f.type)
+    if (name) return name
+  }
+  return ''
+}
+
+// ---------------------------------------------------------------------------------------------
+// Keys
+// ---------------------------------------------------------------------------------------------
+
+/** The arrays that are the children written in one JSX element: those need no keys. */
+const statics = new WeakSet<object>()
+export const staticChildren = (children: any) => {
+  if (Array.isArray(children)) statics.add(children)
+}
+
+/** `kids`: an array that is rendered as the children of `parent`. */
+export function checkKeys(kids: any[], parent: FiberLike) {
+  const keys = new Set<string>()
+  let missing = statics.has(kids)
+  const by = () => {
+    const name = componentOf(parent)
+    return name ? `\n\nCheck the render method of \`${name}\`.` : ''
+  }
+  for (const c of kids)
+    if (c && (c.$$typeof === ELEMENT || c.$$typeof === PORTAL)) {
+      if (c.key == null) {
+        if (!missing && c.$$typeof === ELEMENT) {
+          missing = true
+          warn('Each child in a list should have a unique "key" prop.' + by())
+        }
+      } else if (keys.has(c.key))
+        warn(
+          `Encountered two children with the same key, \`${c.key}\`. Keys should be unique so that components maintain their identity ` +
+            'across updates. Non-unique keys may cause children to be duplicated and/or omitted.' +
+            by(),
+        )
+      else keys.add(c.key)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------------------------
+
+/** What `core.ts` keeps for each hook; `k` is only there in development. */
+interface HookLike { k?: string; n: HookLike | null }
+
+/** The component that is called, and the hooks that the call before it left. */
+let fiber: FiberLike
+let before: HookLike | null
+let reported = false
+/** The name for the next hook, and how many more hooks belong to the same call. */
+let label = ''
+let left = 0
+
+/** A component is about to be called. `prev`: its hooks as they are, which it has to call again in that order. */
+export const hooksBegin = (f: FiberLike, prev: HookLike | null) => {
+  fiber = f
+  before = prev
+  reported = false
+  label = ''
+  left = 0
+}
+
+/**
+ * A hook of the public API is called, which keeps `n` hooks. Only the outermost call counts: what
+ * `useTransition` is made of is not what the component's author wrote.
+ */
+export const hookCalled = (name: string, n = 1) => {
+  if (!left) {
+    label = name
+    left = n
+  }
+}
+
+const names = (h: HookLike | null) => {
+  const out: string[] = []
+  for (; h; h = h.n) if (h.k) out.push(h.k)
+  return out
+}
+const orderChanged = () => {
+  if (reported) return
+  reported = true
+  const was = names(before)
+  const is = names(fiber.state)
+  // Up to the first difference, as React shows it.
+  let end = 0
+  while (end < was.length && was[end] === is[end]) end++
+  let table = ''
+  for (let i = 0; i <= end && i < Math.max(was.length, is.length); i++) table += `${i + 1}. ${('' + was[i]).padEnd(27)}${is[i]}\n`
+  warn(
+    `riakuto has detected a change in the order of Hooks called by ${componentOf(fiber) || 'a component'}. ` +
+      'This will lead to bugs and errors if not fixed. For more information, read the Rules of Hooks: https://react.dev/link/rules-of-hooks\n\n' +
+      '   Previous render            Next render\n' +
+      '   ------------------------------------------------------\n' +
+      table +
+      '   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n',
+  )
+}
+
+/** A hook is made. `prev`: the one that was in its place in the call before. */
+export const hookMade = (h: HookLike, prev: HookLike | null) => {
+  h.k = label
+  label = ''
+  if (left) left--
+  // A component that had no hooks may get some, as in React.
+  if (before && (!prev || prev.k !== h.k)) orderChanged()
+}
+
+/** The component has returned. `rest`: the hooks of the call before that it did not get to. */
+export const hooksEnd = (rest: HookLike | null) => {
+  if (rest) orderChanged()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Updates
+// ---------------------------------------------------------------------------------------------
+
+/** A component updates the state of another one while it renders. */
+export const updateInRender = (target: FiberLike, rendering: FiberLike) => {
+  const a = componentOf(target) || 'a component'
+  const b = componentOf(rendering) || 'a different component'
+  warn(
+    `Cannot update a component (\`${a}\`) while rendering a different component (\`${b}\`). ` +
+      `To locate the bad setState() call inside \`${b}\`, follow the stack trace as described in https://react.dev/link/setstate-in-render`,
+  )
+}
+
+// ---------------------------------------------------------------------------------------------
+// DOM nesting
+// ---------------------------------------------------------------------------------------------
+
+// What an HTML parser would not build as written: it closes or moves elements instead, so the
+// markup of the server would not be what the client renders. These are the rules of React's
+// `validateDOMNesting`, which are those of the parser. The children of a `<select>` are left
+// alone: what a parser accepts there depends on the browser now.
+
+const HEADING = /^h[1-6]$/
+/** Elements that close a `<p>` that is open. */
+const CLOSES_P =
+  /^(?:address|article|aside|blockquote|center|details|dialog|dir|div|dl|fieldset|figcaption|figure|footer|form|header|hgroup|main|menu|nav|ol|p|section|summary|ul|pre|listing|table|hr|xmp|h[1-6])$/
+/** Elements that have to be a child of something in particular. */
+const NEEDS_PARENT = /^(?:body|caption|col|colgroup|frameset|frame|head|html|tbody|td|tfoot|th|thead|tr)$/
+/** An element that is open is not looked for beyond one of these. */
+const SCOPE = /^(?:applet|caption|html|table|td|th|marquee|object|template|foreignObject|desc|title)$/
+const BUTTON_SCOPE = /^(?:applet|caption|html|table|td|th|marquee|object|template|foreignObject|desc|title|button)$/
+/** The "special" elements of the parser, without `address`, `div` and `p`: an open `<li>` is not looked for beyond one. */
+const SPECIAL =
+  /^(?:applet|area|article|aside|base|basefont|bgsound|blockquote|body|br|button|caption|center|col|colgroup|dd|details|dir|dl|dt|embed|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hgroup|hr|html|iframe|img|input|isindex|li|link|listing|main|marquee|menu|menuitem|meta|nav|noembed|noframes|noscript|object|ol|param|plaintext|pre|script|section|select|source|style|summary|table|tbody|td|template|textarea|tfoot|th|thead|title|tr|track|ul|wbr|xmp)$/
+const NEVER = /^$/
+const ROWS = /^(?:tr|style|script|template)$/
+/** What may be a child of these. */
+const CHILDREN: Record<string, RegExp> = {
+  tr: /^(?:th|td|style|script|template)$/,
+  tbody: ROWS,
+  thead: ROWS,
+  tfoot: ROWS,
+  colgroup: /^(?:col|template)$/,
+  table: /^(?:caption|colgroup|tbody|tfoot|thead|style|script|template)$/,
+  head: /^(?:base|basefont|bgsound|link|meta|title|noscript|noframes|style|script|template)$/,
+  html: /^(?:head|body|frameset)$/,
+  frameset: /^frame$/,
+}
+
+/** The first ancestor that is a `target`, unless a `stop` comes before it. */
+const open = (ancestors: string[], target: RegExp, stop: RegExp) => {
+  for (const a of ancestors) {
+    if (target.test(a)) return a
+    if (stop.test(a)) return
+  }
+}
+
+/**
+ * `tag`: an HTML element that is created, or `#text` for a text. `ancestors`: the elements that it
+ * is in, from the inside out, up to the container of the root or of the portal.
+ */
+export function checkNesting(tag: string, ancestors: string[], text?: string) {
+  const parent = ancestors[0]
+  if (!parent) return
+  const allowed = CHILDREN[parent]
+  const what = tag !== '#text' ? `<${tag}>` : /\S/.test(text!) ? 'text nodes' : 'whitespace text nodes'
+  let bad: string | undefined
+  let relation = 'child'
+  if (allowed ? !allowed.test(tag) : HEADING.test(tag) ? HEADING.test(parent) : NEEDS_PARENT.test(tag)) bad = parent
+  else {
+    relation = 'descendant'
+    bad =
+      (tag === 'form' && open(ancestors, /^form$/, NEVER)) ||
+      (CLOSES_P.test(tag) && open(ancestors, /^p$/, BUTTON_SCOPE)) ||
+      (tag === 'li' && open(ancestors, /^li$/, SPECIAL)) ||
+      (/^d[dt]$/.test(tag) && open(ancestors, /^d[dt]$/, SPECIAL)) ||
+      (tag === 'a' && open(ancestors, /^a$/, SCOPE)) ||
+      (tag === 'button' && open(ancestors, /^button$/, SCOPE)) ||
+      (tag === 'nobr' && open(ancestors, /^nobr$/, SCOPE)) ||
+      undefined
+  }
+  if (bad)
+    warn(
+      `In HTML, ${what} cannot be a ${relation} of <${bad}>.` +
+        (what[0] === 'w' ? " Make sure you don't have any extra whitespace between tags on each line of your source code." : '') +
+        '\nThis will cause a hydration error.',
+    )
+}
