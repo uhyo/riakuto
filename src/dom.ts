@@ -10,12 +10,19 @@
  * renders synchronous updates in a microtask: see `fire`.
  * `rs` (set by the server renderer) takes what a document needs once, see `acquire`, and returns
  * true, while the server is rendering.
+ * `vi` and `vt` are set by transition.ts, which is only in a bundle that uses `<ViewTransition>`.
+ * `vi` makes what a `<ViewTransition>` with these props gives to its `ref` and its events. `vt` is
+ * given a commit that is not urgent: the container of the root, the root fiber that is committed,
+ * and the function that makes the commit, which it has to call once. When it has not called it by
+ * the time it returns, it returns a function that makes the commit right away.
  */
 export const S: {
   ev: number
   on: ((e: Event) => void) | null
   w: ((type: any) => any) | null
   rs: ((type: string, props: any) => boolean) | null
+  vi: ((props: any) => any) | null
+  vt: ((container: any, finished: any, commit: () => void) => (() => void) | void) | null
   busy: () => boolean
   fl: () => void
 } = {
@@ -23,6 +30,8 @@ export const S: {
   on: null,
   w: null,
   rs: null,
+  vi: null,
+  vt: null,
   busy: () => (open = open.filter(([e, k]) => e[k] && e.eventPhase)).length > 0,
   fl: () => {},
 }

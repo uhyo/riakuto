@@ -36,6 +36,8 @@ export const Fragment: ExoticComponent<{ children?: ReactNode | undefined }> = <
 export const Suspense: ExoticComponent<SuspenseProps> = <any> Symbol.for('react.suspense')
 /** `<Activity mode="hidden">` hides its content and keeps the state of it. */
 export const Activity: ExoticComponent<ActivityProps> = <any> Symbol.for('react.activity')
+/** The type of a `<ViewTransition>`: the component itself is in transition.ts, with what it does. */
+export const VIEW_TRANSITION = Symbol.for('react.view_transition')
 export const StrictMode: ExoticComponent<{ children?: ReactNode | undefined }> = <any> Symbol.for('react.strict_mode')
 export const Profiler: ExoticComponent<ProfilerProps> = <any> Symbol.for('react.profiler')
 /**

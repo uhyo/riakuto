@@ -42,6 +42,7 @@ export {
   act,
 } from './core'
 export { hydrateRoot } from './hydrate'
+export { ViewTransition, addTransitionType } from './transition'
 export { prefetchDNS, preconnect, preload, preloadModule, preinit, preinitModule } from './resource'
 export type { PreconnectOptions, PreloadOptions, PreloadModuleOptions, PreinitOptions, PreinitModuleOptions } from './resource'
 export { useFormStatus } from './form'

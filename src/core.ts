@@ -8,7 +8,7 @@
 //   hidden <Activity> has in it).
 //   Only non-urgent lanes are time-sliced.
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
-import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
+import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
 import { S, acquire, adopt, createNode, hoist, isResource, report, toHead, updateProps } from './dom'
 import { DEV } from './env'
 import { checkKeys, checkNesting, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, updateInRender } from './dev'
@@ -33,8 +33,10 @@ import type {
 } from './types'
 
 // Root, Host and Portal come first: `tag < 3` means "owns a DOM container".
+// transition.ts knows the numbers of Host, Text and Off, and of the flags.
 const enum T { Root, Host, Portal, Text, Func, Frag, Susp, Off, Prov, Cons, Err }
-const enum F { Placement = 1, Update = 2, Deletion = 4, Ref = 8, Layout = 16, Passive = 32, Visibility = 64, Capture = 128, Hydrate = 256, Strict = 512, Mutation = 351 }
+/** `VT` is only in `sub`, and is not reset: there is a <ViewTransition> in the subtree, or this is one. */
+const enum F { Placement = 1, Update = 2, Deletion = 4, Ref = 8, Layout = 16, Passive = 32, Visibility = 64, Capture = 128, Hydrate = 256, Strict = 512, VT = 1024, Mutation = 351 }
 const enum L { Sync = 1, Default = 2, Urgent = 3, T1 = 4, Transitions = 0x3fffc, Retry = 1 << 18, Deferred = 1 << 19, Idle = 1 << 20 }
 const enum E { Has = 1, Insertion = 2, Layout = 4, Passive = 8, Snapshot = 16 }
 
@@ -50,6 +52,7 @@ export interface Fiber {
   state: any
   /**
    * Host/Text: DOM node. Root: the Root. Portal: container. Err: shared instance.
+   * A <ViewTransition>: what its `ref` and its events are given.
    * Susp: while it has no child, where the server's markup for it starts (see "Hydration").
    */
   node: any
@@ -126,6 +129,12 @@ let microQueued = false
 let macroQueued = false
 let deadline = 0
 let port: any
+/**
+ * A commit that waits for the browser to start a view transition (see transition.ts), as the
+ * function that makes it now. Until it is made, nothing is rendered, except what is urgent, which
+ * does not wait for it.
+ */
+let held: (() => void) | null | void
 
 let transition = false
 let nextT: number = L.T1
@@ -237,11 +246,15 @@ function flush(sync: boolean) {
         break
       }
       if (sync && !(lanes & L.Sync)) break
+      if (held) {
+        if (!(lanes & L.Urgent)) break
+        held()
+      }
       if (passiveRoot) flushPassive() // effects of the previous commit run before the next render
       else if (!renderRoot(root, lanes, sync)) break
     }
   }
-  if (roots.size || passiveRoot) requestMacro()
+  if ((roots.size && !held) || passiveRoot) requestMacro()
 }
 
 function renderRoot(root: Root, lanes: number, sync: boolean): boolean {
@@ -377,7 +390,7 @@ const tagOf = (type: any, props: any): number => {
   const t =
     typeof type === 'string' ? ((type === 'form' && !props.$f) || isResource(type, props) ? T.Func : T.Host)
     : typeof type === 'function' ? T.Func
-    : type === Fragment || type === StrictMode || type === Profiler ? T.Frag
+    : type === Fragment || type === StrictMode || type === Profiler || type === VIEW_TRANSITION ? T.Frag
     : type === Suspense ? T.Susp
     : type === Activity ? T.Off
     : type === ErrorBoundary ? T.Err
@@ -674,6 +687,7 @@ function begin(f: Fiber): Fiber | null {
       break
     }
     case T.Frag:
+      if (type === VIEW_TRANSITION) f.node ||= S.vi!(props)
       kids = isArray(props) ? props : props.children
       break
     case T.Prov:
@@ -733,7 +747,6 @@ function complete(f: Fiber) {
       for (let c = f.child; c; c = c.sibling) insert(c, f.node, null)
       updateProps(f.node, {}, f.props)
     } else if (cur.props !== f.props) f.flags |= F.Update
-    if ((cur && cur.props.ref) != f.props.ref || (!cur && f.props.autoFocus)) f.flags |= F.Ref
   } else if (f.tag === T.Text) {
     if (!f.node) {
       if (DEV && process.env.NODE_ENV !== 'production') checkNesting('#text', htmlAround(f), f.props)
@@ -745,9 +758,10 @@ function complete(f: Fiber) {
     } else if (cur && cur.props !== f.props) f.flags |= F.Update
   } else if (f.tag === T.Off) subLanes = f.pl
   else if (H && (f.tag === T.Root || f.tag === T.Susp)) H.end(f)
+  if (hasRef(f) && ((cur && cur.props.ref) != f.props.ref || (!cur && f.props.autoFocus))) f.flags |= F.Ref
   // Bubble flags and lanes. Children shared with the committed tree carry stale flags.
   const shared = !!cur && cur.child === f.child
-  let sub = 0
+  let sub = shared ? cur.sub & F.VT : f.type === VIEW_TRANSITION ? F.VT : 0
   let cl = 0
   for (let c = f.child; c; c = c.sibling) {
     cl |= c.lanes | c.cl
@@ -903,6 +917,9 @@ const runCreate = (f: Fiber, t: number) => {
         }
 }
 
+/** Whether `f` is what a `ref` can be given for: an element, or a <ViewTransition>. */
+const hasRef = (f: Fiber) => f.tag === T.Host || f.type === VIEW_TRANSITION
+
 // The ref a node is attached to, and its cleanup, are kept on the node (`_r`): detaching is then
 // safe to ask for twice, which happens when hidden content is unmounted.
 const detachRef = (f: Fiber) => {
@@ -940,7 +957,7 @@ function unmount(f: Fiber, host: any) {
       }
     }
   const own = f.tag === T.Host || f.tag === T.Text
-  if (f.tag === T.Host) detachRef(f)
+  if (hasRef(f)) detachRef(f)
   if (host && dehydrated(f)) for (const n of H!.range(f.node)) n.remove()
   for (let c = f.child; c; c = c.sibling) unmount(c, f.tag === T.Portal ? f.node : own ? null : host)
   // What is in the head goes even when an element around it is removed with all that is in it.
@@ -994,7 +1011,7 @@ const disconnect = (f: Fiber, t: number) => {
   for (let c = f.child; c; c = c.sibling)
     if (!(c.tag === T.Off && c.state && (t & E.Layout || c.type))) {
       runDestroy(c, t)
-      if (t & E.Layout && c.tag === T.Host) detachRef(c)
+      if (t & E.Layout && hasRef(c)) detachRef(c)
       disconnect(c, t)
     }
 }
@@ -1042,7 +1059,7 @@ function layout(f: Fiber, all?: any) {
   }
   if (all || f.sub & (F.Layout | F.Ref | F.Visibility)) for (let c = f.child; c; c = c.sibling) layout(c, all)
   if (all || f.flags & F.Layout) runCreate(f, all ? E.Layout : E.Layout | E.Has)
-  if (f.flags & F.Ref || (all && f.tag === T.Host && f.props.ref)) {
+  if (f.flags & F.Ref || (all && hasRef(f) && f.props.ref)) {
     if (!f.alt && f.props.autoFocus && !(f.flags & F.Hydrate)) f.node.focus()
     attachRef(f)
   }
@@ -1066,14 +1083,14 @@ const isStrict = (f: Fiber | null) => {
 const strictOff = (f: Fiber, t: number) => {
   if (f.tag === T.Off && f.state) return
   runDestroy(f, t)
-  if (t & E.Layout && f.tag === T.Host) detachRef(f)
+  if (t & E.Layout && hasRef(f)) detachRef(f)
   for (let c = f.child; c; c = c.sibling) strictOff(c, t)
 }
 const strictOn = (f: Fiber, t: number) => {
   if (f.tag === T.Off && f.state) return
   for (let c = f.child; c; c = c.sibling) strictOn(c, t)
   runCreate(f, t)
-  if (t & E.Layout && f.tag === T.Host && f.props.ref) attachRef(f)
+  if (t & E.Layout && hasRef(f) && f.props.ref) attachRef(f)
 }
 /** After the effects of a commit: each subtree that it mounted (`F.Strict`) or revealed, in turn. */
 const strictEffects = (f: Fiber, strict?: boolean) => {
@@ -1133,21 +1150,36 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
   root.pending = finished.lanes | finished.cl
   root.suspended &= root.pending
   root.pinged &= root.pending
-  working = true
-  snapshot(finished)
-  mutate(finished)
-  if (H) H.commit()
-  root.cur = finished
-  layout(finished)
-  const effects = (finished.flags | finished.sub) & F.Passive || passiveDestroys.length
-  // With passive effects to run, StrictMode waits for them.
-  if (DEV && process.env.NODE_ENV !== 'production' && !effects) strictEffects(finished)
-  working = false
-  if (effects) {
-    passiveRoot = finished
-    // Effects of a discrete event are flushed before the browser paints; others after.
-    if (lanes & L.Sync) flushPassive()
+  const h = H
+  const commit = () => {
+    const prev = H
+    H = h
+    held = null
+    working = true
+    snapshot(finished)
+    mutate(finished)
+    if (H) H.commit()
+    root.cur = finished
+    layout(finished)
+    const effects = (finished.flags | finished.sub) & F.Passive || passiveDestroys.length
+    // With passive effects to run, StrictMode waits for them.
+    if (DEV && process.env.NODE_ENV !== 'production' && !effects) strictEffects(finished)
+    working = false
+    H = prev
+    if (effects) {
+      passiveRoot = finished
+      // Effects of a discrete event are flushed before the browser paints; others after.
+      if (lanes & L.Sync) flushPassive()
+    }
   }
+  // What is not urgent can be animated by a view transition, which makes the commit when the
+  // browser has taken its picture of what is there now.
+  if (lanes & L.Urgent || !S.vt) commit()
+  else
+    held = S.vt(root.c, finished, () => {
+      commit()
+      if (roots.size || passiveRoot) requestMacro()
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1657,7 +1689,8 @@ export function act(fn?: () => any): any {
     try {
       const v = await r
       do await new Promise((resolve) => setTimeout(resolve))
-      while (roots.size || passiveRoot || macroQueued || microQueued)
+      // Not for a commit that the browser has yet to make: see `held`.
+      while ((roots.size && !held) || passiveRoot || macroQueued || microQueued)
       return v
     } finally {
       acting--
@@ -1668,7 +1701,7 @@ export function act(fn?: () => any): any {
     if (r && typeof r.then === 'function') return acting++, settle()
     // Render all lanes of all roots and run the passive effects, without yielding.
     deadline = 1 / 0
-    while (!working && (roots.size || passiveRoot)) flush(false)
+    while (!working && !held && (roots.size || passiveRoot)) flush(false)
   } finally {
     acting--
   }
