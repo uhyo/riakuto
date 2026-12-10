@@ -117,11 +117,14 @@ TypeScript still resolves `react` to `@types/react`, which is also what the decl
 import. The compat entry points therefore do not try to describe themselves as React; the few places where compat
 differs at runtime are listed under the known gaps below.
 
-The compat layer adds about 1.7 kB on top of the core and provides:
+The compat layer adds about 1.8 kB on top of the core and provides:
 
 - **Class components**, as a shim that lives only in compat: `Component`, `PureComponent`, `setState`, `forceUpdate`,
   `componentDidMount` / `DidUpdate` / `WillUnmount`, `shouldComponentUpdate`, `contextType`, `defaultProps`,
-  `getDerivedStateFromProps`, `getSnapshotBeforeUpdate`, and error boundaries (`getDerivedStateFromError`, `componentDidCatch`). Class state
+  `getDerivedStateFromProps`, `getSnapshotBeforeUpdate`, and error boundaries (`getDerivedStateFromError`, `componentDidCatch`). The legacy
+  `componentWillMount`, `componentWillReceiveProps` and `componentWillUpdate` are called too, with or without the
+  `UNSAFE_` prefix, under React's rules (not on a class that has `getDerivedStateFromProps` or
+  `getSnapshotBeforeUpdate`). Class state
   lives in a reducer hook, so class updates take part in transitions like any other. An element keeps the class as
   its `type`, so statics and `child.type === SomeClass` checks work.
 - **Event extras** on the native event: `nativeEvent`, `persist()`, `isDefaultPrevented()`, `isPropagationStopped()`.
@@ -144,7 +147,7 @@ Known gaps in compat. The first is pinned by a test that must fail until the gap
 
 - `onMouseEnter` / `onMouseLeave` follow the DOM tree: a portal does not count as inside its React parent. (Every
   other event does go from a portal to its React parent.)
-- `UNSAFE_*` lifecycles, legacy context and string refs are not supported.
+- Legacy context (`contextTypes`, `getChildContext`) and string refs will not be supported: React 19 removed them.
 - CommonJS-only dependencies need a bundler that applies aliases to `require()` (Vite's dependency optimizer and
   webpack do). Vitest does not; see `test/ecosystem/shims` for how the test suite handles `use-sync-external-store`.
 
