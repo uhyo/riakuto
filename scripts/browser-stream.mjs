@@ -120,7 +120,8 @@ try {
     for (const m of ['createElement', 'createElementNS', 'createTextNode']) {
       const make = Document.prototype[m]
       Document.prototype[m] = function (...args) {
-        window.created.push(args.at(-1))
+        // Not what a development build makes in a document of its own, to compare attributes with.
+        if (this === document) window.created.push(args.at(-1))
         return make.apply(this, args)
       }
     }

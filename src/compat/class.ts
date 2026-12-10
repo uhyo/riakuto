@@ -10,7 +10,7 @@
 // to the instance, and the legacy componentWillMount / componentWillReceiveProps /
 // componentWillUpdate, with or without the UNSAFE_ prefix.
 // Not supported, as in React 19: legacy context, string refs.
-import { ErrorBoundary, jsx } from '../element'
+import { ErrorBoundary, jsx, jsxs } from '../element'
 import { flushSync, strict, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useSnapshotEffect } from '../core'
 
 export const Component: any = function (this: any, props: any, context: any) {
@@ -191,7 +191,7 @@ function make(C: any) {
     let out = skip ? null : update ? inst.render() : c.o
     if (strict && process.env.NODE_ENV !== 'production' && update && !skip) inst.render()
     if (boundary && update && !skip)
-      out = jsx(ErrorBoundary, {
+      out = jsxs(ErrorBoundary, {
         fallback: (e: any, r: any, s: any) => jsx(Caught, { i: inst, e, r, C, s }),
         children: [out, jsx(Ok, { i: inst })],
       })

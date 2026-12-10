@@ -134,7 +134,11 @@ test('warns about what is hydrated too', async () => {
     </p>
   )
   await act(() => void hydrateRoot(c, <Bad />))
-  expect(errors).toEqual(['In HTML, <div> cannot be a descendant of <p>.\nThis will cause a hydration error.'])
+  // And about what it causes: the markup is not what the client renders.
+  const [nesting, ...rest] = errors.filter((e) => !e.startsWith('Hydration failed'))
+  expect(nesting).toBe('In HTML, <div> cannot be a descendant of <p>.\nThis will cause a hydration error.')
+  expect(rest).toEqual([])
+  expect(errors.length).toBeGreaterThan(1)
 })
 
 test('a production build warns about nothing', async () => {

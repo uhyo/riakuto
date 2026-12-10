@@ -180,6 +180,8 @@ type EventHandlers<T> = { [K in keyof EventMap<T>]?: EventHandler<EventMap<T>[K]
 export interface DOMAttributes<T> extends EventHandlers<T> {
   children?: ReactNode | undefined
   dangerouslySetInnerHTML?: { __html: string } | undefined
+  /** No warning in a development build when the server rendered other attributes or another text for this element; the text of the server stays. */
+  suppressHydrationWarning?: boolean | undefined
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -361,6 +363,8 @@ export interface HTMLAttributes<T> extends AriaAttributes, DOMAttributes<T> {
   autoFocus?: boolean | undefined
   className?: string | undefined
   contentEditable?: Booleanish | 'inherit' | 'plaintext-only' | undefined
+  /** No warning in a development build about children in an element that is `contentEditable`. */
+  suppressContentEditableWarning?: boolean | undefined
   contextMenu?: string | undefined
   dir?: string | undefined
   draggable?: Booleanish | undefined

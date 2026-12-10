@@ -156,6 +156,33 @@ describe('warnings: updates', () => {
   })
 })
 
+describe('warnings: contentEditable', () => {
+  const EDITABLE = /^A component is `contentEditable` and contains `children` managed by /
+
+  it('warns about children in an element that can be edited', async () => {
+    const { c } = await mount(
+      <div contentEditable>
+        <b>x</b>
+      </div>,
+    )
+    expect(c.innerHTML).toBe('<div contenteditable="true"><b>x</b></div>')
+    expect(matching(EDITABLE).length).toBe(1)
+  })
+
+  it('does not warn with suppressContentEditableWarning, or without children', async () => {
+    const { c } = await mount(
+      <>
+        <div contentEditable suppressContentEditableWarning>
+          <b>x</b>
+        </div>
+        <div contentEditable />
+      </>,
+    )
+    expect(c.innerHTML).toBe('<div contenteditable="true"><b>x</b></div><div contenteditable="true"></div>')
+    expect(errors).toEqual([])
+  })
+})
+
 describe('warnings: DOM nesting', () => {
   const NESTING = /^In HTML, (.*) cannot be a (child|descendant) of (<\w+>)/
   const nesting = () => matching(NESTING).map((e) => e.match(NESTING)!.slice(1).join(' '))

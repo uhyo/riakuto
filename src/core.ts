@@ -11,7 +11,7 @@
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
 import { S, acquire, adopt, createNode, hoist, isResource, report, toHead, updateProps } from './dom'
 import { DEV } from './env'
-import { checkKeys, checkNesting, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, updateInRender } from './dev'
+import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, updateInRender } from './dev'
 import { Form } from './form'
 import type {
   ActionDispatch,
@@ -26,6 +26,7 @@ import type {
   Ref,
   RefObject,
   Root as PublicRoot,
+  RootOptions,
   SetStateAction,
   TransitionFunction,
   TransitionStartFunction,
@@ -73,8 +74,8 @@ export interface Fiber {
   /** Off: subtree lanes to restore when leaving. */
   pl: number
 }
-/** `h`: what hydrates the server's markup, for a root made by `hydrateRoot`. */
-interface Root { c: any; cur: Fiber; el: any; pending: number; suspended: number; pinged: number; h: Hydration | undefined }
+/** `h`: what hydrates the server's markup, for a root made by `hydrateRoot`. `o`: the options that it was made with. */
+interface Root { c: any; cur: Fiber; el: any; pending: number; suspended: number; pinged: number; h: Hydration | undefined; o: RootOptions }
 interface Effect { t: number; c: () => any; i: { d: any }; d: DependencyList | undefined }
 interface Update { l: number; a: any; r: number }
 interface Queue { p: Update[]; r: any; s: any; d: any }
@@ -288,9 +289,9 @@ function renderRoot(root: Root, lanes: number, sync: boolean): boolean {
   flushInterleaved()
   if (fatal) {
     // Nothing caught the error: report it and unmount the tree.
-    const e = fatal[0]
+    const f = fatal
     fatal = null
-    report(e)
+    tell(root, 0, f[0], f[1])
     root.el = null
     scheduleUpdate(root.cur, L.Sync)
   } else if (delayed) {
@@ -325,6 +326,16 @@ const attachPing = (thenable: any, root: Root, boundary: Fiber | null) => {
   if (boundary) s.add(boundary)
 }
 
+/**
+ * An error is told to the root: to `onCaughtError` when an <ErrorBoundary> has it, or else (`un`)
+ * to `onUncaughtError`. As in React, without those it is written with `console.error`, or
+ * reported as the browser reports an uncaught error.
+ */
+const tell = (root: Root | null, caught: any, e: any, info: ErrorInfo) => {
+  const fn = root && (caught ? root.o.onCaughtError : root.o.onUncaughtError)
+  fn ? fn(e, info) : caught ? console.error(e) : report(e)
+}
+
 /** What a boundary is told with an error thrown at `f`: where that is, which only a development build knows. */
 const infoOf = (f: Fiber): ErrorInfo => ({ componentStack: DEV && process.env.NODE_ENV !== 'production' ? componentStack(f, T.Host) : '' })
 
@@ -353,12 +364,13 @@ function handleThrow(e: any) {
     // The rest of the tree keeps rendering so that sibling data requests start early.
     if (b.tag === T.Susp && !(rootLanes & L.Urgent) && b.alt && b.alt.child && !b.alt.state) delayed = true
   } else if (!b) {
-    fatal = [e]
+    fatal = [e, infoOf(wip!)]
     wip = null
     return
   } else if (b.tag === T.Err) {
     const info = infoOf(wip!)
     b.state = { error: e, info }
+    tell(wipRoot, 1, e, info)
     if (b.props.onError) b.props.onError(e, info)
   }
   if (H && b.tag !== T.Off) H.restore(b)
@@ -645,7 +657,7 @@ function begin(f: Fiber): Fiber | null {
   switch (f.tag) {
     case T.Root:
       kids = f.node.el
-      if (H) H.root(f.node.c)
+      if (H) H.root(f.node.c, kids == null)
       break
     case T.Host:
       if (!f.node) {
@@ -659,11 +671,17 @@ function begin(f: Fiber): Fiber | null {
           if ((f.node = H && H.element(type))) f.flags |= F.Hydrate
           else {
             // Not in the server's markup: built here, with everything in it.
-            if (H && H.off(f)) f.flags |= F.Placement
+            if (H && H.off(f)) {
+              f.flags |= F.Placement
+              H.miss(0, 0, type)
+            }
             f.node = createNode(type, props, at)
           }
-          // What is in an `<svg>` or a `<math>` has no such rules.
-          if (DEV && process.env.NODE_ENV !== 'production' && f.node.namespaceURI.endsWith('xhtml')) checkNesting(type, htmlAround(f))
+          if (DEV && process.env.NODE_ENV !== 'production') {
+            // What is in an `<svg>` or a `<math>` has no such rules.
+            if (f.node.namespaceURI.endsWith('xhtml')) checkNesting(type, htmlAround(f))
+            checkProps(props)
+          }
         }
       }
       kids = props.dangerouslySetInnerHTML ? null : props.children
@@ -752,8 +770,15 @@ function complete(f: Fiber) {
       if (DEV && process.env.NODE_ENV !== 'production') checkNesting('#text', htmlAround(f), f.props)
       const n = H && H.text()
       if (n) {
-        if (n.data !== f.props) f.flags |= F.Update
-      } else if (H && H.on) f.flags |= F.Placement
+        // As in React, the text of the server stays in an element that says so.
+        if (n.data !== f.props && !hostFiber(f).props?.suppressHydrationWarning) {
+          f.flags |= F.Update
+          H!.miss(f.props, n)
+        }
+      } else if (H && H.on) {
+        f.flags |= F.Placement
+        H.miss(f.props)
+      }
       f.node = n || document.createTextNode(f.props)
     } else if (cur && cur.props !== f.props) f.flags |= F.Update
   } else if (f.tag === T.Off) subLanes = f.pl
@@ -801,8 +826,13 @@ export interface Hydration {
   readonly on: boolean
   /** A render starts. */
   reset(): void
-  /** The root is rendered: its first render hydrates what is in `container`. */
-  root(container: any): void
+  /** The root is rendered: its first render hydrates what is in `container`. `empty`: it renders nothing, so what is there just goes. */
+  root(container: any, empty: boolean): void
+  /**
+   * The markup is not what the client renders, which has `client` there, a text, or an element
+   * of `type`, and the markup `server`, a node. Any of them may be missing.
+   */
+  miss(client?: any, server?: any, type?: string): void
   /** A boundary is begun: remembers where hydration is, for `restore`. */
   save(f: Fiber): void
   /** A boundary caught what was thrown inside of it: goes back to where it was begun. */
@@ -881,11 +911,12 @@ const commitError = (f: Fiber, e: any) => {
     if (b.tag === T.Err && !b.state) {
       const info = infoOf(f)
       b.node.p = { error: e, info }
+      tell(rootOf(f), 1, e, info)
       if (b.props.onError) b.props.onError(e, info)
       return scheduleUpdate(b, L.Sync)
     }
-  report(e)
   const root = rootOf(f)
+  tell(root, 0, e, infoOf(f))
   if (root) {
     root.el = null
     scheduleUpdate(root.cur, L.Sync)
@@ -1161,6 +1192,7 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
     if (H) H.commit()
     root.cur = finished
     layout(finished)
+    if (DEV && process.env.NODE_ENV !== 'production') checkTransitionNames(finished, F.VT, T.Off)
     const effects = (finished.flags | finished.sub) & F.Passive || passiveDestroys.length
     // With passive effects to run, StrictMode waits for them.
     if (DEV && process.env.NODE_ENV !== 'production' && !effects) strictEffects(finished)
@@ -1447,7 +1479,7 @@ export function useId(): string {
     let id: any
     if (srv) id = f.node + (f.index || '')
     else if (H && H.on) id = H.id(f)
-    h.s = '_' + (id != null ? id + (n ? 'y' + n.toString(32) : '') : 'r_' + (ids++).toString(32)) + '_'
+    h.s = '_' + (id != null ? id + (n ? 'y' + n.toString(32) : '') : (wipRoot!.o.identifierPrefix || '') + 'r_' + (ids++).toString(32)) + '_'
   }
   return h.s
 }
@@ -1514,6 +1546,9 @@ export function useSyncExternalStore<Snapshot>(
   const ref = useRef<any>(null)
   // What is hydrated is first rendered with what the server rendered (`s`, until it is committed).
   const inst = (ref.current ||= { v: 0, g: getSnapshot, s: H && H.on })
+  // As in React, the server cannot render a store that does not say what it has there. Thrown in
+  // a Suspense boundary, that leaves the content to the client.
+  if (srv && !getServerSnapshot) throw Error('Missing getServerSnapshot' + (DEV && process.env.NODE_ENV !== 'production' ? ', which is required for server-rendered content. Will revert to client rendering.' : ''))
   const value = (srv || inst.s) && getServerSnapshot ? getServerSnapshot() : getSnapshot()
   // External stores cannot be rendered concurrently, so a change always re-renders synchronously.
   const check = () => {
@@ -1639,9 +1674,9 @@ export function useActionState(action: any, initial: any, _permalink?: string): 
 // ---------------------------------------------------------------------------------------------
 
 /** Not public: `createRoot`, or with `h`, a root that hydrates what is in the container. */
-export const makeRoot = (container: any, h?: Hydration): PublicRoot => {
+export const makeRoot = (container: any, o: RootOptions = {}, h?: Hydration): PublicRoot => {
   const cur = mk(T.Root, null, null)
-  const root: Root = { c: container, cur, el: null, pending: 0, suspended: 0, pinged: 0, h }
+  const root: Root = { c: container, cur, el: null, pending: 0, suspended: 0, pinged: 0, h, o }
   cur.node = root
   if (!h) container.textContent = ''
   return {
@@ -1657,7 +1692,7 @@ export const makeRoot = (container: any, h?: Hydration): PublicRoot => {
   }
 }
 
-export const createRoot = (container: Container): PublicRoot => makeRoot(container)
+export const createRoot = (container: Container, options?: RootOptions): PublicRoot => makeRoot(container, options)
 
 export function flushSync<R>(fn: () => R): R
 export function flushSync(): void

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { act, click, hover, knownGap, mount } from './util'
+import { act, click, hover, mount } from './util'
 
 // Events of a portal's content go on to the React parent of the portal, wherever its DOM is.
 let target: HTMLElement
@@ -279,18 +279,54 @@ describe('events of a portal', () => {
     expect(log).toEqual([])
   })
 
-  // Entering and leaving follow the DOM tree in riakuto: the parent is told that the pointer left
-  // when it moves to the parent's own portal.
-  knownGap('count the portal as inside its parent for mouse enter and leave', async () => {
+  it('count the portal as inside its parent for mouse enter and leave', async () => {
     const log: string[] = []
+    const on = (name: string) => ({ onMouseEnter: () => log.push(name + ' enter'), onMouseLeave: () => log.push(name + ' leave') })
     const { c } = await mount(
-      <div onMouseEnter={() => log.push('enter')} onMouseLeave={() => log.push('leave')}>
-        <span>x</span>
-        {createPortal(<button>x</button>, target)}
+      <section {...on('outer')}>
+        <div {...on('parent')}>
+          <span>x</span>
+          {createPortal(
+            <p {...on('inside')}>
+              <button {...on('button')}>x</button>
+            </p>,
+            target,
+          )}
+        </div>
+      </section>,
+    )
+    const button = target.querySelector('button')
+    await hover(null, c.querySelector('span'))
+    expect(log).toEqual(['outer enter', 'parent enter'])
+    log.length = 0
+    // Into the portal and back: the parent is neither left nor entered.
+    await hover(c.querySelector('span'), button)
+    expect(log).toEqual(['inside enter', 'button enter'])
+    log.length = 0
+    await hover(button, c.querySelector('span'))
+    expect(log).toEqual(['button leave', 'inside leave'])
+    log.length = 0
+    await hover(c.querySelector('span'), null)
+    expect(log).toEqual(['parent leave', 'outer leave'])
+    log.length = 0
+    // From the outside into the portal and out again: the React ancestors are entered and left with it.
+    await hover(document.body, button)
+    expect(log).toEqual(['outer enter', 'parent enter', 'inside enter', 'button enter'])
+    log.length = 0
+    await hover(button, document.body)
+    expect(log).toEqual(['button leave', 'inside leave', 'parent leave', 'outer leave'])
+  })
+
+  it('give the element that is entered or left as currentTarget of mouse enter and leave', async () => {
+    const seen: string[] = []
+    const see = (e: { type: string; currentTarget: Element }) => seen.push(e.type + ' ' + e.currentTarget.id)
+    await mount(
+      <div id="parent" onMouseEnter={see} onMouseLeave={see}>
+        {createPortal(<button id="button" onMouseEnter={see} onMouseLeave={see} />, target)}
       </div>,
     )
-    await hover(null, c.querySelector('span'))
-    await hover(c.querySelector('span'), target.querySelector('button'))
-    expect(log).toEqual(['enter'])
+    await hover(document.body, target.querySelector('button'))
+    await hover(target.querySelector('button'), document.body)
+    expect(seen).toEqual(['mouseenter parent', 'mouseenter button', 'mouseleave button', 'mouseleave parent'])
   })
 })

@@ -373,7 +373,8 @@ describe('hydration', () => {
     const made: string[] = []
     const { createElementNS, createTextNode } = Document.prototype
     Document.prototype.createElementNS = function (this: Document, ...args: [any, any]) {
-      made.push(args[1])
+      // Not what a development build makes in a document of its own, to compare attributes with.
+      if (this === doc) made.push(args[1])
       return createElementNS.apply(this, args)
     } as any
     Document.prototype.createTextNode = function (this: Document, data: string) {

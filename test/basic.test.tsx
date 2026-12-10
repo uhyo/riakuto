@@ -293,3 +293,54 @@ test('keyed Fragment preserves state when moved', async () => {
   await act(() => swap())
   expect(c.textContent).toBe('ba')
 })
+
+test('a root tells its options about errors, in place of the console and the browser', async () => {
+  const { createRoot } = await import('riakuto')
+  type ReactNode = import('riakuto').ReactNode
+  const log: string[] = []
+  const reported: string[] = []
+  const onError = (e: ErrorEvent) => {
+    reported.push(e.message)
+    e.preventDefault()
+  }
+  window.addEventListener('error', onError)
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const Boom = ({ m }: { m: string }): ReactNode => {
+    throw Error(m)
+  }
+  const c = document.createElement('div')
+  const root = createRoot(c, {
+    onCaughtError: (e, info) => void log.push('caught ' + (e as Error).message + (info.componentStack || '').replace(/\s+at /g, ' < ')),
+    onUncaughtError: (e, info) => void log.push('uncaught ' + (e as Error).message + (info.componentStack || '').replace(/\s+at /g, ' < ')),
+  })
+  await act(() =>
+    root.render(
+      <ErrorBoundary fallback="caught" onError={(e) => void log.push('boundary ' + (e as Error).message)}>
+        <p>
+          <Boom m="one" />
+        </p>
+      </ErrorBoundary>,
+    ),
+  )
+  expect(c.innerHTML).toBe('caught')
+  await act(() => root.render(<Boom m="two" />))
+  expect(c.innerHTML).toBe('')
+  expect(log).toEqual(['caught one < Boom < p', 'boundary one', 'uncaught two < Boom'])
+  expect(error).not.toHaveBeenCalled()
+  expect(reported).toEqual([])
+
+  // Without the options: the console for what is caught, the browser for what is not.
+  const plain = createRoot(document.createElement('div'))
+  await act(() =>
+    plain.render(
+      <ErrorBoundary fallback="caught">
+        <Boom m="three" />
+      </ErrorBoundary>,
+    ),
+  )
+  expect(error.mock.calls.map((args) => (args[0] as Error).message)).toEqual(['three'])
+  await act(() => plain.render(<Boom m="four" />))
+  expect(reported).toEqual(['four'])
+  window.removeEventListener('error', onError)
+  error.mockRestore()
+})

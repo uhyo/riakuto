@@ -3,13 +3,16 @@
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
 - **Small.** The whole library (core, DOM renderer, hooks, actions, hydration, view transitions) is about
-  **14.6 kB** min+gzip, and **11.5 kB** in an application that does not hydrate and has no `<ViewTransition>`
+  **15.2 kB** min+gzip, and **11.8 kB** in an application that does not hydrate and has no `<ViewTransition>`
   (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
 - **Async React first.** `use`, Suspense, async transitions, `useOptimistic`, `useActionState` and form actions
   are core features, not add-ons.
-- **No legacy.** No class components, no synthetic event system, no `defaultProps`, no string refs.
+- **No legacy in the core.** No class components, no synthetic event system, no `defaultProps`, no string refs.
+  What libraries written for React still expect of those (class components among them) is in
+  [`riakuto/compat`](#using-libraries-written-for-react-riakutocompat), which an application written for riakuto
+  does not load.
 
 ```tsx
 import { createRoot, Suspense, use, useState, useTransition } from 'riakuto'
@@ -55,15 +58,21 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 
 ### Deliberate differences from React
 
-- **Error boundaries are a component**, since there are no classes:
+- **Error boundaries are a component**, since the core has no classes:
   `<ErrorBoundary fallback={(error, reset, info) => …} onError={(error, info) => …}>`. `info.componentStack` says
-  [where the error was thrown](#component-stacks).
+  [where the error was thrown](#component-stacks). The options of a root are React's:
+  `createRoot(el, { onCaughtError, onUncaughtError, identifierPrefix })` is told each error that a boundary
+  catches (written with `console.error` without it) and each one that nothing catches (reported like an uncaught
+  error of the browser without it), with the same `info`. What React adds to that of `onCaughtError`, the
+  `errorBoundary`, is not there.
 - **Native events.** Handlers receive the native DOM event. `onChange` maps to the `input` event (to `change` on a
   `<select>`), so it fires on every edit as in React, and `onFocus`/`onBlur` bubble. Everything else is the browser's
   own event: `onMouseEnter` has the entered element as its `target`, `onLoad` does not bubble, and so on.
   Updates are still batched per event as in React: the handlers of one event are followed by one render.
   Events of a portal's content go on to the React parent of the portal, as in React, with `currentTarget` set to
   the element whose handler runs. Other DOM ancestors of the portal's container hear them too, as the DOM has it.
+  For `onMouseEnter` and `onMouseLeave`, a portal is inside of its React parent, as in React: the parent is not
+  left when the pointer moves into its portal, and it is entered when the pointer comes into the portal from elsewhere.
 - **Transitions run in parallel.** Each transition renders on its own lane, so one that is waiting for data
   does not hold back an unrelated one. (React batches all pending transitions together.)
 - Everything is exported from the single `riakuto` entry point (no `react-dom` split), except the server renderer,
@@ -87,7 +96,11 @@ const html = renderToString(<App />)
 - **The markup is React's**: `<!-- -->` between adjacent texts, `<!--$-->…<!--/$-->` around a Suspense boundary and
   `<!--$!--><template></template>…<!--/$-->` around one that shows its fallback. A browser that parses it gets the
   DOM that a client render builds.
-- Portals cannot be rendered on the server. A `<form action={fn}>` is written without an action.
+- Portals cannot be rendered on the server.
+- **A `<form action={fn}>`, or a button with a `formAction={fn}`, is written with the action that React writes**:
+  an address that only throws, so that the browser does not send the form anywhere before the client has taken it
+  over. (React also sends a script that keeps such a submit and runs the action after hydrating; riakuto sends no
+  script, so that submit is lost.)
 - What a component renders for the `<head>` is written there, or in front of everything else: see
   [The head](#the-head-metadata-stylesheets-and-preloading).
 
@@ -135,7 +148,10 @@ So a streamed page works with JavaScript turned off, and needs no `nonce` for a 
   document. Use it when one document gets more than one stream.
 - **`bootstrapScripts`, `bootstrapModules` and `bootstrapScriptContent`** are the scripts that start the client.
   They are sent as `<script async>` right after the shell, so before the content of any boundary that is not
-  ready; `nonce` is put on them. (React also sends a preload for each of them ahead of the shell; riakuto does not.)
+  ready; `nonce` is put on them. As in React, the head has a preload for each of them, so that they load while the
+  shell does.
+- **`importMap`** is written as a `<script type="importmap">` ahead of every script, and **`namespaceURI`** says
+  that the stream goes into an `<svg>` or into MathML.
 - **Where the stream goes.** The templates are sent after the shell, and a template finds its fallback among the
   descendants of its own parent element. Render the whole document (`<html>`; it is sent with `<!DOCTYPE html>` in front, and
   the closing `</body></html>` is kept back until the end), or put the stream inside one element, such as `<div id="root">`.
@@ -165,13 +181,20 @@ when the server renders the whole page.
   and is hydrated when the parser has put the content in place. What has still not arrived when the document has
   loaded is rendered by the client: a stream that was aborted, or a browser without Declarative Partial Updates.
   A `<script type="module">` runs when the document has loaded; add `async` to hydrate earlier.
-- **Markup that is not what the client renders is corrected, without a warning.** A text that differs is
-  replaced, an element that is missing is built with everything in it, and what the client does not render is
-  removed. Attributes are not compared: an element that is there keeps the ones it has. Whitespace around the
-  server's markup does no harm.
+- **Markup that is not what the client renders is corrected.** A text that differs is replaced, an element that
+  is missing is built with everything in it, and what the client does not render is removed. (React renders the
+  whole boundary again on the client; riakuto only what differs.) An element that is there keeps the attributes it
+  has, as in React. Whitespace around the server's markup does no harm. A development build
+  [warns](#warnings) about each of these, attributes included. `suppressHydrationWarning` on an element turns
+  that off for its attributes and its text, and as in React the text of the server then stays.
+- **`onRecoverableError`**, an option of `hydrateRoot` as in React, is told once in a commit that the markup was
+  not what the client renders (not about attributes), and about each boundary that the server left to the client.
+  With it, there is no warning. Without it, a production build says nothing (React reports an error there).
+  `onCaughtError`, `onUncaughtError` and `identifierPrefix` are options as for `createRoot`.
 - **What a form control holds is left alone**, so text that was typed before the script arrived survives. (A
-  controlled input goes back to its `value` at the next render, as always.) Events from before hydration are not
-  replayed.
+  controlled input goes back to its `value` at the next render, as always.) Events from before an element was
+  hydrated are not replayed. (React replays some of them, such as a `mouseover`, for a boundary that it hydrates
+  later.)
 - **In `<html>`, `<head>` and `<body>`, nodes of others are left alone**: what a browser extension or another
   script has put there is neither hydrated nor removed. (Nor is an element of the server that the client does not
   render there; deeper in the page, such an element is removed.)
@@ -179,8 +202,9 @@ when the server renders the whole page.
   stream does. When a page gets more than one root, give each its own `identifierPrefix`, to `renderToString` or
   `renderToReadableStream` and to `hydrateRoot`.
 - **`useSyncExternalStore`** renders `getServerSnapshot()` on the server and when it hydrates, and then renders
-  again if the store says something else by then. Without a `getServerSnapshot`, `getSnapshot` is used (React
-  fails the render instead).
+  again if the store says something else by then. Without a `getServerSnapshot`, the render of the server fails,
+  as in React: inside a `<Suspense>` boundary that leaves the content to the client. When hydrating, `getSnapshot`
+  is used (React renders the boundary again on the client, which comes to the same).
 - A portal can be rendered while hydrating; it is a client render, since the server has none.
 
 `hydrateRoot` is the only way into the code that hydrates (`src/hydrate.ts`), so a bundler leaves that out of an
@@ -255,8 +279,11 @@ browser takes its pictures of the page before and after. An urgent update is nev
 
 It is in a module of its own (about 2 kB), which an application that has no `<ViewTransition>` is without.
 
-Differences from React: no warning for two with the same name, no `<ViewTransition>` attributes in a streamed
-page, and the types of a transition go to the next view transition that starts, whichever transition it is for.
+A development build warns about two with the same name that are mounted at the same time, as React does.
+
+Differences from React: no `<ViewTransition>` attributes in a streamed page (they are for React's script, which
+animates the content of a boundary that arrives), and the types of a transition go to the next view transition
+that starts, on whichever root (React keeps them for the next one of the root that the transition updates).
 
 ## The head: metadata, stylesheets and preloading
 
@@ -287,7 +314,7 @@ As in React, a component renders what the document needs where it knows about it
   that tree. Without a `precedence`, a `<link>` or `<style>` is an element like any other, where it is rendered.
 - **`<script async src>` is in the document once** as well, in the head.
 - **Content is not shown without its styles.** A render that adds stylesheets is committed when they have loaded,
-  or failed to. They load at the same time, and the screen stays as it was in the meantime. Only in an urgent
+  or failed to, or after a minute, as in React. They load at the same time, and the screen stays as it was in the meantime. Only in an urgent
   update, a `<Suspense>` boundary around a stylesheet shows its fallback until then, as it does for data.
 - **`prefetchDNS`, `preconnect`, `preload`, `preloadModule`, `preinit` and `preinitModule`**, exported by `riakuto`,
   say what will be needed before anything that needs it is rendered. They add a `<link>` to the head (or, for
@@ -308,7 +335,8 @@ function Checkout() {
 **On the server**, all of it is written at the start of the `<head>`, or in front of everything else when the
 render has no `<head>`: the encoding and the viewport, connections, fonts and images of a high priority,
 stylesheets by precedence, scripts, other preloads, and then each title, meta and link, which is the order of
-React. A stream sends what the content of a boundary turns out to have for the head in front of that content,
+React. The markup is React's here too: the `<style href precedence>` of one precedence are written as one element
+that has the `href` of each, and what `preload` and the others ask for has its attributes in React's order. A stream sends what the content of a boundary turns out to have for the head in front of that content,
 when the head is sent already. A `<title>`, `<meta>` or `<link>` in the fallback of a boundary is not written.
 
 **`hydrateRoot`** finds all of it wherever the server wrote it: a stylesheet or script is not added again, the
@@ -316,8 +344,6 @@ when the head is sent already. A `<title>`, `<meta>` or `<link>` in the fallback
 
 Where riakuto differs from React:
 
-- **There is no limit to the wait for a stylesheet**, where React commits after a minute: a browser reports a
-  stylesheet that does not load, and that ends the wait.
 - **Nothing is waited for in `act`**, since a stylesheet does not load in a test environment such as jsdom. (Nor
   does React wait there.) Outside of `act`, such an environment has to dispatch `load` on the `<link>`.
 - **The stylesheet is put into the document when it is rendered**, not in the commit, which is how it starts to
@@ -325,8 +351,6 @@ Where riakuto differs from React:
 - **A stream needs no script here either**: what is sent late for the head is in the body, where a browser
   applies a stylesheet just as well. Such a stylesheet comes after those of the head in the cascade, whatever its
   precedence. (React sends a script that moves it into the head.)
-- On the server, each `<style href precedence>` is its own element (React writes those of one precedence as one),
-  and the options of `preload` and the others are written as attributes in the order that they are given in.
 
 ## StrictMode and the development build
 
@@ -366,8 +390,12 @@ A development build also warns, with `console.error` and in the words of React, 
 - **HTML that a parser would not build as it is written**, such as a `<div>` in a `<p>`, an `<a>` in an `<a>`, a
   `<tr>` that is not in a `<tbody>`, or text between the rows of a table: a browser moves or closes such elements
   when it reads the markup of the server, so hydration would not find what the client renders. The rules are
-  those of React, except that the children of a `<select>` are not checked. It is checked where an element is
-  created or hydrated, not by `renderToString`.
+  those of React. It is checked where an element is created or hydrated, not by `renderToString`.
+- **Markup of the server that is not what the client renders**, when it is hydrated: a text that differs, an
+  element that the client builds or removes, and attributes that differ, with what the client has (`+`) and what
+  the server sent (`-`). Not for an element with `suppressHydrationWarning`.
+- **Children in an element that is `contentEditable`**, unless it has `suppressContentEditableWarning`.
+- **Two `<ViewTransition>` with the same name** that are mounted at the same time.
 
 An update to a component that is unmounted is ignored without a warning, as in React since version 18.
 
@@ -412,10 +440,10 @@ compiles after changing the import. What differs follows from the differences ab
 - **Events are native.** `MouseEvent<T>` and the other event types are the browser's event with `currentTarget`
   narrowed to the element, so everything a DOM event has is there and `nativeEvent`, `persist()` and
   `isDefaultPrevented()` are not.
-- **No class types** (`Component`, `ComponentClass`, lifecycles). `ComponentType<P>` is `FunctionComponent<P>`.
+- **No class types** (`Component`, `ComponentClass`, lifecycles), since classes are only in `riakuto/compat`, which is
+  typed by `@types/react`. `ComponentType<P>` is `FunctionComponent<P>`.
 - **`CSSProperties` comes from the DOM types** of your TypeScript version rather than from `csstype`: property names
   are checked, values are `string | number`, and `--custom` properties are allowed.
-- `suppressHydrationWarning` and `suppressContentEditableWarning` do not exist: there is no warning to suppress.
 
 Custom elements are declared by augmenting `JSX.IntrinsicElements`:
 
@@ -499,8 +527,7 @@ The `react-dom/server` alias has `renderToString`, `renderToStaticMarkup`, `rend
   Node, so one alias serves every runtime (React has a different build of `react-dom/server` for each).
 - **A boundary that is not ready** is sent as riakuto sends it, in a `<template for>` and without a script; see
   [Streaming](#streaming) for the browsers that support it.
-- **Options that are not there**: `importMap`, `namespaceURI`, `progressiveChunkSize`, `onHeaders`, `onPostpone` and
-  `formState` are ignored.
+- **Options that are not there**: `progressiveChunkSize`, `onHeaders`, `onPostpone` and `formState` are ignored.
 - **`resume` and `resumeToPipeableStream`** throw: they continue what `prerender` of `react-dom/static` has
   postponed, and riakuto has neither.
 
@@ -511,10 +538,8 @@ everything that was scheduled is rendered and the effects have run when `act` re
 `render`, `rerender`, `fireEvent` and `renderHook` work unchanged. With an async callback, or when the result is
 awaited, it also waits for rendering that is started later.
 
-Known gaps in compat. The first is pinned by a test that must fail until the gap is closed:
+Known gaps in compat:
 
-- `onMouseEnter` / `onMouseLeave` follow the DOM tree: a portal does not count as inside its React parent. (Every
-  other event does go from a portal to its React parent.)
 - Legacy context (`contextTypes`, `getChildContext`) and string refs will not be supported: React 19 removed them.
 - CommonJS-only dependencies need a bundler that applies aliases to `require()` (Vite's dependency optimizer and
   webpack do). Vitest does not; see `test/ecosystem/shims` for how the test suite handles `use-sync-external-store`.

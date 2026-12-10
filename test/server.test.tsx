@@ -44,7 +44,7 @@ describe('renderToString', () => {
       const [optimistic] = useOptimistic('o')
       const [state, , busy] = useActionState(async (s: string) => s, 'a')
       const deferred = useDeferredValue('value', 'initial')
-      const external = useSyncExternalStore(store.subscribe, store.get)
+      const external = useSyncExternalStore(store.subscribe, store.get, store.get)
       return [pending, optimistic, state, busy, deferred, external].join(' ')
     }
     expect(renderToString(<App />)).toBe('false o a false initial snapshot')
@@ -62,8 +62,9 @@ describe('renderToString', () => {
     expect(renderToString(<App />)).toBe('<b>1</b>')
   })
 
-  it('renders a form without its action function, and an idle status', () => {
+  it('renders a form whose action is a function with one that refuses, and an idle status', () => {
     const Status = () => <i>{String(useFormStatus().pending)}</i>
+    const refused = 'javascript:throw new Error(&#x27;React form unexpectedly submitted.&#x27;)'
     expect(
       renderToString(
         <form action={async () => {}} method="post">
@@ -71,7 +72,7 @@ describe('renderToString', () => {
           <Status />
         </form>,
       ),
-    ).toBe('<form method="post"><button></button><i>false</i></form>')
+    ).toBe(`<form action="${refused}"><button formAction="${refused}"></button><i>false</i></form>`)
     expect(renderToString(<form action="/go" />)).toBe('<form action="/go"></form>')
   })
 

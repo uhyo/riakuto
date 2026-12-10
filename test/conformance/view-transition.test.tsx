@@ -4,7 +4,8 @@
 import { Activity, Component, Suspense, ViewTransition, addTransitionType, startTransition, use, useState, type ReactNode, type ViewTransitionInstance } from 'react'
 import { flushSync } from 'react-dom'
 import { renderToString } from 'react-dom/server'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { format } from 'node:util'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, deferred, mount, quiet } from './util'
 
 const doc: any = document
@@ -117,6 +118,32 @@ describe('ViewTransition', () => {
         </div>,
       ),
     ).toBe('<div><p>a</p></div>')
+  })
+
+  it('warns about two with the same name', async () => {
+    const errors: string[] = []
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: any[]) => void errors.push(format(...args)))
+    const App = ({ second }: { second: string }) => (
+      <div>
+        <ViewTransition name="warned-first">
+          <p />
+        </ViewTransition>
+        <ViewTransition name={second}>
+          <p />
+        </ViewTransition>
+        <ViewTransition>
+          <p />
+        </ViewTransition>
+        <ViewTransition>
+          <p />
+        </ViewTransition>
+      </div>
+    )
+    const { render } = await mount(<App second="warned-second" />)
+    expect(errors).toEqual([])
+    await render(<App second="warned-first" />)
+    spy.mockRestore()
+    expect(errors.filter((e) => e.startsWith('There are two <ViewTransition name="warned-first"> components with the same name mounted at the same time.')).length).toBe(1)
   })
 
   it('has a line in a component stack', async () => {
