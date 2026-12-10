@@ -2,7 +2,7 @@
 // renderToReadableStream: what is sent, and when. test/fixtures/stream-page.tsx shows what a browser makes of it.
 import { describe, expect, it } from 'vitest'
 import { Suspense, createContext, lazy, use, useState, type ReactElement, type ReactNode } from 'riakuto'
-import { renderToReadableStream, renderToString } from 'riakuto/server'
+import { renderToReadableStream, renderToStaticMarkup, renderToString } from 'riakuto/server'
 import { deferred, tick } from './util'
 
 /** Reads a stream chunk by chunk: `next()` is the next chunk, or null at the end. */
@@ -146,7 +146,7 @@ describe('renderToReadableStream', () => {
     expect(await next()).toBe(null)
   })
 
-  it('keeps the closing tags of a document until the end', async () => {
+  it('starts a document with a doctype, and keeps its closing tags until the end', async () => {
     const d = deferred<ReactNode>()
     const stream = await renderToReadableStream(
       <html>
@@ -161,7 +161,7 @@ describe('renderToReadableStream', () => {
       </html>,
     )
     const next = reader(stream)
-    expect(await next()).toBe('<html><head><title>T</title></head><body><?start name="B:0">wait<?end>')
+    expect(await next()).toBe('<!DOCTYPE html><html><head><title>T</title></head><body><?start name="B:0">wait<?end>')
     d.resolve('data')
     expect(await next()).toBe('<template for="B:0"><!--$-->data<!--/$--></template></body></html>')
     expect(await next()).toBe(null)
@@ -296,7 +296,7 @@ describe('renderToReadableStream', () => {
     t.resolve('Title')
     const next = reader(await promise)
     expect(await next()).toBe(
-      '<html><head><title>Title</title></head><body><svg><!--$--><rect></rect><!--/$--><foreignObject><?start name="B:0">html<?end></foreignObject></svg>',
+      '<!DOCTYPE html><html><head><title>Title</title></head><body><svg><!--$--><rect></rect><!--/$--><foreignObject><?start name="B:0">html<?end></foreignObject></svg>',
     )
   })
 
@@ -320,10 +320,42 @@ describe('renderToReadableStream', () => {
     await stream.allReady
     expect(errors).toEqual(['enough'])
 
+    // A boundary whose fallback the client has not got is one that the client renders.
+    const unread = new AbortController()
+    const late = await renderToReadableStream(
+      <div>
+        <Suspense fallback="wait">
+          <Show of={never} />
+        </Suspense>
+      </div>,
+      { signal: unread.signal },
+    )
+    unread.abort('enough')
+    expect(await all(late)).toEqual(['<div><!--$!--><template></template>wait<!--/$--></div>'])
+
     const early = new AbortController()
     const promise = renderToReadableStream(<Show of={never} />, { signal: early.signal })
     early.abort(new Error('too slow'))
     await expect(promise).rejects.toThrow('too slow')
+  })
+
+  it('sends the bootstrap scripts after the shell, before the content of a boundary', async () => {
+    const d = deferred<ReactNode>()
+    const stream = await renderToReadableStream(
+      <body>
+        <Suspense fallback="wait">
+          <Show of={d.promise} />
+        </Suspense>
+      </body>,
+      { bootstrapScriptContent: 'a<b', bootstrapScripts: ['/a.js'], bootstrapModules: [{ src: '/m.js', integrity: 'sha' }], nonce: 'n' },
+    )
+    const next = reader(stream)
+    expect(await next()).toBe(
+      '<body><?start name="B:0">wait<?end><script nonce="n">a<b</script><script src="/a.js" nonce="n" async=""></script>' +
+        '<script type="module" src="/m.js" nonce="n" integrity="sha" async=""></script>',
+    )
+    d.resolve('data')
+    expect(await next()).toBe('<template for="B:0"><!--$-->data<!--/$--></template></body>')
   })
 
   it('names the boundaries with the identifierPrefix', async () => {
@@ -359,5 +391,22 @@ describe('renderToReadableStream', () => {
       return <p title={renderToString(<Suspense fallback="fb"><Show of={never} /></Suspense>)} />
     }
     expect(await all(await renderToReadableStream(<App />))).toEqual(['<p title="&lt;!--$!--&gt;&lt;template&gt;&lt;/template&gt;fb&lt;!--/$--&gt;"></p>'])
+  })
+
+  it('leaves renderToStaticMarkup as it is inside of a stream, and the stream as it is after it', async () => {
+    const d = deferred<ReactNode>()
+    const Mail = () => <i>{renderToStaticMarkup(<p>a{'b'}<Suspense>c</Suspense></p>)}</i>
+    const stream = await renderToReadableStream(
+      <div>
+        <Mail />
+        a{'b'}
+        <Suspense fallback="wait">
+          <Show of={d.promise} />
+        </Suspense>
+      </div>,
+    )
+    d.resolve('data')
+    await stream.allReady
+    expect(await all(stream)).toEqual(['<div><i>&lt;p&gt;abc&lt;/p&gt;</i>a<!-- -->b<!--$-->data<!--/$--></div>'])
   })
 })

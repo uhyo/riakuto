@@ -1,8 +1,8 @@
 // Checks the built package the way an application consumes it: a small app written against
 // `react` / `react-dom` is bundled with those names aliased to dist/compat, then run in jsdom,
 // where it renders into an empty element and hydrates one that holds markup.
-// The same components are also rendered to a string with `react-dom/server` aliased to dist/compat/server,
-// in Node itself, where there is no DOM.
+// The same components are also rendered to a string and to a stream with `react-dom/server` aliased to
+// dist/compat/server, in Node itself, where there is no DOM.
 // Run `npm run build` first.
 import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
@@ -42,7 +42,7 @@ const app = `
 `
 const server = `
   import { Component, Suspense, use, useState } from 'react'
-  import { renderToString } from 'react-dom/server'
+  import { renderToPipeableStream, renderToStaticMarkup, renderToString } from 'react-dom/server'
   import { jsx } from 'react/jsx-runtime'
 
   class Hello extends Component {
@@ -55,7 +55,14 @@ const server = `
     const [n] = useState(1)
     return jsx('p', { className: 'a', onClick() {}, children: [jsx(Hello, { name: n }), jsx(Suspense, { fallback: 'wait', children: jsx(Later, {}) })] })
   }
-  globalThis.result = [renderToString(jsx(App, {})), typeof document].join(' | ')
+  globalThis.result = [renderToString(jsx(App, {})), renderToStaticMarkup(jsx(App, {})), typeof document].join(' | ')
+  // As a response of Node is written: the destination is anything with write, end and on.
+  globalThis.piped = new Promise((resolve) => {
+    let html = ''
+    const decoder = new TextDecoder()
+    const destination = { write: (chunk) => ((html += decoder.decode(chunk)), true), end: () => resolve(html), on() {} }
+    const stream = renderToPipeableStream(jsx(Hello, { name: 'pipe' }), { onShellReady: () => stream.pipe(destination), bootstrapModules: ['/client.js'] })
+  })
 `
 const bundle = async (contents) => {
   const out = await build({
@@ -83,5 +90,6 @@ const dom = new JSDOM('<body></body>', { runScripts: 'outside-only' })
 dom.window.eval(await bundle(app))
 check(dom.window.result, '<p><b>hi 2</b></p> | true | 19 | <p><b>hi 3</b></p>')
 ;(0, eval)(await bundle(server))
-check(globalThis.result, '<p class="a"><b>hi 1</b><!--$!--><template></template>wait<!--/$--></p> | undefined')
+check(globalThis.result, '<p class="a"><b>hi 1</b><!--$!--><template></template>wait<!--/$--></p> | <p class="a"><b>hi 1</b>wait</p> | undefined')
+check(await globalThis.piped, '<b>hi pipe</b><script type="module" src="/client.js" async=""></script>')
 console.log('smoke test passed: dist/compat works as an alias for react, react-dom and react-dom/server')

@@ -43,7 +43,7 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Form controls: controlled and uncontrolled inputs, radio groups, `<select>`, `defaultValue`, form reset | ✅ |
 | Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
 | `flushSync`, `act` | ✅ |
-| Server rendering: `renderToString` and streaming `renderToReadableStream` from `riakuto/server` | ✅ |
+| Server rendering: `renderToString`, `renderToStaticMarkup` and streaming `renderToReadableStream` from `riakuto/server` | ✅ |
 | Hydration: `hydrateRoot`, boundary by boundary, also of a page that is still streaming | ✅ |
 
 ### Deliberate differences from React
@@ -80,6 +80,9 @@ const html = renderToString(<App />)
   `<!--$!--><template></template>…<!--/$-->` around one that shows its fallback. A browser that parses it gets the
   DOM that a client render builds.
 - Portals cannot be rendered on the server. A `<form action={fn}>` is written without an action.
+
+`renderToStaticMarkup` is `renderToString` for HTML that no client takes over, such as an e-mail: it leaves out the
+comments, which only `hydrateRoot` needs. A boundary whose content suspends is its fallback and nothing else.
 
 ### Streaming
 
@@ -119,9 +122,12 @@ So a streamed page works with JavaScript turned off, and needs no `nonce` for a 
   rejected when the shell is not ready yet).
 - **`identifierPrefix`** starts the names of the boundaries (`B:0`, `B:1`, …), which have to be unique in the
   document. Use it when one document gets more than one stream.
+- **`bootstrapScripts`, `bootstrapModules` and `bootstrapScriptContent`** are the scripts that start the client.
+  They are sent as `<script async>` right after the shell, so before the content of any boundary that is not
+  ready; `nonce` is put on them. (React also sends a preload for each of them ahead of the shell; riakuto does not.)
 - **Where the stream goes.** The templates are sent after the shell, and a template finds its fallback among the
-  descendants of its own parent element. Render the whole document (`<html>`; the closing `</body></html>` is kept
-  back until the end), or put the stream inside one element, such as `<div id="root">`.
+  descendants of its own parent element. Render the whole document (`<html>`; it is sent with `<!DOCTYPE html>` in front, and
+  the closing `</body></html>` is kept back until the end), or put the stream inside one element, such as `<div id="root">`.
 - **Where a boundary is not streamed.** The content of a template is parsed as HTML, so a boundary inside `<svg>`
   (outside of `<foreignObject>`), `<math>`, `<title>`, `<script>` or `<style>` is only content that the boundary
   around it, or the shell, waits for. A boundary cannot be around `<html>`, `<head>` or `<body>`.
@@ -210,7 +216,7 @@ Alias the React packages to the compat entry points and existing libraries run o
 | `react-dom` | `riakuto/compat/dom` |
 | `react-dom/client` | `riakuto/compat/client` |
 | `react/jsx-runtime`, `react/jsx-dev-runtime` | `riakuto/compat/jsx-runtime` |
-| `react-dom/server` | `riakuto/compat/server` (`renderToString` and `renderToReadableStream`, for now) |
+| `react-dom/server` | `riakuto/compat/server` |
 | `react-dom/test-utils` | `riakuto/compat/test-utils` |
 
 ```ts
@@ -220,6 +226,7 @@ export default {
     alias: [
       { find: /^react\/jsx-(dev-)?runtime$/, replacement: 'riakuto/compat/jsx-runtime' },
       { find: /^react-dom\/client$/, replacement: 'riakuto/compat/client' },
+      { find: /^react-dom\/server$/, replacement: 'riakuto/compat/server' },
       { find: /^react-dom$/, replacement: 'riakuto/compat/dom' },
       { find: /^react$/, replacement: 'riakuto/compat' },
     ],
@@ -253,6 +260,24 @@ The compat layer adds about 1.9 kB on top of the core and provides:
 Tested in CI against zustand, jotai, Redux Toolkit + react-redux, TanStack Query, SWR, react-router (including the
 data router), react-hook-form, react-error-boundary, Radix UI, Emotion, Motion, MobX (mobx-react-lite and
 mobx-react), and React Testing Library with user-event.
+
+### Server rendering
+
+The `react-dom/server` alias has `renderToString`, `renderToStaticMarkup`, `renderToReadableStream`,
+`renderToPipeableStream` and `version`. They are the functions of `riakuto/server`, described under
+[Server rendering](#server-rendering), so what the first two write is what React writes, and a stream that is read
+(or piped) once everything is ready is too.
+
+- **`renderToPipeableStream`** is the same stream for a response of Node: `pipe(res)` in `onShellReady`, or in
+  `onAllReady` for a page without fallbacks, with `onShellError`, `onError` and `abort(reason)` as in React. It
+  waits for a destination that is slow, and stops rendering when the destination is closed. It loads no module of
+  Node, so one alias serves every runtime (React has a different build of `react-dom/server` for each).
+- **A boundary that is not ready** is sent as riakuto sends it, in a `<template for>` and without a script; see
+  [Streaming](#streaming) for the browsers that support it.
+- **Options that are not there**: `importMap`, `namespaceURI`, `progressiveChunkSize`, `onHeaders`, `onPostpone` and
+  `formState` are ignored.
+- **`resume` and `resumeToPipeableStream`** throw: they continue what `prerender` of `react-dom/static` has
+  postponed, and riakuto has neither.
 
 ### Testing
 
@@ -321,7 +346,7 @@ When riakuto knowingly differs, write the test with `knownGap(...)` from `test/c
 on React and fail on riakuto, so closing the gap turns the suite red until the marker is removed.
 
 Source layout: `src/core.ts` (reconciler, scheduler, hooks), `src/dom.ts` (DOM props and events),
-`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/server.ts` (`renderToString`, `renderToReadableStream`), `src/hydrate.ts` (`hydrateRoot`: the reconciler
+`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/server.ts` (`renderToString`, `renderToStaticMarkup`, `renderToReadableStream`), `src/hydrate.ts` (`hydrateRoot`: the reconciler
 asks it for the nodes of the server's markup, through the `Hydration` interface in `src/core.ts`), `src/types.ts` (public types of the
 core API), `src/dom-types.ts` (JSX elements, attributes and events), `src/compat/` (the React aliases
 and the class component shim).

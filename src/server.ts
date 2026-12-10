@@ -1,4 +1,4 @@
-// Server rendering: `renderToString` and `renderToReadableStream`.
+// Server rendering: `renderToString`, `renderToStaticMarkup` and `renderToReadableStream`.
 //
 // `renderToString` is one synchronous pass over the element tree that writes HTML. Components are called through the
 // reconciler's hooks (see "Server rendering" in core.ts), so every hook works: state has its
@@ -76,6 +76,8 @@ interface Request {
 }
 /** The stream that is rendering now. */
 let req: Request | null = null
+/** `renderToStaticMarkup` is rendering: nothing is written that only a client needs. */
+let plain = false
 
 const out = (b: Boundary | null, t = false): Out => ({ h: '', t, p: [], b })
 /**
@@ -169,7 +171,7 @@ function text(o: Out, s: string, raw: number) {
     const [name, lower, upper] = raw > 2 ? ['tyle', '\\73 ', '\\53 '] : ['cript', '\\u0073', '\\u0053']
     o.h += s.replace(RegExp('(</?)(s)(?=' + name + ')', 'gi'), (_, lt, c) => lt + (c === 's' ? lower : upper))
   } else {
-    if (o.t && !raw) o.h += '<!-- -->'
+    if (o.t && !raw && !plain) o.h += '<!-- -->'
     const before = raw ? null : segmentBefore(o)
     if (before) before.sep = true
     o.h += escape(s)
@@ -301,15 +303,15 @@ function suspense(o: Out, props: any, parent: Fiber | null, h: Host, id: string,
   const content = out(null)
   try {
     list(content, props.children, parent, h, id, z + 1)
-    o.h += '<!--$-->'
+    if (!plain) o.h += '<!--$-->'
   } catch {
     // The content suspended or threw. Either way the client renders it, and reports the error if
     // it fails there too. An error in the fallback goes to the boundary above.
     content.h = ''
     list(content, props.fallback, parent, h, at(id, z, 1), 0)
-    o.h += '<!--$!--><template></template>'
+    if (!plain) o.h += '<!--$!--><template></template>'
   }
-  o.h += content.h + '<!--/$-->'
+  o.h += content.h + (plain ? '' : '<!--/$-->')
   o.t = false
 }
 
@@ -374,10 +376,25 @@ const ids = (prefix = '') => {
  * Outside of a Suspense boundary, an error is thrown to the caller, and so is suspending.
  */
 export function renderToString(children: ReactNode, options?: RenderToStringOptions): string {
+  return sync(children, options, false)
+}
+
+/**
+ * As `renderToString`, for HTML that no client takes over: an e-mail, a static page. It leaves out
+ * what only `hydrateRoot` needs, which is the `<!-- -->` between two texts and the comments around
+ * a Suspense boundary. The result cannot be hydrated.
+ */
+export function renderToStaticMarkup(children: ReactNode, options?: RenderToStringOptions): string {
+  return sync(children, options, true)
+}
+
+function sync(children: ReactNode, options: RenderToStringOptions | undefined, isPlain: boolean): string {
   const o = out(null)
   const saved = req
+  const savedPlain = plain
   const id = ids(options && options.identifierPrefix)
   req = null
+  plain = isPlain
   try {
     serverScope(() => list(o, children, null, ROOT, id, 0))
   } catch (e: any) {
@@ -386,6 +403,7 @@ export function renderToString(children: ReactNode, options?: RenderToStringOpti
       : e
   } finally {
     req = saved
+    plain = savedPlain
   }
   return o.h
 }
@@ -401,6 +419,20 @@ export interface RenderToReadableStreamOptions {
   signal?: AbortSignal
   /** Called with an error that leaves a boundary as its fallback, and with the one that fails the render. */
   onError?: (error: unknown) => void
+  /** The text of a `<script>` that is sent right after the shell, before the scripts below. */
+  bootstrapScriptContent?: string
+  /** Scripts that are sent right after the shell, as `<script async>`: where `hydrateRoot` is called. */
+  bootstrapScripts?: (string | BootstrapScript)[]
+  /** As `bootstrapScripts`, for `<script type="module">`. */
+  bootstrapModules?: (string | BootstrapScript)[]
+  /** The `nonce` of these scripts, for a Content Security Policy. */
+  nonce?: string
+}
+
+export interface BootstrapScript {
+  src: string
+  integrity?: string
+  crossOrigin?: string
 }
 
 export interface RiakutoReadableStream extends ReadableStream<Uint8Array> {
@@ -415,7 +447,8 @@ function html(r: Request, o: Out): string {
     if (typeof x === 'string') s += x
     else if ('p' in x) s += html(r, x) + (x.sep && endsWithText(x) ? '<!-- -->' : '')
     else if (x.s === 1) s += '<!--$-->' + html(r, x.o) + '<!--/$-->'
-    else if (x.s) s += '<!--$!--><template></template>' + html(r, x.f) + '<!--/$-->'
+    // Failed, or the render ended before the client got its fallback: the client renders the content.
+    else if (x.s || r.s > 1) s += '<!--$!--><template></template>' + html(r, x.f) + '<!--/$-->'
     else {
       x.sent = true
       s += '<?start name="' + r.prefix + x.id.toString(32) + '">' + html(r, x.f) + '<?end>'
@@ -433,8 +466,20 @@ const waiting = (o: Out): boolean => o.p.some((x) => typeof x !== 'string' && ('
  * of the browser puts in place of the fallback (Declarative Partial Updates).
  */
 export function renderToReadableStream(children: ReactNode, options: RenderToReadableStreamOptions = {}): Promise<RiakutoReadableStream> {
-  const { identifierPrefix = '', signal, onError = () => {} } = options
+  const { identifierPrefix = '', signal, onError = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce } = options
   const id = ids(identifierPrefix)
+  /** The scripts that start the client, which follow the shell. */
+  const bootstrap = () => {
+    const o = out(null)
+    const script = (x: string | BootstrapScript, type?: string) => {
+      const { src, integrity, crossOrigin } = typeof x === 'string' ? ({ src: x } as BootstrapScript) : x
+      host(o, 'script', { type, src, nonce, integrity, crossOrigin: crossOrigin === 'use-credentials' ? crossOrigin : crossOrigin == null ? crossOrigin : '', async: true }, null, ROOT, '', 0)
+    }
+    if (bootstrapScriptContent) host(o, 'script', { nonce, children: bootstrapScriptContent }, null, ROOT, '', 0)
+    bootstrapScripts.forEach((x) => script(x))
+    bootstrapModules.forEach((x) => script(x, 'module'))
+    return o.h
+  }
   const encoder = new TextEncoder()
   let ctrl: ReadableStreamDefaultController<Uint8Array> | undefined
   let shellSent = false
@@ -447,11 +492,14 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
 
   const within = (fn: () => void) => {
     const saved = req
+    const savedPlain = plain
     req = r
+    plain = false
     try {
       serverScope(fn)
     } finally {
       req = saved
+      plain = savedPlain
     }
   }
 
@@ -462,6 +510,8 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
     if (!shellSent) {
       shellSent = true
       s = html(r, r.o).replace(/<\/body>(?:<\/html>)?$/, (m) => ((tail = m), ''))
+      // A document is not complete, and not in standards mode, without a doctype.
+      s = (/^<html[\s>]/.test(s) ? '<!DOCTYPE html>' : '') + s + bootstrap()
     }
     for (const b of r.q) s += '<template for="' + r.prefix + b.id.toString(32) + '"><!--$-->' + html(r, b.o) + '<!--/$--></template>'
     r.q = []
