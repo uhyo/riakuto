@@ -34,7 +34,7 @@ const enum F { Placement = 1, Update = 2, Deletion = 4, Ref = 8, Layout = 16, Pa
 const enum L { Sync = 1, Default = 2, Urgent = 3, T1 = 4, Transitions = 0x3fffc, Retry = 1 << 18, Deferred = 1 << 19 }
 const enum E { Has = 1, Insertion = 2, Layout = 4, Passive = 8, Snapshot = 16 }
 
-interface Fiber {
+export interface Fiber {
   tag: number
   type: any
   key: string | null
@@ -1335,3 +1335,43 @@ export function act(fn?: () => any): any {
   // As in React, nothing more happens unless the result is awaited.
   return { then: (res: any, rej: any) => settle().then(res, rej) }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Server rendering
+// ---------------------------------------------------------------------------------------------
+
+// Not public: what `server.ts` needs. The server renderer has no roots, lanes or commits. It calls
+// each component once, on a fiber that only holds the hooks of that call and points to the
+// providers above it, which is where context is read from. An update to such a fiber goes nowhere,
+// since no root is found above it, and its effects never run.
+
+/**
+ * Renders an element that is not a host element or a Suspense boundary. Returns its children, and
+ * the fiber to pass as `parent` when rendering them.
+ */
+export function serverRender(type: any, props: any, parent: Fiber | null): [kids: any, parent: Fiber | null] {
+  const f = mk(tagOf(type, props), props, null, type)
+  f.parent = parent
+  let kids = props.children
+  if (f.tag === T.Prov) parent = f
+  else if (f.tag === T.Cons) kids = kids(lookup(f, type._c))
+  else if (f.tag === T.Func) {
+    let fn = type
+    while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : readLazy(fn)
+    kids = renderWithHooks(f, S.w ? S.w(fn) : fn, props)
+  }
+  return [kids, parent]
+}
+
+/** Runs `fn` with the state of the hooks set aside, so that it can render even in the middle of a render. */
+export function serverScope<R>(fn: () => R): R {
+  const saved = [rendering, src, last, tail, rerender, changed, rootLanes, subLanes] as const
+  rootLanes = subLanes = 0
+  try {
+    return fn()
+  } finally {
+    ;[rendering, src, last, tail, rerender, changed, rootLanes, subLanes] = saved
+  }
+}
+
+export { readThenable }

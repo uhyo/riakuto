@@ -42,6 +42,7 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Form controls: controlled and uncontrolled inputs, radio groups, `<select>`, `defaultValue`, form reset | ✅ |
 | Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
 | `flushSync`, `act` | ✅ |
+| Server rendering to a string: `renderToString` from `riakuto/server` (no streaming or hydration yet) | ✅ |
 
 ### Deliberate differences from React
 
@@ -55,7 +56,31 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
   the element whose handler runs. Other DOM ancestors of the portal's container hear them too, as the DOM has it.
 - **Transitions run in parallel.** Each transition renders on its own lane, so one that is waiting for data
   does not hold back an unrelated one. (React batches all pending transitions together.)
-- Everything is exported from the single `riakuto` entry point (no `react-dom` split).
+- Everything is exported from the single `riakuto` entry point (no `react-dom` split), except the server renderer,
+  which is `riakuto/server`.
+
+## Server rendering
+
+```tsx
+import { renderToString } from 'riakuto/server'
+
+const html = renderToString(<App />)
+```
+
+`renderToString` needs no DOM and is synchronous. Components are rendered once with the initial state of their hooks
+(a state update made during render is applied), context works, and effects and refs are left to the client.
+
+- **It does not wait for data.** A `<Suspense>` boundary whose content suspends is rendered as its fallback, and the
+  client renders the content. A component that suspends outside of any boundary makes `renderToString` throw.
+- **Errors are not caught by `<ErrorBoundary>`**, as in React. An error inside a `<Suspense>` boundary gives that
+  boundary's fallback, so that the client can try again; any other error is thrown to the caller.
+- **The markup is React's**: `<!-- -->` between adjacent texts, `<!--$-->…<!--/$-->` around a Suspense boundary and
+  `<!--$!--><template></template>…<!--/$-->` around one that shows its fallback. A browser that parses it gets the
+  DOM that a client render builds.
+- Portals cannot be rendered on the server. A `<form action={fn}>` is written without an action.
+
+Not there yet: streaming, hydration (`createRoot` replaces the server's markup with a client render), ids from `useId`
+that are the same on both sides, and `getServerSnapshot` of `useSyncExternalStore`, which is not called.
 
 ## TypeScript
 
@@ -96,6 +121,7 @@ Alias the React packages to the compat entry points and existing libraries run o
 | `react-dom` | `riakuto/compat/dom` |
 | `react-dom/client` | `riakuto/compat/client` |
 | `react/jsx-runtime`, `react/jsx-dev-runtime` | `riakuto/compat/jsx-runtime` |
+| `react-dom/server` | `riakuto/compat/server` (`renderToString` only, for now) |
 | `react-dom/test-utils` | `riakuto/compat/test-utils` |
 
 ```ts
@@ -158,7 +184,7 @@ Known gaps in compat. The first is pinned by a test that must fail until the gap
 
 ## Not implemented yet
 
-- Server rendering, hydration and Server Components
+- Streaming server rendering, hydration and Server Components
 - `<Activity>` and `<ViewTransition>`
 - Document metadata hoisting (`<title>`, `<meta>`, `<link>`), stylesheet precedence, resource preloading
 - StrictMode double-invocation and other development-only warnings
@@ -203,6 +229,6 @@ When riakuto knowingly differs, write the test with `knownGap(...)` from `test/c
 on React and fail on riakuto, so closing the gap turns the suite red until the marker is removed.
 
 Source layout: `src/core.ts` (reconciler, scheduler, hooks), `src/dom.ts` (DOM props and events),
-`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/types.ts` (public types of the
+`src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/server.ts` (`renderToString`), `src/types.ts` (public types of the
 core API), `src/dom-types.ts` (JSX elements, attributes and events), `src/compat/` (the React aliases
 and the class component shim).

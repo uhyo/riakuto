@@ -29,8 +29,8 @@ const isArray = Array.isArray
 const HTML = 'http://www.w3.org/1999/xhtml'
 const SVG = 'http://www.w3.org/2000/svg'
 const MATH = 'http://www.w3.org/1998/Math/MathML'
-const NON_DIMENSIONAL = /acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i
-const SVG_KEBAB =
+export const NON_DIMENSIONAL = /acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i
+export const SVG_KEBAB =
   /^(?:accent|alignment|arabic|baseline|cap|clip(?!PathU)|color|dominant|fill|flood|font|glyph(?!R)|horiz|image|letter|lighting|marker(?!H|W|U)|overline|paint|pointer|shape|stop|strikethrough|stroke|text(?!L)|transform|underline|unicode|units|v|vector|vert|word|writing|x(?!C))[A-Z]/
 const AS_ATTRIBUTE = /^(?:width|height|href|list|form|tabIndex|download|rowSpan|colSpan|role|popover)$/
 const EVENT_ALIAS: Record<string, string> = { doubleclick: 'dblclick', focus: 'focusin', blur: 'focusout' }
@@ -250,7 +250,9 @@ function setProp(node: any, key: string, value: any, old: any) {
         return
       } catch {}
     }
-    const dashed = key[4] === '-' // aria-* and data-* keep "true"/"false" as strings
+    // aria-* and data-* keep "true"/"false" as strings, and so do spellCheck and focusable, which
+    // unlike draggable and contentEditable are not set through a property.
+    const dashed = key[4] === '-' || /^spellC|^focusa/.test(key)
     if (value == null || (value === false && !dashed) || typeof value === 'function') node.removeAttribute(key)
     else node.setAttribute(key, value === true && !dashed ? '' : value)
   }

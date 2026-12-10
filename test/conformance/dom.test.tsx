@@ -18,6 +18,25 @@ describe('host props', () => {
     expect(div.getAttribute('aria-hidden')).toBe('true')
   })
 
+  it('writes true and false for the attributes that are keywords, not booleans', async () => {
+    const { c, render } = await mount(
+      <div>
+        <p spellCheck={false} draggable={false} />
+        <svg focusable={false} />
+      </div>,
+    )
+    const [p, svg] = c.firstElementChild!.children
+    const read = () => ['spellcheck', 'draggable'].map((k) => p.getAttribute(k)).concat(svg.getAttribute('focusable'))
+    expect(read()).toEqual(['false', 'false', 'false'])
+    await render(
+      <div>
+        <p spellCheck draggable />
+        <svg focusable />
+      </div>,
+    )
+    expect(read()).toEqual(['true', 'true', 'true'])
+  })
+
   it('applies and diffs style objects', async () => {
     const { c, render } = await mount(<div style={{ color: 'red', width: 10, opacity: 0.5, '--x': 1 } as any} />)
     const s = (c.firstElementChild as HTMLElement).style
