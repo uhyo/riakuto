@@ -54,7 +54,7 @@ const need = (type: string, first: any, options?: any, last?: any) => {
   const c = options && options.crossOrigin
   const props = { ...first, ...options, crossOrigin: typeof c === 'string' ? (c === 'use-credentials' ? c : '') : undefined, as: undefined, ...last }
   // The server takes it while it renders.
-  if (!(S.rs && S.rs(type, props)) && typeof document !== 'undefined') acquire(type, props, document)
+  if (!(S.rs && S.rs(type, props, 1)) && typeof document !== 'undefined') acquire(type, props, document)
 }
 
 /** The address of `href` will be looked up: `<link rel="dns-prefetch">`. */

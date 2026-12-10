@@ -173,13 +173,113 @@ export const updateInRender = (target: FiberLike, rendering: FiberLike) => {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Props
+// ---------------------------------------------------------------------------------------------
+
+/** An element is created or hydrated with these props. */
+export const checkProps = (props: any) => {
+  if (props.contentEditable && !props.suppressContentEditableWarning && props.children != null)
+    warn(
+      'A component is `contentEditable` and contains `children` managed by riakuto. It is now your responsibility to guarantee that ' +
+        'none of those nodes are unexpectedly modified or duplicated. This is probably not intentional.',
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// View transitions
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * After a commit: two <ViewTransition> with one name cannot both be on the page. `f`: the root, or
+ * a fiber in it; `vt`: the flag in `sub` of a fiber that has a <ViewTransition> in it, or is one.
+ * `off`: the `tag` of content that can be hidden, which it is when it has a `state`.
+ */
+export const checkTransitionNames = (f: any, vt: number, off: number, names = new Set<string>()) => {
+  for (let c = f.child; c; c = c.sibling)
+    if (c.sub & vt && !(c.tag === off && c.state)) {
+      const name = c.type === VIEW_TRANSITION && c.props.name
+      if (name && name !== 'auto') {
+        if (names.has(name))
+          warn(
+            `There are two <ViewTransition name=${JSON.stringify(name)}> components with the same name mounted at the same time. ` +
+              'This is not supported and will cause View Transitions to error. Try to use a more unique name e.g. by using a namespace prefix and adding the id of an item to the name.',
+          )
+        names.add(name)
+      }
+      checkTransitionNames(c, vt, off, names)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hydration
+// ---------------------------------------------------------------------------------------------
+
+const MISMATCH =
+  'This can happen if a SSR-ed Client Component used:\n\n' +
+  "- A server/client branch `if (typeof window !== 'undefined')`.\n" +
+  "- Variable input such as `Date.now()` or `Math.random()` which changes each time it's called.\n" +
+  "- Date formatting in a user's locale which doesn't match the server.\n" +
+  '- External changing data without sending a snapshot of it along with the HTML.\n' +
+  '- Invalid HTML tag nesting.\n\n' +
+  'It can also happen if the client has a browser extension installed which messes with the HTML before riakuto loaded.\n\n' +
+  'https://react.dev/link/hydration-mismatch\n\n'
+
+const show = (n: any) => (typeof n === 'string' ? JSON.stringify(n) : n.nodeType === 3 ? JSON.stringify(n.data) : `<${n.localName}>`)
+
+/**
+ * The markup of the server is not what the client renders. `client`: what the client has in that
+ * place, a text or the type of an element in `<>`; `server`: what the server sent, a text or a
+ * node. One of them may be missing. Where React renders the whole boundary again, on the client,
+ * riakuto corrects what differs.
+ */
+export const hydrationMismatch = (client?: any, server?: any) =>
+  warn(
+    `Hydration failed because the server rendered ${typeof client === 'string' && client[0] !== '<' && server != null ? 'text' : 'HTML'} didn't match the client. ` +
+      'As a result what differs is corrected on the client. ' +
+      MISMATCH +
+      (client == null ? '' : `+ ${client[0] === '<' ? client : show(client)}\n`) +
+      (server == null ? '' : `- ${show(server)}\n`),
+  )
+
+/**
+ * What a form control holds is the user's, a `nonce` is hidden by the browser, and an `xlink:href`
+ * is written as `href` by the client. Nor is the action that the server writes for one that is a
+ * function, which the client runs itself.
+ */
+const NOT_COMPARED = /^(?:value|checked|selected|muted|nonce|is|style)$|:/
+
+/**
+ * An element of the server's markup is taken over, and keeps the attributes that it has. `probe`:
+ * an element that was given the props of the client, to compare it with.
+ */
+export const checkAttributes = (node: any, probe: any) => {
+  let diff = ''
+  const differs = (name: string, c: any, s: any) => {
+    if (c !== s) diff += (c == null ? '' : `+   ${name}=${JSON.stringify(c)}\n`) + (s == null ? '' : `-   ${name}=${JSON.stringify(s)}\n`)
+  }
+  for (const name of new Set<string>([...probe.getAttributeNames(), ...node.getAttributeNames()]))
+    if (!NOT_COMPARED.test(name) && !(name === 'href' && node.hasAttribute('xlink:href')) && !(/action$/.test(name) && /^javascript:throw/.test(node.getAttribute(name))))
+      differs(name, probe.getAttribute(name), node.getAttribute(name))
+  // Styles are compared as the browser understands them, not as they are written.
+  const style = probe.style.cssText
+  probe.setAttribute('style', node.getAttribute('style') || '')
+  differs('style', style, probe.style.cssText)
+  if (diff)
+    warn(
+      "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. " +
+        MISMATCH +
+        `  <${node.localName}\n${diff}  >\n`,
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
 // DOM nesting
 // ---------------------------------------------------------------------------------------------
 
 // What an HTML parser would not build as written: it closes or moves elements instead, so the
 // markup of the server would not be what the client renders. These are the rules of React's
 // `validateDOMNesting`, which are those of the parser. The children of a `<select>` are left
-// alone: what a parser accepts there depends on the browser now.
+// alone, as React leaves them now: what a parser accepts there depends on the browser.
 
 const HEADING = /^h[1-6]$/
 /** Elements that close a `<p>` that is open. */

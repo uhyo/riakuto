@@ -351,7 +351,8 @@ describe('renderToReadableStream', () => {
     )
     const next = reader(stream)
     expect(await next()).toBe(
-      '<body><?start name="B:0">wait<?end><script nonce="n">a<b</script><script src="/a.js" nonce="n" async=""></script>' +
+      '<link rel="preload" as="script" fetchPriority="low" nonce="n" href="/a.js"/><link rel="modulepreload" fetchPriority="low" nonce="n" href="/m.js" integrity="sha"/>' +
+        '<body><?start name="B:0">wait<?end><script nonce="n">a<b</script><script src="/a.js" nonce="n" async=""></script>' +
         '<script type="module" src="/m.js" nonce="n" integrity="sha" async=""></script>',
     )
     d.resolve('data')

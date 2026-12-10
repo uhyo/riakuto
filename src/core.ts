@@ -11,7 +11,7 @@
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
 import { S, acquire, adopt, createNode, hoist, isResource, report, toHead, updateProps } from './dom'
 import { DEV } from './env'
-import { checkKeys, checkNesting, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, updateInRender } from './dev'
+import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, hydrationMismatch, updateInRender } from './dev'
 import { Form } from './form'
 import type {
   ActionDispatch,
@@ -659,11 +659,17 @@ function begin(f: Fiber): Fiber | null {
           if ((f.node = H && H.element(type))) f.flags |= F.Hydrate
           else {
             // Not in the server's markup: built here, with everything in it.
-            if (H && H.off(f)) f.flags |= F.Placement
+            if (H && H.off(f)) {
+              f.flags |= F.Placement
+              if (DEV && process.env.NODE_ENV !== 'production') hydrationMismatch(`<${type}>`)
+            }
             f.node = createNode(type, props, at)
           }
-          // What is in an `<svg>` or a `<math>` has no such rules.
-          if (DEV && process.env.NODE_ENV !== 'production' && f.node.namespaceURI.endsWith('xhtml')) checkNesting(type, htmlAround(f))
+          if (DEV && process.env.NODE_ENV !== 'production') {
+            // What is in an `<svg>` or a `<math>` has no such rules.
+            if (f.node.namespaceURI.endsWith('xhtml')) checkNesting(type, htmlAround(f))
+            checkProps(props)
+          }
         }
       }
       kids = props.dangerouslySetInnerHTML ? null : props.children
@@ -752,8 +758,15 @@ function complete(f: Fiber) {
       if (DEV && process.env.NODE_ENV !== 'production') checkNesting('#text', htmlAround(f), f.props)
       const n = H && H.text()
       if (n) {
-        if (n.data !== f.props) f.flags |= F.Update
-      } else if (H && H.on) f.flags |= F.Placement
+        // As in React, the text of the server stays in an element that says so.
+        if (n.data !== f.props && !hostFiber(f).props?.suppressHydrationWarning) {
+          f.flags |= F.Update
+          if (DEV && process.env.NODE_ENV !== 'production') hydrationMismatch(f.props, n)
+        }
+      } else if (H && H.on) {
+        f.flags |= F.Placement
+        if (DEV && process.env.NODE_ENV !== 'production') hydrationMismatch(f.props)
+      }
       f.node = n || document.createTextNode(f.props)
     } else if (cur && cur.props !== f.props) f.flags |= F.Update
   } else if (f.tag === T.Off) subLanes = f.pl
@@ -1161,6 +1174,7 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
     if (H) H.commit()
     root.cur = finished
     layout(finished)
+    if (DEV && process.env.NODE_ENV !== 'production') checkTransitionNames(finished, F.VT, T.Off)
     const effects = (finished.flags | finished.sub) & F.Passive || passiveDestroys.length
     // With passive effects to run, StrictMode waits for them.
     if (DEV && process.env.NODE_ENV !== 'production' && !effects) strictEffects(finished)
@@ -1514,6 +1528,9 @@ export function useSyncExternalStore<Snapshot>(
   const ref = useRef<any>(null)
   // What is hydrated is first rendered with what the server rendered (`s`, until it is committed).
   const inst = (ref.current ||= { v: 0, g: getSnapshot, s: H && H.on })
+  // As in React, the server cannot render a store that does not say what it has there. Thrown in
+  // a Suspense boundary, that leaves the content to the client.
+  if (srv && !getServerSnapshot) throw Error('Missing getServerSnapshot' + (DEV && process.env.NODE_ENV !== 'production' ? ', which is required for server-rendered content. Will revert to client rendering.' : ''))
   const value = (srv || inst.s) && getServerSnapshot ? getServerSnapshot() : getSnapshot()
   // External stores cannot be rendered concurrently, so a change always re-renders synchronously.
   const check = () => {

@@ -1,6 +1,6 @@
 // hydrateRoot, beyond what test/conformance/hydrate.test.tsx shows React and riakuto to agree on:
 // markup that differs, boundaries of a stream that are still waiting, and a whole document.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ErrorBoundary,
   Suspense,
@@ -18,7 +18,7 @@ import {
   type Root,
 } from 'riakuto'
 import { renderToReadableStream, renderToString } from 'riakuto/server'
-import { click, deferred } from './util'
+import { click, deferred, mount } from './util'
 
 const roots: Root[] = []
 afterEach(() => {
@@ -278,8 +278,11 @@ describe('markup that differs', () => {
 
   it('renders with the snapshot of the client when there is none for the server', async () => {
     const Show = () => <p>{useSyncExternalStore(() => () => {}, () => 'only one')}</p>
-    const { c } = await hydrate(<Show />)
+    const c = serve('<p>only one</p>')
+    const p = c.firstChild
+    await hydrateIn(c, <Show />)
     expect(c.innerHTML).toBe('<p>only one</p>')
+    expect(c.firstChild).toBe(p)
   })
 })
 
@@ -705,9 +708,129 @@ describe('a whole document', () => {
   })
 })
 
-it('does not warn or throw for what it corrects', async () => {
-  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-  await hydrate(<p>client</p>, <p>server</p>)
-  expect(error).not.toHaveBeenCalled()
-  error.mockRestore()
+describe('in a development build', () => {
+  let errors: string[] = []
+  beforeEach(() => {
+    errors = []
+    vi.spyOn(console, 'error').mockImplementation((message: string) => void errors.push(message))
+  })
+  afterEach(() => void vi.restoreAllMocks())
+  /** The lines of a warning that say what differs. */
+  const diff = (message: string) => message.split('hydration-mismatch\n\n')[1].trimEnd().split('\n')
+
+  it('warns about a text that it corrects, and does not throw', async () => {
+    const { c } = await hydrate(<p>client 1</p>, <p>server 1</p>)
+    expect(c.innerHTML).toBe('<p>client 1</p>')
+    expect(errors.length).toBe(1)
+    expect(errors[0]).toMatch(/^Hydration failed because the server rendered text didn't match the client\./)
+    expect(diff(errors[0])).toEqual(['+ "client 1"', '- "server 1"'])
+  })
+
+  it('warns about an element that it builds, and about what it removes', async () => {
+    const { c } = await hydrate(
+      <div>
+        <span>a</span>
+      </div>,
+      <div>
+        <b>a</b>text
+      </div>,
+    )
+    expect(c.innerHTML).toBe('<div><span>a</span></div>')
+    expect(errors.map((e) => [e.split('.')[0], ...diff(e)])).toEqual([
+      ["Hydration failed because the server rendered HTML didn't match the client", '+ <span>'],
+      ["Hydration failed because the server rendered HTML didn't match the client", '- <b>'],
+      ["Hydration failed because the server rendered HTML didn't match the client", '- "text"'],
+    ])
+  })
+
+  it('warns about attributes that differ, which stay as they are', async () => {
+    const { c } = await hydrate(
+      <p className="b" title="q" style={{ color: 'blue' }} hidden data-n={1} onClick={() => {}}>
+        t
+      </p>,
+      <p className="a" id="x" style={{ color: 'red' }} hidden data-n="1">
+        t
+      </p>,
+    )
+    expect(c.innerHTML).toBe('<p class="a" id="x" style="color:red" hidden="" data-n="1">t</p>')
+    expect(errors.length).toBe(1)
+    expect(errors[0]).toMatch(/^A tree hydrated but some attributes of the server rendered HTML didn't match the client properties\. This won't be patched up\./)
+    expect(diff(errors[0])).toEqual([
+      '  <p',
+      '+   class="b"',
+      '-   class="a"',
+      '+   title="q"',
+      '-   id="x"',
+      '+   style="color: blue;"',
+      '-   style="color: red;"',
+      '  >',
+    ])
+  })
+
+  it('does not warn about what is the same, however it is written', async () => {
+    const page = (
+      <form noValidate acceptCharset="utf-8" onSubmit={() => {}}>
+        <label htmlFor="i" className="l" style={{ marginTop: 4, color: 'red' }}>
+          name
+        </label>
+        <input id="i" defaultValue="v" maxLength={5} autoFocus readOnly tabIndex={0} aria-hidden={false} spellCheck={false} />
+        <input type="checkbox" defaultChecked disabled />
+        <select defaultValue="b" multiple={false}>
+          <option value="a">a</option>
+          <option value="b">b</option>
+        </select>
+        <textarea defaultValue="t" rows={3} />
+        <svg viewBox="0 0 1 1" className="s">
+          <circle strokeWidth={2} xlinkHref="#x" />
+        </svg>
+        <img src="/i.png" srcSet="/i.png 1x" width={10} draggable alt="" />
+        <table>
+          <tbody>
+            <tr>
+              <td colSpan={2} />
+            </tr>
+          </tbody>
+        </table>
+        <button type="submit" formNoValidate dangerouslySetInnerHTML={{ __html: '<b>x</b>' }} />
+      </form>
+    )
+    const { c } = await hydrate(page)
+    expect(c.querySelector('button')!.innerHTML).toBe('<b>x</b>')
+    expect(errors).toEqual([])
+  })
+
+  it('does not warn about the action that the server writes for one that is a function', async () => {
+    const page = (
+      <form action={async () => {}} className="f">
+        <button formAction={async () => {}} />
+      </form>
+    )
+    const { c } = await hydrate(page)
+    expect(c.querySelector('form')!.getAttribute('action')).toMatch(/^javascript:throw/)
+    expect(errors).toEqual([])
+  })
+
+  it('leaves the text and the attributes of an element with suppressHydrationWarning, without a warning', async () => {
+    const { c, render } = await hydrate(
+      <p className="b" suppressHydrationWarning>
+        client
+      </p>,
+      <p className="a" suppressHydrationWarning>
+        server
+      </p>,
+    )
+    expect(c.innerHTML).toBe('<p class="a">server</p>')
+    expect(errors).toEqual([])
+    await render(
+      <p className="c" suppressHydrationWarning>
+        next
+      </p>,
+    )
+    expect(c.innerHTML).toBe('<p class="c">next</p>')
+  })
+
+  it('does not write suppressHydrationWarning as an attribute', async () => {
+    const { c } = await mount(<p suppressHydrationWarning suppressContentEditableWarning />)
+    expect(c.innerHTML).toBe('<p></p>')
+  })
 })

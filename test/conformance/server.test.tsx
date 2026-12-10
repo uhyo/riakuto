@@ -20,7 +20,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { renderToString } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 const never = new Promise<never>(() => {})
 const Suspend = (): ReactNode => use(never)
@@ -209,6 +209,32 @@ describe('form controls', () => {
         </>,
       ),
     ).toBe('<input type="checkbox" checked="" value="d"/><input readOnly="" value="v"/><input readOnly="" value="0"/><input readOnly="" value=""/><input type="radio" readOnly="" checked=""/>')
+  })
+
+  it('writes an action that is a function as one that the browser does not submit', () => {
+    const fn = async () => {}
+    // React says that what tells how to send the form is left out.
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const html = renderToString(
+      <div>
+        <form className="c" action={fn} method="post" encType="multipart/form-data" target="t" id="i">
+          <button formAction={fn} name="n" formMethod="post" value="v" />
+          <input type="submit" formAction={fn} formTarget="t" formEncType="text/plain" />
+          <button name="m" formMethod="post" />
+        </form>
+        <form action="/go" method="post">
+          <button name="n" formAction="/other" />
+        </form>
+      </div>,
+    )
+    spy.mockRestore()
+    const refused = 'javascript:throw new Error(&#x27;React form unexpectedly submitted.&#x27;)'
+    // React adds a script that keeps a submit from before hydration for the client.
+    expect(html.replace(/<script>.*<\/script>$/, '')).toBe(
+      `<div><form class="c" id="i" action="${refused}"><button value="v" formAction="${refused}"></button>` +
+        `<input type="submit" formAction="${refused}"/><button name="m" formMethod="post"></button></form>` +
+        '<form action="/go" method="post"><button name="n" formAction="/other"></button></form></div>',
+    )
   })
 
   it('writes the value of a textarea as its content', () => {

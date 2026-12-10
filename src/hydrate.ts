@@ -19,7 +19,9 @@
 // The comments around an `<Activity>` (`&` and `/&`) are passed over, like any other comment.
 // Until a boundary is hydrated, nothing in the render phase changes the DOM between its markers.
 import { makeRoot, type Fiber, type Hydration } from './core'
-import { hydrateProps } from './dom'
+import { hydrateProps, updateProps } from './dom'
+import { DEV } from './env'
+import { checkAttributes, hydrationMismatch } from './dev'
 import type { Container, HydrateRootOptions, ReactNode, Root } from './types'
 
 /** What marks a boundary in the server's markup: the text of a comment, or `?` and the name of a processing instruction. */
@@ -78,6 +80,9 @@ const arrival = (parent: any): Promise<void> =>
     doc.addEventListener('DOMContentLoaded', done)
   }))
 
+/** Development: a document without a window, where an element that is made to look at loads nothing. */
+let inert: any
+
 /** The hydration of one root. `prefix` starts the ids of `useId`. */
 function hydration(prefix: string): Hydration {
   /** The first render has not been committed: it hydrates the container. */
@@ -96,7 +101,13 @@ function hydration(prefix: string): Hydration {
   /** For each boundary of this render: `[on, at, stale.length, resume]` when it was begun, then the marker that ends it. */
   const marks = new WeakMap<Fiber, any[]>()
 
-  const drop = (n: any) => foreign(n) || stale.push(n)
+  const drop = (n: any) => {
+    if (!foreign(n)) {
+      stale.push(n)
+      // Development: an element or a text that the client does not render. Not what may be for the head.
+      if (DEV && process.env.NODE_ENV !== 'production' && (n.nodeType === 1 ? !HEAD.test(n.localName) : n.nodeType === 3 && /\S/.test(n.data))) hydrationMismatch(undefined, n)
+    }
+  }
   /**
    * Takes the next node that `ok` accepts. Text and comments in front of it are dropped. An element
    * that is in the way, or the marker of a boundary, means that the node is not there. Where there
@@ -205,6 +216,7 @@ function hydration(prefix: string): Hydration {
       // The server left the content to the client (`$!`), or it will not arrive any more, or there
       // is no boundary in the markup: it is rendered here.
       if (s) stale.push(...r)
+      else if (DEV && process.env.NODE_ENV !== 'production') hydrationMismatch('<Suspense>')
       on = false
       if (m[0]) resume = f
       return 1
@@ -222,7 +234,19 @@ function hydration(prefix: string): Hydration {
       }
     },
     range,
-    props: hydrateProps,
+    props:
+      DEV && process.env.NODE_ENV !== 'production'
+        ? (node, props) => {
+            hydrateProps(node, props)
+            // An element with the props of the client, in a document that loads nothing: not a
+            // custom element, which would be constructed for it.
+            if (!props.suppressHydrationWarning && !node.localName.includes('-') && !props.is) {
+              const probe = (inert ||= node.ownerDocument.implementation.createHTMLDocument('')).createElementNS(node.namespaceURI, node.localName)
+              updateProps(probe, {}, props)
+              checkAttributes(node, probe)
+            }
+          }
+        : hydrateProps,
     commit() {
       // A resource stays wherever the server put it, and so does a title, meta or link that the client took.
       for (const n of stale) n._h || (n.matches && n.matches('[data-precedence],script[async]')) || n.remove()

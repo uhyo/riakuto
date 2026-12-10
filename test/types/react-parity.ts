@@ -8,11 +8,8 @@ import type { Equal, Expect } from './helpers'
 type R = React.JSX.IntrinsicElements
 type K = JSX.IntrinsicElements
 
-/** Props of React that riakuto deliberately does not have. */
-type Unsupported =
-  // riakuto does not warn about what hydration corrects, or about contentEditable children.
-  | 'suppressHydrationWarning'
-  | 'suppressContentEditableWarning'
+/** Props of React that riakuto deliberately does not have: none. */
+type Unsupported = never
 
 type MissingProps = { [T in keyof R]: T extends keyof K ? Exclude<keyof R[T], keyof K[T] | Unsupported> : never }[keyof R]
 /** Props riakuto has and React lacks: `Capture` variants of the events React only delivers on the target. */

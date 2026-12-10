@@ -303,6 +303,20 @@ describe('stylesheets', () => {
     )
   })
 
+  it('are found in the one element that the server writes the styles of a precedence as', async () => {
+    document.head.innerHTML = '<style data-precedence="x" data-href="m1 m2">.a{}.b{}</style>'
+    await mount(
+      <>
+        <style href="m2" precedence="x">{'.b{}'}</style>
+        <style href="m3" precedence="x">{'.c{}'}</style>
+      </>,
+    )
+    expect([...document.head.children].map((n) => [n.localName, n.getAttribute('data-href'), n.textContent])).toEqual([
+      ['style', 'm1 m2', '.a{}.b{}'],
+      ['style', 'm3', '.c{}'],
+    ])
+  })
+
   it('do not keep content from being shown in a test', async () => {
     let set!: (n: number) => void
     function App() {
@@ -348,40 +362,45 @@ describe('scripts', () => {
 describe('preload and the like', () => {
   function App() {
     prefetchDNS('https://d.example')
+    // The attributes are written in an order of their own, whatever that of the options, and what
+    // is needed first is written first, whatever is asked for first.
+    preload('/img.png', { imageSizes: '100vw', imageSrcSet: 'a 1x', fetchPriority: 'high', as: 'image' })
+    preload('/f.woff2', { type: 'font/woff2', crossOrigin: 'anonymous', as: 'font' })
     preconnect('https://c.example', { crossOrigin: 'anonymous' })
-    preload('/f.woff2', { as: 'font', crossOrigin: 'anonymous', type: 'font/woff2' })
-    preload('/img.png', { as: 'image', fetchPriority: 'high', imageSrcSet: 'a 1x', imageSizes: '100vw' })
-    preloadModule('/m.js')
+    preloadModule('/m.js', { integrity: 'im', crossOrigin: 'anonymous', as: 'script' })
     preinit('/s.css', { as: 'style' })
-    preinit('/s2.css', { as: 'style', precedence: 'high' })
-    preinit('/x.js', { as: 'script' })
-    preinitModule('/mm.js')
+    preinit('/s2.css', { fetchPriority: 'low', integrity: 'is', crossOrigin: 'anonymous', precedence: 'high', as: 'style' })
+    preinit('/x.js', { nonce: 'n', fetchPriority: 'low', integrity: 'ix', crossOrigin: 'use-credentials', as: 'script' })
+    preinitModule('/mm.js', { nonce: 'n', integrity: 'imm' })
     preload('/f.woff2', { as: 'font', crossOrigin: 'anonymous', type: 'font/woff2' })
-    preload('/data.json', { as: 'fetch' })
+    preload('/data.json', { fetchPriority: 'high', type: 'application/json', nonce: 'n', integrity: 'id', as: 'fetch' })
     return <p>hi</p>
   }
   const written =
     '<link href="https://d.example" rel="dns-prefetch"/><link rel="preconnect" href="https://c.example" crossorigin=""/>' +
     '<link rel="preload" href="/f.woff2" as="font" crossorigin="" type="font/woff2"/>' +
     '<link rel="preload" as="image" fetchPriority="high" imageSrcSet="a 1x" imageSizes="100vw"/>' +
-    '<link rel="stylesheet" href="/s.css" data-precedence="default"/><link rel="stylesheet" href="/s2.css" data-precedence="high"/>' +
-    '<script src="/x.js" async=""></script><script src="/mm.js" type="module" async=""></script>' +
-    '<link rel="modulepreload" href="/m.js"/><link rel="preload" href="/data.json" as="fetch"/>'
+    '<link rel="stylesheet" href="/s.css" data-precedence="default"/>' +
+    '<link rel="stylesheet" href="/s2.css" data-precedence="high" crossorigin="" integrity="is" fetchPriority="low"/>' +
+    '<script src="/x.js" async="" crossorigin="use-credentials" integrity="ix" fetchPriority="low" nonce="n"></script>' +
+    '<script src="/mm.js" type="module" async="" integrity="imm" nonce="n"></script>' +
+    '<link rel="modulepreload" href="/m.js" crossorigin="" integrity="im"/>' +
+    '<link rel="preload" href="/data.json" as="fetch" integrity="id" nonce="n" type="application/json" fetchPriority="high"/>'
 
   it('put a link, a stylesheet or a script into the head, once', async () => {
     const { render } = await mount(<App />)
     await render(<App />)
     expect(elements().sort()).toEqual([
-      'link as="fetch" href="/data.json" rel="preload"',
+      'link as="fetch" fetchpriority="high" href="/data.json" integrity="id" nonce="n" rel="preload" type="application/json"',
       'link as="font" crossorigin="" href="/f.woff2" rel="preload" type="font/woff2"',
       'link as="image" fetchpriority="high" imagesizes="100vw" imagesrcset="a 1x" rel="preload"',
+      'link crossorigin="" data-precedence="high" fetchpriority="low" href="/s2.css" integrity="is" rel="stylesheet"',
+      'link crossorigin="" href="/m.js" integrity="im" rel="modulepreload"',
       'link crossorigin="" href="https://c.example" rel="preconnect"',
       'link data-precedence="default" href="/s.css" rel="stylesheet"',
-      'link data-precedence="high" href="/s2.css" rel="stylesheet"',
-      'link href="/m.js" rel="modulepreload"',
       'link href="https://d.example" rel="dns-prefetch"',
-      'script async="" src="/mm.js" type="module"',
-      'script async="" src="/x.js"',
+      'script async="" crossorigin="use-credentials" fetchpriority="low" integrity="ix" nonce="n" src="/x.js"',
+      'script async="" integrity="imm" nonce="n" src="/mm.js" type="module"',
     ])
   })
 
@@ -444,6 +463,22 @@ describe('on the server', () => {
         </p>,
       ),
     ).toBe('<style data-precedence="p1" data-href="h">.x{}</style><p></p>')
+  })
+
+  it('writes the styles of one precedence as one, after its stylesheets', () => {
+    expect(
+      renderToString(
+        <p>
+          <style href="a" precedence="p1">{'.a{}'}</style>
+          <style href="b" precedence="p2">{'.b{}</style>'}</style>
+          <link rel="stylesheet" href="l.css" precedence="p1" />
+          <style href="c" precedence="p1">{'.c{}'}</style>
+        </p>,
+      ),
+    ).toBe(
+      '<link rel="stylesheet" href="l.css" data-precedence="p1"/><style data-precedence="p1" data-href="a c">.a{}.c{}</style>' +
+        '<style data-precedence="p2" data-href="b">.b{}</\\73 tyle></style><p></p>',
+    )
   })
 
   it('writes it into the head when there is one', async () => {

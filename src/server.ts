@@ -93,14 +93,18 @@ let req: Request | null = null
 interface Head {
   /** The keys of the resources that it has. */
   k: Set<string>
-  /** The HTML of the resources but the stylesheets: 1 what is first, 3 scripts, 4 preloads. */
+  /**
+   * The HTML of the resources but the stylesheets: 0 connections, 1 fonts, 2 images of a high
+   * priority, 3 the import map and the preloads of the scripts that start the client, 4 scripts,
+   * 5 preloads.
+   */
   b: string[]
   /** The `<meta>` of the encoding and of the viewport, which are first of all. */
   f: Out
   /** Every other title, meta and link. */
   e: Out
-  /** The HTML of the stylesheets of each precedence. */
-  s: Map<string, string>
+  /** The stylesheets of each precedence: `l` the HTML of the links, `h` and `c` the `href` and the rules of each `<style>`, which are written as one. */
+  s: Map<string, { l: string; h: string[]; c: Out }>
   /** Where it is written, when a `<head>` is rendered. */
   o?: Out
 }
@@ -108,25 +112,46 @@ interface Head {
 let head: Head | null = null
 /** How many fallbacks are being rendered, one inside the other: their titles, metas and links are not written. (Those of content that turns out not to be ready are, as in React.) */
 let fallbacks = 0
-const newHead = (): Head => ({ k: new Set(), b: ['', '', '', '', ''], s: new Map(), f: out(null), e: out(null) })
+const newHead = (): Head => ({ k: new Set(), b: ['', '', '', '', '', ''], s: new Map(), f: out(null), e: out(null) })
 /** The HTML of what is collected, which is then collected anew. */
 const headHtml = (c: Head, r: Request | null) => {
-  const s = html(r!, c.f) + c.b[1] + [...c.s.values()].join('') + c.b[3] + c.b[4] + html(r!, c.e)
+  const sheets = [...c.s].map(([p, g]) => g.l + (g.h.length ? '<style data-precedence="' + escape(p) + '" data-href="' + escape(g.h.join(' ')) + '">' + g.c.h + '</style>' : ''))
+  const s = html(r!, c.f) + c.b.slice(0, 3).join('') + sheets.join('') + c.b.slice(3).join('') + html(r!, c.e)
   Object.assign(c, newHead(), { k: c.k })
   return s
 }
 
-/** A resource that is rendered, or that `preload` and the like ask for. */
-const collect = (S.rs = (type: string, props: any) => {
+// The order that React writes the attributes in of what `preload` and the like ask for, whatever
+// the order of the options. What is not listed comes first, as it is given: `rel`, `href`, `src`.
+const LINK_ORDER = ['as', 'data-precedence', 'crossOrigin', 'integrity', 'nonce', 'type', 'fetchPriority', 'referrerPolicy', 'imageSrcSet', 'imageSizes', 'media']
+const SCRIPT_ORDER = ['crossOrigin', 'integrity', 'fetchPriority', 'nonce']
+
+/** A resource that is rendered, or with `api`, that `preload` and the like ask for. */
+const collect = (S.rs = (type: string, props: any, api?: any) => {
   const c = head
   const key = resourceKey(type, props)
   if (!c || c.k.has(key)) return !!c
   c.k.add(key)
   const o = out(null)
   const { precedence, rel, as } = props
-  host(o, type, resourceProps(type, props), null, ROOT, '', 0)
-  if (precedence != null) c.s.set(precedence, (c.s.get(precedence) || '') + o.h)
-  else c.b[type === 'script' ? 3 : /^(dns|preco)/.test(rel) || as === 'font' || props.fetchPriority === 'high' ? 1 : 4] += o.h
+  if (precedence != null) {
+    let g = c.s.get(precedence)
+    if (!g) c.s.set(precedence, (g = { l: '', h: [], c: out(null) }))
+    if (type === 'style') {
+      g.h.push(props.href)
+      list(g.c, props.children, null, STYLE, '', 0)
+      return true
+    }
+    o.h = g.l
+  }
+  let p = resourceProps(type, props)
+  if (api) {
+    const order = type === 'script' ? SCRIPT_ORDER : LINK_ORDER
+    p = Object.fromEntries(Object.entries(p).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])))
+  }
+  host(o, type, p, null, ROOT, '', 0)
+  if (precedence != null) c.s.get(precedence)!.l = o.h
+  else c.b[type === 'script' ? 4 : /^(dns|preco)/.test(rel) ? 0 : as === 'font' ? 1 : as === 'image' && props.fetchPriority === 'high' ? 2 : 5] += o.h
   return true
 })
 /** Renders `fallback`, whose titles, metas and links are not for the head. */
@@ -172,6 +197,8 @@ interface Host {
  */
 const RAW: Record<string, number | undefined> = { title: 1, script: 2, style: 3 }
 const ROOT: Host = { svg: false, sel: null, raw: 0, math: false }
+/** Inside of a `<style>`. */
+const STYLE: Host = { ...ROOT, raw: 3 }
 
 const isArray = Array.isArray
 
@@ -202,6 +229,10 @@ const ALIAS = new Map([
   ['autoFocus', 'autofocus'],
   ['crossOrigin', 'crossorigin'],
 ])
+
+/** What a form, or the button that submits it, says about how it is sent: not written when its action is a function. */
+const FORM_HOW = /^(?:encType|method|target)$/
+const SUBMIT_HOW = /^(?:name|formEncType|formMethod|formTarget)$/
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' }
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ESCAPES[c])
@@ -264,8 +295,15 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
   const value = control ? (props.value ?? props.defaultValue) : null
   const option = type === 'option'
   let html = '<' + type
+  // An action that is a function is run by the client. Until that has taken the form over, the
+  // browser must not send it anywhere, so it gets what React writes: an address that only throws.
+  // What says how to send it is left out, as in React.
+  const action = type === 'form' ? 'action' : input || type === 'button' ? 'formAction' : ''
+  const acts = action && typeof props[action] === 'function'
   for (const k in props)
-    if (!(control && k === 'value') && !(input && k === 'checked') && !(option && k === 'selected')) html += attr(k, props[k], svg, custom)
+    if (!(control && k === 'value') && !(input && k === 'checked') && !(option && k === 'selected') && !(acts && (type === 'form' ? FORM_HOW : SUBMIT_HOW).test(k)))
+      html += attr(k, props[k], svg, custom)
+  if (acts) html += attr(action, "javascript:throw new Error('React form unexpectedly submitted.')", false, false)
   if (input) {
     if (props.checked ?? props.defaultChecked) html += ' checked=""'
     html += attr('value', value, false, false)
@@ -538,6 +576,10 @@ export interface RenderToReadableStreamOptions {
   bootstrapModules?: (string | BootstrapScript)[]
   /** The `nonce` of these scripts, for a Content Security Policy. */
   nonce?: string
+  /** Written as a `<script type="importmap">`, ahead of every script. */
+  importMap?: { imports?: Record<string, string>; scopes?: Record<string, Record<string, string>> }
+  /** What the stream is put into, when that is not HTML: the namespace of SVG or of MathML. */
+  namespaceURI?: string
 }
 
 export interface BootstrapScript {
@@ -577,16 +619,26 @@ const waiting = (o: Out): boolean => o.p.some((x) => typeof x !== 'string' && ('
  * of the browser puts in place of the fallback (Declarative Partial Updates).
  */
 export function renderToReadableStream(children: ReactNode, options: RenderToReadableStreamOptions = {}): Promise<RiakutoReadableStream> {
-  const { identifierPrefix = '', signal, onError = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce } = options
+  const { identifierPrefix = '', signal, onError = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce, importMap, namespaceURI = '' } = options
   const id = ids(identifierPrefix)
-  /** The scripts that start the client, which follow the shell. */
-  const bootstrap = () => {
+  /**
+   * The scripts that start the client, which follow the shell. With `c`, what the head has for
+   * them instead, so that they are loaded while the shell is: the import map and their preloads.
+   */
+  const bootstrap = (c?: Head) => {
     const o = out(null)
     const script = (x: string | BootstrapScript, type?: string) => {
-      const { src, integrity, crossOrigin } = typeof x === 'string' ? ({ src: x } as BootstrapScript) : x
-      host(o, 'script', { type, src, nonce, integrity, crossOrigin: crossOrigin === 'use-credentials' ? crossOrigin : crossOrigin == null ? crossOrigin : '', async: true }, null, ROOT, '', 0)
+      const { src, integrity, crossOrigin: co } = typeof x === 'string' ? ({ src: x } as BootstrapScript) : x
+      const crossOrigin = co === 'use-credentials' ? co : co == null ? co : ''
+      if (!c) host(o, 'script', { type, src, nonce, integrity, crossOrigin, async: true }, null, ROOT, '', 0)
+      else {
+        const rel = type ? 'modulepreload' : 'preload'
+        // The page does not get another preload for it, when `preload` asks for one.
+        c.k.add(resourceKey('link', { rel, href: src }))
+        host(o, 'link', { rel, as: type ? undefined : 'script', fetchPriority: 'low', nonce, href: src, integrity, crossOrigin }, null, ROOT, '', 0)
+      }
     }
-    if (bootstrapScriptContent) host(o, 'script', { nonce, children: bootstrapScriptContent }, null, ROOT, '', 0)
+    if (c ? importMap : bootstrapScriptContent) host(o, 'script', c ? { type: 'importmap', children: JSON.stringify(importMap) } : { nonce, children: bootstrapScriptContent }, null, ROOT, '', 0)
     bootstrapScripts.forEach((x) => script(x))
     bootstrapModules.forEach((x) => script(x, 'module'))
     return o.h
@@ -731,8 +783,10 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
   }
   if (signal) signal.aborted ? queueMicrotask(abort) : signal.addEventListener('abort', abort, { once: true })
 
+  r.c.b[3] = bootstrap(r.c)
   // The first pass is a task of the shell that was pinged.
-  r.pinged.push({ f: list, c: children, parent: null, h: ROOT, o: r.o, id, z: 0, t: null })
+  const h: Host = /svg$/.test(namespaceURI) ? { ...ROOT, svg: true } : /MathML$/.test(namespaceURI) ? { ...ROOT, math: true } : ROOT
+  r.pinged.push({ f: list, c: children, parent: null, h, o: r.o, id, z: 0, t: null })
   r.work()
   return promise
 }

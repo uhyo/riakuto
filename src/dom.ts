@@ -9,7 +9,7 @@
  * `busy` tells whether a DOM event still has handlers to run, and `fl` (set by the reconciler)
  * renders synchronous updates in a microtask: see `fire`.
  * `rs` (set by the server renderer) takes what a document needs once, see `acquire`, and returns
- * true, while the server is rendering.
+ * true, while the server is rendering. `api`: it is asked for by `preload` or the like, not rendered.
  * `vi` and `vt` are set by transition.ts, which is only in a bundle that uses `<ViewTransition>`.
  * `vi` makes what a `<ViewTransition>` with these props gives to its `ref` and its events. `vt` is
  * given a commit that is not urgent: the container of the root, the root fiber that is committed,
@@ -20,7 +20,7 @@ export const S: {
   ev: number
   on: ((e: Event) => void) | null
   w: ((type: any) => any) | null
-  rs: ((type: string, props: any) => boolean) | null
+  rs: ((type: string, props: any, api?: any) => boolean) | null
   vi: ((props: any) => any) | null
   vt: ((container: any, finished: any, commit: () => void) => (() => void) | void) | null
   busy: () => boolean
@@ -137,7 +137,8 @@ export const acquire = (type: string, props: any, at: any) => {
   if (!n) {
     const all: any[] =
       sheet || type === 'script' ? [...root.querySelectorAll(sheet ? 'link[rel=stylesheet][data-precedence],style[data-precedence]' : 'script[async]')] : []
-    n = all.find((o) => (o.getAttribute('href') ?? o.dataset.href ?? o.getAttribute('src')) === (props.href ?? props.src))
+    // The server writes the styles of one precedence as one element, which has the `href` of each.
+    n = all.find((o) => (o.dataset.href ? o.dataset.href.split(' ') : [o.getAttribute('href') ?? o.getAttribute('src')]).includes(props.href ?? props.src))
     if (!n) {
       n = doc.createElement(type)
       updateProps(n, {}, resourceProps(type, props))
@@ -153,7 +154,10 @@ export const acquire = (type: string, props: any, at: any) => {
         else (root.head || root).prepend(n)
         // One that does not apply to this screen is not waited for.
         if (type === 'link' && !(props.media && typeof matchMedia === 'function' && !matchMedia(props.media).matches))
-          n._w = new Promise((resolve) => (n.onload = n.onerror = resolve)).then(() => (n._w = 0))
+          n._w = new Promise((resolve) => {
+            n.onload = n.onerror = resolve
+            setTimeout(resolve, 6e4) // as in React, a minute is the longest that a commit waits for it
+          }).then(() => (n._w = 0))
       } else doc.head.append(n)
     }
     known.set(key, n)
@@ -231,9 +235,9 @@ const fire = (node: any, e: any, id: string, k: string) => {
   S.ev = 1 // updates inside DOM event handlers are synchronous-priority
   if (e[k] === undefined) {
     e[k] = 0
-    for (const n of [...e.composedPath(), ...(e._x || [])]) {
+    for (const n of [...e.composedPath().filter((n: any) => k === '_c' || e.bubbles || n === e.target), ...(e._x || [])]) {
       const l = n._l
-      if (l && (l[id] || l[id + '@']) && (k === '_c' || e.bubbles || n === e.target)) e[k]++
+      if (l && (l[id] || l[id + '@'])) e[k]++
     }
     open.push([e, k])
   }
@@ -250,8 +254,14 @@ const fire = (node: any, e: any, id: string, k: string) => {
     if (e.cancelBubble || (!e.composed && node.getRootNode().host)) restore(e)
   }
 }
-function proxy(this: any, e: Event) {
-  fire(this, e, e.type, '_n')
+/** Whether `a` is `n` or inside of it, where what is in a portal is inside of the React parent of the portal. */
+const inside = (n: any, a: any) => {
+  for (; a; a = a._o || a.parentNode || a.host) if (a === n) return true
+}
+/** `mouseenter` and `mouseleave`: not for an element whose portal the pointer comes from or goes to. */
+const HOVER = /^mouse[el]/
+function proxy(this: any, e: any) {
+  if (!(HOVER.test(e.type) && inside(this, e.relatedTarget))) fire(this, e, e.type, '_n')
 }
 function proxyCapture(this: any, e: Event) {
   fire(this, e, e.type + '!', '_c')
@@ -264,6 +274,11 @@ function proxyCapture(this: any, e: Event) {
 // from the inside out. It calls their capture handlers itself and leaves `up` on the portal's
 // container, which calls the others when the event bubbles out of the portal. The DOM path is
 // served by the native listeners as always.
+// `mouseenter` and `mouseleave` are sent to each element that is entered or left, and neither
+// bubble nor have capture handlers in React. The one that is sent to a top-level node of a portal
+// is passed on to the React ancestors that the pointer enters or leaves with it: `down` calls
+// those that are entered, from the outside in, and `up`, here on the node itself, those that are
+// left, after the node's own.
 const types = new Set<string>()
 const docs = new Set<any>()
 export const adopt = (node: any, owner: any) => {
@@ -286,23 +301,30 @@ const pass = (n: any, e: any, id: string, k: string) => {
 const down = (e: any) => {
   const path = e.composedPath()
   const x: any[] = (e._x = [])
+  const type = e.type
+  const hover = HOVER.test(type)
+  const leave = type[5] === 'l'
   path.forEach((n: any, i: number) => {
-    if (n._o) {
-      path[i + 1].addEventListener(e.type, up)
-      for (n = n._o; n && !path.includes(n); n = n._o || n.parentNode || n.host) x.push(n)
+    if (n._o && !(hover && i)) {
+      ;(hover ? n : path[i + 1]).addEventListener(type, up)
+      for (n = n._o; n && !path.includes(n); n = n._o || n.parentNode || n.host) if (!(hover && inside(n, e.relatedTarget))) x.push(n)
     }
   })
-  for (let i = x.length; i--; ) pass(x[i], e, e.type + '!', '_c')
+  if (!(hover && leave)) {
+    for (let i = x.length; i--; ) pass(x[i], e, hover ? type : type + '!', hover ? '_n' : '_c')
+    // Nothing is left to call for an event that does not bubble.
+    if (!e.bubbles) e._x = []
+  }
 }
 // It stays on the container, so it can be called for any event, and by several containers for one.
 const up = (e: any) => {
-  if (e.bubbles) for (const n of e._x || []) pass(n, e, e.type, '_n')
+  for (const n of e._x || []) pass(n, e, e.type, '_n')
   e._x = []
 }
 
 function setProp(node: any, key: string, value: any, old: any) {
   const custom = node.localName.includes('-')
-  if (key === 'children' || key === 'key' || key === 'ref' || key === '$f' || key === 'is') return
+  if (key === 'children' || key === 'key' || key === 'ref' || key === '$f' || key === 'is' || /^suppress/.test(key)) return
   if (key === 'style') {
     const s = node.style
     if (typeof value === 'string') s.cssText = value
@@ -385,8 +407,8 @@ function setProp(node: any, key: string, value: any, old: any) {
       } catch {}
     }
     // aria-* and data-* keep "true"/"false" as strings, and so do spellCheck and focusable, which
-    // unlike draggable and contentEditable are not set through a property.
-    const dashed = key[4] === '-' || /^spellC|^focusa/.test(key)
+    // unlike draggable are not set through a property, and contentEditable where it is not one (jsdom).
+    const dashed = key[4] === '-' || /^spellC|^focusa|^contentE/.test(key)
     if (value == null || (value === false && !dashed) || typeof value === 'function') node.removeAttribute(key)
     else node.setAttribute(key, value === true && !dashed ? '' : value)
   }

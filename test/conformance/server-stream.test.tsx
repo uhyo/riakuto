@@ -5,6 +5,7 @@
 // with a `<template for>`; see test/stream.test.tsx.)
 import { Writable } from 'node:stream'
 import { Suspense, use, useId, type ReactNode } from 'react'
+import { preload, preloadModule } from 'react-dom'
 import * as server from 'react-dom/server'
 import { renderToPipeableStream, renderToReadableStream, renderToStaticMarkup, renderToString, version } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -20,8 +21,8 @@ const later = <T,>(value: T, ms = 5) => new Promise<T>((r) => setTimeout(() => r
 const tick = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms))
 /** In development, React describes on the template why the content is missing. */
 const plain = (html: string) => html.replace(/<template[^>]*>/g, '<template>')
-/** React also asks for the bootstrap scripts ahead of time, and gives the first of them an id. */
-const scripts = (html: string) => html.replace(/<link rel="(?:module)?preload"[^>]*>/g, '').replace(' id="_R_"', '')
+/** React gives the first of the bootstrap scripts an id. */
+const scripts = (html: string) => html.replace(' id="_R_"', '')
 
 /** A destination that keeps what it is sent. `slow`: it asks the stream to wait after every chunk. */
 function sink(slow = false) {
@@ -248,7 +249,10 @@ describe('renderToPipeableStream', () => {
       nonce: 'N',
     })
     expect(scripts(await html)).toBe(
-      '<div>x</div><script nonce="N">var a = "</\\u0073cript>"</script><script src="/a.js" nonce="N" async=""></script>' +
+      '<link rel="preload" as="script" fetchPriority="low" nonce="N" href="/a.js"/>' +
+        '<link rel="preload" as="script" fetchPriority="low" nonce="N" href="/b.js" integrity="sha" crossorigin=""/>' +
+        '<link rel="modulepreload" fetchPriority="low" nonce="N" href="/m.js"/>' +
+        '<div>x</div><script nonce="N">var a = "</\\u0073cript>"</script><script src="/a.js" nonce="N" async=""></script>' +
         '<script src="/b.js" nonce="N" integrity="sha" crossorigin="" async=""></script><script type="module" src="/m.js" nonce="N" async=""></script>',
     )
   })
@@ -265,7 +269,8 @@ describe('renderToPipeableStream', () => {
     expect(await pipe(page).html).toBe('<!DOCTYPE html><html><head><title>t</title></head><body>x</body></html>')
     const { html } = pipe(page, 'onShellReady', { bootstrapScripts: ['/a.js'], bootstrapModules: [{ src: '/m.js', crossOrigin: 'use-credentials' }] })
     expect(scripts(await html)).toBe(
-      '<!DOCTYPE html><html><head><title>t</title></head><body>x<script src="/a.js" async=""></script>' +
+      '<!DOCTYPE html><html><head><link rel="preload" as="script" fetchPriority="low" href="/a.js"/>' +
+        '<link rel="modulepreload" fetchPriority="low" href="/m.js" crossorigin="use-credentials"/><title>t</title></head><body>x<script src="/a.js" async=""></script>' +
         '<script type="module" src="/m.js" crossorigin="use-credentials" async=""></script></body></html>',
     )
   })
@@ -288,7 +293,54 @@ describe('renderToReadableStream', () => {
 
   it('sends the bootstrap scripts after the shell', async () => {
     const stream = await renderToReadableStream(<div>x</div>, { bootstrapModules: ['/m.js'], bootstrapScriptContent: 'go()' })
-    expect(scripts(await read(stream))).toBe('<div>x</div><script>go()</script><script type="module" src="/m.js" async=""></script>')
+    expect(scripts(await read(stream))).toBe(
+      '<link rel="modulepreload" fetchPriority="low" href="/m.js"/><div>x</div><script>go()</script><script type="module" src="/m.js" async=""></script>',
+    )
+  })
+
+  it('preloads a bootstrap script once, also when a component asks for it', async () => {
+    const App = () => {
+      preloadModule('/m.js')
+      preload('/a.js', { as: 'script' })
+      return <p>x</p>
+    }
+    const stream = await renderToReadableStream(<App />, { bootstrapScripts: ['/a.js'], bootstrapModules: ['/m.js'] })
+    expect(scripts(await read(stream))).toBe(
+      '<link rel="preload" as="script" fetchPriority="low" href="/a.js"/><link rel="modulepreload" fetchPriority="low" href="/m.js"/>' +
+        '<p>x</p><script src="/a.js" async=""></script><script type="module" src="/m.js" async=""></script>',
+    )
+  })
+
+  it('writes the import map ahead of the scripts', async () => {
+    const page = (
+      <html>
+        <head>
+          <link rel="stylesheet" href="a.css" precedence="p" />
+        </head>
+        <body>
+          <script async src="/s.js" />x
+        </body>
+      </html>
+    )
+    const stream = await renderToReadableStream(page, { importMap: { imports: { a: '/a.js</script>' } }, bootstrapModules: ['/m.js'] })
+    expect(scripts(await read(stream))).toBe(
+      '<!DOCTYPE html><html><head><link rel="stylesheet" href="a.css" data-precedence="p"/>' +
+        '<script type="importmap">{"imports":{"a":"/a.js</\\u0073cript>"}}</script><link rel="modulepreload" fetchPriority="low" href="/m.js"/>' +
+        '<script async="" src="/s.js"></script></head><body>x<script type="module" src="/m.js" async=""></script></body></html>',
+    )
+  })
+
+  it('renders for the namespace that it is given', async () => {
+    const shapes = (
+      <>
+        <circle className="c" strokeWidth={2} />
+        <Suspense fallback="f">
+          <g />
+        </Suspense>
+      </>
+    )
+    const svg = await renderToReadableStream(shapes, { namespaceURI: 'http://www.w3.org/2000/svg' })
+    expect(await read(svg)).toBe('<circle class="c" stroke-width="2"></circle><!--$--><g></g><!--/$-->')
   })
 
   it('tells onError where the error was thrown', async () => {

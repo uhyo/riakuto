@@ -16,7 +16,8 @@ import {
 } from 'react'
 import { hydrateRoot, type Root } from 'react-dom/client'
 import { renderToReadableStream, renderToString } from 'react-dom/server'
-import { afterEach, describe, expect, it } from 'vitest'
+import { format } from 'node:util'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, click, deferred, quiet, type as typeInto } from './util'
 
 const mounted: { root: Root; c: HTMLElement }[] = []
@@ -190,6 +191,73 @@ describe('markup that is not what the client renders', () => {
     }
   })
 
+  describe('in its attributes', () => {
+    let errors: string[] = []
+    beforeEach(() => {
+      errors = []
+      vi.spyOn(console, 'error').mockImplementation((...args: any[]) => void errors.push(format(...args)))
+    })
+    afterEach(() => void vi.restoreAllMocks())
+
+    it('keeps the attributes of the server, and warns about those that differ', async () => {
+      const { c, render } = await hydrate(
+        <p className="b" title="q" onClick={() => {}}>
+          t
+        </p>,
+        <p className="a" id="x">
+          t
+        </p>,
+      )
+      expect(c.innerHTML).toBe('<p class="a" id="x">t</p>')
+      expect(errors.length).toBe(1)
+      expect(errors[0]).toMatch(/^A tree hydrated but some attributes of the server rendered HTML didn't match the client properties\. This won't be patched up\./)
+      expect(errors[0]).toContain('https://react.dev/link/hydration-mismatch')
+      for (const line of ['+ className="b"', '- className="a"', '+ title="q"', '- id="x"'])
+        expect(errors[0].replace(/class=/g, 'className=').replace(/ +/g, ' ')).toContain(line)
+      // From then on, the element is updated as always.
+      await render(<p className="c">t</p>)
+      expect(c.innerHTML).toBe('<p class="c" id="x">t</p>')
+    })
+
+    it('does not warn about attributes that are the same', async () => {
+      const page = (
+        <form noValidate onSubmit={() => {}}>
+          <label htmlFor="i" className="l" style={{ marginTop: 4, color: 'red' }}>
+            name
+          </label>
+          <input id="i" defaultValue="v" maxLength={5} readOnly tabIndex={0} aria-hidden={false} spellCheck={false} />
+          <input type="checkbox" defaultChecked disabled />
+          <textarea defaultValue="t" rows={3} />
+          <svg viewBox="0 0 1 1" className="s">
+            <circle strokeWidth={2} />
+          </svg>
+          <img src="/i.png" width={10} draggable alt="" />
+        </form>
+      )
+      await hydrate(page)
+      expect(errors).toEqual([])
+    })
+
+    it('keeps the text and the attributes of an element with suppressHydrationWarning, without a warning', async () => {
+      const { c, render } = await hydrate(
+        <p className="b" suppressHydrationWarning>
+          client
+        </p>,
+        <p className="a" suppressHydrationWarning>
+          server
+        </p>,
+      )
+      expect(c.innerHTML).toBe('<p class="a">server</p>')
+      expect(errors).toEqual([])
+      await render(
+        <p className="c" suppressHydrationWarning>
+          next
+        </p>,
+      )
+      expect(c.innerHTML).toBe('<p class="c">next</p>')
+    })
+  })
+
   it('ends up as what the client renders when the container is empty', async () => {
     const restore = quiet()
     try {
@@ -313,6 +381,29 @@ describe('useSyncExternalStore', () => {
       listeners.forEach((l) => l())
     })
     expect(p!.textContent).toBe('changed')
+  })
+})
+
+describe('useSyncExternalStore without a server snapshot', () => {
+  const Show = () => <p>{useSyncExternalStore(() => () => {}, () => 'client')}</p>
+
+  it('fails the render of the server', () => {
+    expect(() => renderToString(<Show />)).toThrow('Missing getServerSnapshot')
+  })
+
+  it('is left to the client by a boundary', async () => {
+    const App = () => (
+      <Suspense fallback={<i>wait</i>}>
+        <Show />
+      </Suspense>
+    )
+    const restore = quiet()
+    const html = renderToString(<App />)
+    expect(html.replace(/<template[^>]*>/, '<template>')).toBe('<!--$!--><template></template><i>wait</i><!--/$-->')
+    const c = serve(html)
+    await hydrateIn(c, <App />)
+    restore()
+    expect(c.textContent).toBe('client')
   })
 })
 
