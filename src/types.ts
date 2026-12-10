@@ -123,6 +123,51 @@ export interface ActivityProps {
   mode?: 'hidden' | 'visible' | undefined
   name?: string | undefined
 }
+/** A part of a view transition, as the browser draws it: `::view-transition-old(name)` and the like. */
+export interface ViewTransitionPseudoElement {
+  animate(keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions): Animation
+  getAnimations(): Animation[]
+  getComputedStyle(): CSSStyleDeclaration
+}
+/** What the `ref` and the events of a `<ViewTransition>` are given. */
+export interface ViewTransitionInstance {
+  /** The `view-transition-name` of its first element: the `name` it was given, or one of its own. */
+  name: string
+  group: ViewTransitionPseudoElement
+  imagePair: ViewTransitionPseudoElement
+  old: ViewTransitionPseudoElement
+  new: ViewTransitionPseudoElement
+}
+/** A `view-transition-class`, or one for each type of transition (`addTransitionType`), and a `default`. */
+export type ViewTransitionClassPerType = Record<'default' | (string & {}), 'none' | 'auto' | (string & {})>
+export type ViewTransitionClass = ViewTransitionClassPerType | ViewTransitionClassPerType[string]
+type ViewTransitionEvent = (instance: ViewTransitionInstance, types: Array<string>) => void | (() => void)
+export interface ViewTransitionProps {
+  children?: ReactNode | undefined
+  /**
+   * The `view-transition-name` of the element in it. More than one element get `name`, `name_1`,
+   * `name_2`, and so on. Default: `'auto'`, a name of its own. With a name, it is shared with a
+   * `<ViewTransition>` of that name that is removed in the same commit.
+   */
+  name?: 'auto' | (string & {}) | undefined
+  /** The `view-transition-class` of its elements. `'none'` in any of the four below: no animation of that kind. */
+  default?: ViewTransitionClass | undefined
+  /** The class when it is new: the outermost in content that is added, with no element around it. */
+  enter?: ViewTransitionClass | undefined
+  /** The class when it goes: the outermost in content that is removed, with no element around it. */
+  exit?: ViewTransitionClass | undefined
+  /** The class when something inside of it changes, or it moves or has another size. */
+  update?: ViewTransitionClass | undefined
+  /** The class when it takes the place of one with the same `name`, or is the one that is replaced. */
+  share?: ViewTransitionClass | undefined
+  /** Called when the animation is about to start. What it returns is called when it has finished. */
+  onEnter?: ViewTransitionEvent
+  onExit?: ViewTransitionEvent
+  onUpdate?: ViewTransitionEvent
+  /** Called on the one that is replaced. */
+  onShare?: ViewTransitionEvent
+  ref?: Ref<ViewTransitionInstance> | undefined
+}
 export interface ErrorBoundaryProps {
   children?: ReactNode | undefined
   /**

@@ -5,11 +5,12 @@ import { gzipSync, brotliCompressSync } from 'node:zlib'
 
 /** Gzip budgets in bytes. Raise one deliberately, in the same change that needs it. */
 const entries = [
-  { name: 'riakuto', file: 'src/index.ts', budget: 12750 },
-  // What an application that does not call hydrateRoot gets: a bundler leaves src/hydrate.ts out.
-  { name: 'riakuto, no hydrateRoot', file: 'src/index.ts', budget: 11650, without: /[\\/]src[\\/]hydrate\.ts$/ },
+  { name: 'riakuto', file: 'src/index.ts', budget: 15000 },
+  // What an application gets that does not call hydrateRoot and has no <ViewTransition>: a bundler
+  // leaves src/hydrate.ts and src/transition.ts out.
+  { name: 'riakuto, no hydrateRoot or ViewTransition', file: 'src/index.ts', budget: 11800, without: /[\\/]src[\\/](hydrate|transition)\.ts$/ },
   // Everything an app aliased to riakuto/compat loads: react + react-dom + react-dom/client + jsx-runtime.
-  { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 14850 },
+  { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 17100 },
 ]
 
 /** Leaves a module out, as tree shaking does when nothing of it is used. */
@@ -42,7 +43,7 @@ for (const { name, file, budget, without } of entries) {
   const dev = Object.values(out.metafile.outputs).reduce((n, o) => n + (o.inputs['src/dev.ts']?.bytesInOutput ?? 0), 0)
   failed ||= over || dev > 0
   console.log(
-    `${name.padEnd(24)} min: ${kb(code.length)}  gzip: ${kb(gzip)}  brotli: ${kb(brotliCompressSync(code).length)}` +
+    `${name.padEnd(42)} min: ${kb(code.length)}  gzip: ${kb(gzip)}  brotli: ${kb(brotliCompressSync(code).length)}` +
       (check ? `  budget: ${kb(budget)} ${over ? 'EXCEEDED' : 'ok'}` : '') +
       (dev ? `  ${dev} bytes of src/dev.ts are in it` : ''),
   )

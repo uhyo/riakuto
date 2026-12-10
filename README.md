@@ -2,8 +2,9 @@
 
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
-- **Small.** The whole library (core, DOM renderer, hooks, actions, hydration) is about **12.4 kB** min+gzip, and
-  **11.3 kB** in an application that does not hydrate (`npm run size`).
+- **Small.** The whole library (core, DOM renderer, hooks, actions, hydration, view transitions) is about
+  **14.6 kB** min+gzip, and **11.5 kB** in an application that does not hydrate and has no `<ViewTransition>`
+  (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
 - **Async React first.** `use`, Suspense, async transitions, `useOptimistic`, `useActionState` and form actions
@@ -40,6 +41,7 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Concurrent rendering: time slicing, interruption, lanes, update rebasing, `startTransition`, `useTransition`, `useDeferredValue` | ✅ |
 | Suspense with `use(promise)`; hidden-not-unmounted content when an urgent update suspends; sibling pre-rendering | ✅ |
 | `<Activity>`: hidden content keeps its state, loses its effects, and is rendered when nothing else is left to do | ✅ |
+| `<ViewTransition>` and `addTransitionType`: what a transition changes is animated by the browser | ✅ |
 | Async transitions (actions), `useOptimistic`, `useActionState`, `<form action>`, `formAction`, `useFormStatus` | ✅ |
 | Form controls: controlled and uncontrolled inputs, radio groups, `<select>`, `defaultValue`, form reset | ✅ |
 | Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
@@ -210,6 +212,51 @@ Not there yet: Server Components.
 - **On the server**, hidden content is not rendered, and the client renders it after hydrating. Visible content
   is written between the comments `<!--&-->` and `<!--/&-->`, as React writes it; riakuto hydrates it together with
   what is around it (React can hydrate each `<Activity>` on its own).
+
+## View transitions
+
+```tsx
+import { ViewTransition, startTransition } from 'riakuto'
+
+<ViewTransition>
+  <img src={photo.src} />
+</ViewTransition>
+
+startTransition(() => setPhoto(next)) // the picture cross-fades
+```
+
+`<ViewTransition>` animates what changes inside of it with the
+[View Transitions](https://developer.mozilla.org/docs/Web/API/View_Transition_API) of the browser, as in React.
+It renders its children and nothing else. The commit of a change that is not urgent (`startTransition`,
+`useDeferredValue`, a `<Suspense>` boundary that gets its content, an `<Activity>` that is shown) is made inside
+`document.startViewTransition`, and the elements in each `<ViewTransition>` have a `view-transition-name` while the
+browser takes its pictures of the page before and after. An urgent update is never animated.
+
+- **Enter and exit.** A `<ViewTransition>` that is added or removed, or is the outermost in what is, with no element
+  around it: `<ViewTransition><div/></ViewTransition>` enters, the one in `<div><ViewTransition/></div>` does not.
+- **Update.** One that stays is animated when the DOM changes inside of it, or when it is somewhere else or of
+  another size after the commit, so the rows of a list that is sorted slide to their places. One that is left as it
+  was is not animated, and neither is the rest of the page, which stays live below the animations.
+- **Share.** `name="..."` gives the elements that name (two elements get `name` and `name_1`). When one with a name
+  is removed and another one with that name is added by the same commit, the browser morphs one into the other.
+- **Classes.** `default`, and `enter`, `exit`, `update` and `share` for each of those, set the
+  `view-transition-class` to style the animation with (`::view-transition-old(.slide)`). `"none"` turns that
+  animation off. Each takes an object in place of a string, to choose by the type of the transition:
+  `addTransitionType('back')` inside `startTransition`, and `enter={{ default: 'slide-in', back: 'slide-back' }}`.
+  The types are also passed to `startViewTransition`, for `:active-view-transition-type(back)` in CSS.
+- **Events.** `onEnter`, `onExit`, `onUpdate` and `onShare` are called when the animation is about to start, with
+  the types and with what the `ref` is given: `{ name, group, imagePair, old, new }`, where the last four have
+  `animate()` for the pseudo-element. A function that the handler returns is called when the animations have finished.
+- **One at a time.** A commit that would start a view transition waits until the one before has finished. An urgent
+  update does not wait: the commit that is waiting is made with it, without its animation.
+- Where the browser has no view transitions, the commits are made as always and no event is called. The server
+  renders the children. The elements keep the `style` that they are given; an inline element is `inline-block`
+  while it has its name, since an inline box cannot have one.
+
+It is in a module of its own (about 2 kB), which an application that has no `<ViewTransition>` is without.
+
+Differences from React: no warning for two with the same name, no `<ViewTransition>` attributes in a streamed
+page, and the types of a transition go to the next view transition that starts, whichever transition it is for.
 
 ## The head: metadata, stylesheets and preloading
 
@@ -477,7 +524,6 @@ Known gaps in compat. The first is pinned by a test that must fail until the gap
 ## Not implemented yet
 
 - Server Components
-- `<ViewTransition>`
 
 ## Development
 
@@ -503,7 +549,8 @@ npm run test:browser  # real clicks, typing and a streamed page in Chromium (onc
 
 `npm run test:browser` runs `test/browser/app.tsx` in Chromium, again on both React and riakuto/compat, for what
 jsdom cannot show: a browser runs microtasks between the listeners of one event (which is what update batching has
-to get right), and it moves the caret when a value is written. It then streams `test/fixtures/stream-page.tsx` to
+to get right), it moves the caret when a value is written, and it has view transitions, which a `<ViewTransition>`
+has to start and to leave no trace of. It then streams `test/fixtures/stream-page.tsx` to
 Chromium over HTTP, one Suspense boundary at a time, and checks the document in between and at the end, where it
 must be the one that the browser builds from the same page sent complete. Last, the page gets a script that
 hydrates it, while it is streaming and after it has loaded: the client has to take over every node, and build none.
@@ -523,6 +570,7 @@ on React and fail on riakuto, so closing the gap turns the suite red until the m
 
 Source layout: `src/core.ts` (reconciler, scheduler, hooks), `src/dom.ts` (DOM props and events),
 `src/element.ts` (elements and component wrappers), `src/form.ts` (form actions), `src/resource.ts` (`preload` and the like; what goes into the head is in `src/dom.ts`), `src/server.ts` (`renderToString`, `renderToStaticMarkup`, `renderToReadableStream`), `src/hydrate.ts` (`hydrateRoot`: the reconciler
-asks it for the nodes of the server's markup, through the `Hydration` interface in `src/core.ts`), `src/types.ts` (public types of the
+asks it for the nodes of the server's markup, through the `Hydration` interface in `src/core.ts`), `src/transition.ts`
+(`<ViewTransition>`: it is given the commits that are not urgent, and makes them in a view transition), `src/types.ts` (public types of the
 core API), `src/dom-types.ts` (JSX elements, attributes and events), `src/compat/` (the React aliases
 and the class component shim).

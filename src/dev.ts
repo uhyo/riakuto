@@ -3,7 +3,7 @@
 // in a production bundle: `npm run size:check` fails if a byte of it is.
 //
 // The wording follows React's, so that a search for a message finds what has been written about it.
-import { ELEMENT, MEMO, PORTAL, Suspense, Activity } from './element'
+import { ELEMENT, MEMO, PORTAL, Suspense, Activity, VIEW_TRANSITION } from './element'
 
 const seen = new Set<string>()
 /** Each message is written once, with `console.error` as in React. */
@@ -43,7 +43,7 @@ const componentOf = (f: FiberLike | null) => {
 export const componentStack = (f: FiberLike | null, host: number) => {
   let stack = ''
   for (; f; f = f.parent) {
-    const name = f.tag === host ? f.type : f.type === Suspense ? 'Suspense' : f.type === Activity ? 'Activity' : nameOfType(f.type)
+    const name = f.tag === host ? f.type : f.type === Suspense ? 'Suspense' : f.type === Activity ? 'Activity' : f.type === VIEW_TRANSITION ? 'ViewTransition' : nameOfType(f.type)
     if (name) stack += '\n    at ' + name
   }
   return stack

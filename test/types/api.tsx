@@ -1,5 +1,7 @@
 // Signatures of hooks and top-level APIs.
 import {
+  ViewTransition,
+  addTransitionType,
   Children,
   ErrorBoundary,
   Fragment,
@@ -270,6 +272,25 @@ function Components() {
         <i />
       </Activity>
       <Activity>text</Activity>
+      <ViewTransition
+        name="hero"
+        default="plain"
+        enter={{ default: 'in', back: 'none' }}
+        exit="auto"
+        ref={(instance) => void (instance && is<string>()(instance.name))}
+        onEnter={(instance, types) => {
+          const animation = instance.new.animate({ opacity: [0, 1] }, 200)
+          is<string[]>()(types)
+          addTransitionType('back')
+          return () => animation.cancel()
+        }}
+        onShare={(instance) => void instance.group.getAnimations()}
+      >
+        <i />
+      </ViewTransition>
+      <ViewTransition>text</ViewTransition>
+      {/* @ts-expect-error a class is a string, or one for each type */}
+      <ViewTransition update={1} />
       {/* @ts-expect-error not a mode */}
       <Activity mode="shown" />
       <Suspense fallback={<i>…</i>}>

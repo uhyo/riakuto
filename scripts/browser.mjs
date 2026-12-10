@@ -84,6 +84,20 @@ async function run(page, name) {
   await page.selectOption('#select-delegated', 'b')
   got.selectDelegated = await value('select-delegated')
   got.state = JSON.parse(await text('state'))
+
+  // A transition is animated by a view transition of the browser: one <ViewTransition> changes,
+  // one stays as it is, one is new. When the animations have finished, no element has a name left.
+  const settled = () =>
+    page.waitForFunction(() => !document.querySelector('[style*=view-transition-name]') && !document.getAnimations().length)
+  await page.click('#vt-go')
+  await page.waitForFunction(() => window.report.vtEntered)
+  got.transition = await page.evaluate(() => window.report.vt)
+  await settled()
+  await page.click('#vt-go')
+  await page.waitForFunction(() => window.report.vtExited)
+  got.transitionBack = await page.evaluate(() => window.report.vt)
+  await settled()
+  got.transitionResult = [await text('vt-count'), await page.$('#vt-new')]
   return got
 }
 
@@ -100,6 +114,20 @@ const expected = {
   selectLocked: 'a',
   selectDelegated: 'b',
   state: { text: 'aXYbcd', n: 1.05, delegated: 'hey', choice: 'b' },
+  transition: {
+    // The one that stays as it is has no new picture, and its old one is hidden.
+    pictures: ['::view-transition-new(vt-count)', '::view-transition-new(vt-new)', '::view-transition-old(vt-count)', '::view-transition-old(vt-same)'],
+    names: ['vt-count', ''],
+    page: 'none',
+    text: '1',
+  },
+  transitionBack: {
+    pictures: ['::view-transition-new(vt-count)', '::view-transition-old(vt-count)', '::view-transition-old(vt-new)', '::view-transition-old(vt-same)'],
+    names: ['vt-count', ''],
+    page: 'none',
+    text: '2',
+  },
+  transitionResult: ['2', null],
 }
 
 const browser = await chromium.launch()

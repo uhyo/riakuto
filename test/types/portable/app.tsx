@@ -8,6 +8,7 @@
 import * as React from 'react'
 import {
   Activity,
+  ViewTransition,
   Children,
   Fragment,
   Suspense,
@@ -317,6 +318,9 @@ function App({ results }: { results: Promise<string[]> }) {
       <Activity mode={open ? 'visible' : 'hidden'}>
         <span>Kept</span>
       </Activity>
+      <ViewTransition name="status" enter={{ default: 'fade', back: 'none' }} onUpdate={(instance, types) => void [instance.name, types.length]}>
+        <span>{online ? 'Online' : 'Offline'}</span>
+      </ViewTransition>
       <Polymorphic as="section" className="x" />
       <Decorated>
         <TitledIcon width={24} />

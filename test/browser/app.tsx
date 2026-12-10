@@ -1,7 +1,7 @@
 // The application driven by scripts/browser.mjs in a real browser, once on React and once on
 // riakuto/compat. It covers what jsdom cannot show: a browser runs microtasks between the
-// listeners of an event, and it moves the caret when a value is written.
-import { useEffect, useRef, useState } from 'react'
+// listeners of an event, it moves the caret when a value is written, and it has view transitions.
+import { ViewTransition, startTransition, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 
@@ -119,12 +119,58 @@ function Controls() {
   )
 }
 
+/** What the browser animates right now, by the name of the pseudo-element. */
+const pictures = () => [
+  ...new Set(
+    document
+      .getAnimations()
+      .map((a) => (a.effect as KeyframeEffect).pseudoElement || '')
+      .filter((p) => /-(old|new)\(vt-/.test(p)),
+  ),
+].sort()
+const nameOf = (id: string) => (document.getElementById(id)!.style as any).viewTransitionName
+
+/** A transition that changes one <ViewTransition>, leaves one as it is, and adds or removes one. */
+function Transitions() {
+  const [n, setN] = useState(0)
+  return (
+    <div>
+      <button id="vt-go" onClick={() => startTransition(() => setN(n + 1))}>
+        go
+      </button>
+      <ViewTransition
+        name="vt-count"
+        onUpdate={() => {
+          // The animations are about to start: what has a picture, and what still has its name.
+          window.report.vt = {
+            pictures: pictures(),
+            names: ['vt-count', 'vt-same'].map(nameOf),
+            page: document.documentElement.style.viewTransitionName,
+            text: document.getElementById('vt-count')!.textContent,
+          }
+        }}
+      >
+        <p id="vt-count">{n}</p>
+      </ViewTransition>
+      <ViewTransition name="vt-same">
+        <p id="vt-same">same</p>
+      </ViewTransition>
+      {n % 2 === 1 && (
+        <ViewTransition name="vt-new" onEnter={() => void (window.report.vtEntered = true)} onExit={() => void (window.report.vtExited = true)}>
+          <p id="vt-new">new</p>
+        </ViewTransition>
+      )}
+    </div>
+  )
+}
+
 createRoot(document.getElementById('root')!).render(
   <>
     <Batching />
     <PortalBatching />
     <Stopped />
     <Controls />
+    <Transitions />
   </>,
 )
 window.report.renders = () => renders
