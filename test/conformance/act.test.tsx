@@ -2,7 +2,7 @@
 // returns. Awaiting the result is optional.
 import { startTransition, useEffect, useLayoutEffect, useState, useTransition } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { act } from './util'
 
 let c: HTMLElement
@@ -149,4 +149,37 @@ it('waits for an async callback when awaited', async () => {
     set(7)
   })
   expect(c.textContent).toBe('7')
+})
+
+// The scheduler does not use the fake timers of a test, which would keep what it schedules: React
+// takes the functions that it schedules with when it loads.
+it('works under fake timers, and later updates render once the test goes back to real timers', async () => {
+  let set!: (n: number) => void
+  function App() {
+    const [n, setN] = useState(0)
+    set = setN
+    useEffect(() => {})
+    return <p>{n}</p>
+  }
+  setup()
+  vi.useFakeTimers()
+  try {
+    act(() => root.render(<App />))
+    act(() => set(1))
+    expect(c.textContent).toBe('1')
+    await act(async () => set(2))
+    expect(c.textContent).toBe('2')
+  } finally {
+    vi.useRealTimers()
+  }
+  // An update outside of `act`, as from a timer or a network response of the app.
+  const g = globalThis as any
+  g.IS_REACT_ACT_ENVIRONMENT = false
+  try {
+    set(3)
+    await new Promise((r) => setTimeout(r, 50))
+  } finally {
+    g.IS_REACT_ACT_ENVIRONMENT = true
+  }
+  expect(c.textContent).toBe('3')
 })

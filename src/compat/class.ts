@@ -129,26 +129,22 @@ function make(C: any) {
     }, [tick])
 
     // getDerivedStateFromProps: derived state is persisted with a render-phase update, which
-    // re-runs this function once. `_g` carries what the first pass knew over to the second.
+    // re-runs this function once. `_g` carries what the first pass knew over to the second. The
+    // second pass gets the derived state from that update: as in React, getDerivedStateFromProps
+    // is called once per render, so it never sees its own result.
     let state = base
     let skip = false
     const derive = C.getDerivedStateFromProps
     const second = inst._g
     inst._g = 0
     if (second === 2) forced = true
-    if (derive) {
+    if (derive && !second) {
       const d = derive(props, state)
       if (strict && process.env.NODE_ENV !== 'production') derive(props, state)
-      if (d != null) {
-        const merged = { ...state, ...d }
-        if (!shallowEqual(merged, state)) {
-          if (second) state = merged
-          else {
-            inst._g = forced ? 2 : 1
-            skip = true
-            dispatch(d)
-          }
-        }
+      if (d != null && !shallowEqual({ ...state, ...d }, state)) {
+        inst._g = forced ? 2 : 1
+        skip = true
+        dispatch(d)
       }
     }
 

@@ -71,7 +71,8 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
   own event: `onMouseEnter` has the entered element as its `target`, `onLoad` does not bubble, and so on.
   Updates are still batched per event as in React: the handlers of one event are followed by one render.
   Events of a portal's content go on to the React parent of the portal, as in React, with `currentTarget` set to
-  the element whose handler runs. Other DOM ancestors of the portal's container hear them too, as the DOM has it.
+  the element whose handler runs. As on React's events, a handler's event takes an assignment to `currentTarget`,
+  also once the event is over. Other DOM ancestors of the portal's container hear them too, as the DOM has it.
   For `onMouseEnter` and `onMouseLeave`, a portal is inside of its React parent, as in React: the parent is not
   left when the pointer moves into its portal, and it is entered when the pointer comes into the portal from elsewhere.
 - **Transitions run in parallel.** Each transition renders on its own lane, so one that is waiting for data

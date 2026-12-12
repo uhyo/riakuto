@@ -1,6 +1,7 @@
 // DOM host: element creation, prop diffing and events.
 // Events use native listeners attached directly to the node (no synthetic event system). The one
 // place where React's event path leaves the DOM tree, a portal, is handled by `down` and `up`.
+import { queueTask } from './env'
 
 /**
  * Shared with the reconciler: `ev` is the lane forced while a DOM event handler runs.
@@ -210,7 +211,7 @@ const sync = (n: any) => {
 }
 const restore = (e: Event) => {
   const n: any = e.composedPath()[0] // the control itself, also inside a shadow tree
-  queueMicrotask(() => {
+  queueTask(() => {
     sync(n)
     // Checking a radio button unchecks another one of its group, which has to be put back as well.
     if (n.type === 'radio' && n.name)
@@ -225,12 +226,28 @@ const watch = (doc: any) => {
   }
 }
 
+// As on React's synthetic events, `currentTarget` can be assigned on the event that a handler gets,
+// also once the event is over (Ariakit does that). While handlers run, it is the element whose
+// handlers they are (`_t`), which for a React parent of a portal is not the DOM's; otherwise it is
+// what was assigned, or else what the DOM says.
+const currentTarget = {
+  get(this: any) {
+    return '_t' in this ? this._t : Reflect.get(Object.getPrototypeOf(this), 'currentTarget', this)
+  },
+  set(this: any, v: any) {
+    this._t = v
+  },
+  configurable: true,
+}
+
 // Updates made by the handlers of an event are batched as in React: all capture handlers, then
 // all the others, are each followed by one render, in a microtask after the last of them. (A
 // browser runs microtasks between the listeners of an event, so the microtask queued by the first
 // update would otherwise show a parent's handler the result of its child's.) The handlers on the
 // event's path are counted when the first one of a phase is called; `k` is where the count is kept.
 const fire = (node: any, e: any, id: string, k: string) => {
+  if (!Object.getOwnPropertyDescriptor(e, 'currentTarget')) Object.defineProperty(e, 'currentTarget', currentTarget)
+  e._t = node
   const prev = S.ev
   S.ev = 1 // updates inside DOM event handlers are synchronous-priority
   if (e[k] === undefined) {
@@ -247,6 +264,7 @@ const fire = (node: any, e: any, id: string, k: string) => {
     if (l[id]) l[id](e)
     if (l[id + '@']) l[id + '@'](e)
   } finally {
+    delete e._t
     S.ev = prev
     e[k] = e.cancelBubble ? 0 : e[k] - 1
     if (!S.busy()) S.fl()
@@ -289,13 +307,11 @@ export const adopt = (node: any, owner: any) => {
 const pass = (n: any, e: any, id: string, k: string) => {
   const l = n._l
   if (l && (l[id] || l[id + '@']) && !e.cancelBubble) {
-    Object.defineProperty(e, 'currentTarget', { value: n, configurable: true })
     try {
       fire(n, e, id, k)
     } catch (err) {
       report(err)
     }
-    delete e.currentTarget
   }
 }
 const down = (e: any) => {

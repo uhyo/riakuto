@@ -137,6 +137,37 @@ describe('event edge cases', () => {
     await act(async () => void c.querySelector('p')!.dispatchEvent(new Event('scroll')))
     expect(log).toEqual(['load', 'error', 'scroll'])
   })
+
+  it('lets a handler assign currentTarget, also once the event is over', async () => {
+    // Ariakit keeps an event and assigns its currentTarget later, from a timer.
+    const seen: string[] = []
+    let kept: any
+    let docSaw = ''
+    const onDoc = (e: Event) => (docSaw = (e.currentTarget as any).nodeName)
+    document.addEventListener('click', onDoc)
+    const { c } = await mount(
+      <div
+        id="outer"
+        onClick={(e) => {
+          seen.push(e.currentTarget.id)
+          kept = e
+        }}
+      >
+        <button
+          id="inner"
+          onClick={(e: any) => {
+            e.currentTarget = c
+            seen.push(e.currentTarget === c ? 'assigned' : 'not assigned')
+          }}
+        />
+      </div>,
+    )
+    await click(c.querySelector('button'))
+    document.removeEventListener('click', onDoc)
+    const span = document.createElement('span')
+    kept.currentTarget = span
+    expect([...seen, kept.currentTarget === span, docSaw]).toEqual(['assigned', 'outer', true, '#document'])
+  })
 })
 
 class XWidget extends HTMLElement {
