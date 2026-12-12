@@ -55,6 +55,7 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Warnings in a development build: keys, the order of hooks, updates during a render, HTML nesting | ✅ |
 | Component stacks in a development build: where an error was thrown, for `onError` and `componentDidCatch` | ✅ |
 | Server rendering: `renderToString`, `renderToStaticMarkup` and streaming `renderToReadableStream` from `riakuto/server` | ✅ |
+| [Prerendering](#prerendering): `prerender`, and `resume` of what an aborted prerender postponed | ✅ |
 | Hydration: `hydrateRoot`, boundary by boundary, also of a page that is still streaming | ✅ |
 
 ### Deliberate differences from React
@@ -161,6 +162,40 @@ So a streamed page works with JavaScript turned off, and needs no `nonce` for a 
   (outside of `<foreignObject>`), `<math>`, `<title>`, `<script>` or `<style>` is only content that the boundary
   around it, or the shell, waits for. A boundary cannot be around `<html>`, `<head>` or `<body>`.
 - A fallback that suspends is waited for by what is around its boundary.
+
+### Prerendering
+
+```tsx
+import { prerender, resume } from 'riakuto/server'
+
+// When the page is built: everything that is ready in 2 seconds.
+const { prelude, postponed } = await prerender(<App />, { signal: AbortSignal.timeout(2000) })
+
+// For each request: the prelude, then the rest.
+const rest = postponed && (await resume(<App />, postponed))
+```
+
+`prerender` is for a page that is built ahead of time. It waits for everything, as a stream that is read after
+`allReady`, and resolves to the `prelude`, a stream that is that page. `postponed` is null.
+
+**When `signal` aborts it**, the prelude has what is ready by then, and each boundary that is not is sent as a stream
+sends it, as its fallback between `<?start>` and `<?end>`; the closing `</body></html>` is kept back. `postponed` is
+then JSON that `resume` takes, which can be kept with the prelude. `onError` is told the reason. When the shell itself
+was not ready, the prelude is empty.
+
+**`resume`** sends the rest of the response that starts with the prelude: the content of each of those boundaries, in
+a `<template for>` as a stream sends it, and then the end of the document. It is a stream of
+`renderToReadableStream` in every other way: `allReady`, `onError`, `signal`, a content that fails is left to the
+client. It renders what it is given (which has to be what was prerendered) again, but only the components that lead
+to a postponed boundary: what the prelude has is not rendered. When the prelude was empty, it sends the whole page.
+
+**`resumeAndPrerender`** is `resume` that waits, for a page that is built in steps: it resolves to what `resume`
+would send once it is all ready, and, when it is aborted too, to a `postponed` for what is still left.
+
+- **Across versions.** `postponed` is read only by the version of riakuto that wrote it.
+- **What it differs in from React.** React sends what was ready of a postponed boundary with the prelude, and moves
+  it into place with a script; riakuto sends the content of a postponed boundary all with `resume`. React's
+  `resumeAndPrerender` throws when it is aborted a second time (19.3); riakuto's postpones again.
 
 ### Hydration
 
@@ -491,6 +526,7 @@ Alias the React packages to the compat entry points and existing libraries run o
 | `react/jsx-runtime`, `react/jsx-dev-runtime` | `riakuto/compat/jsx-runtime` |
 | `react/compiler-runtime` | `riakuto/compat/compiler-runtime` |
 | `react-dom/server` | `riakuto/compat/server` |
+| `react-dom/static` | `riakuto/compat/static` |
 | `react-dom/test-utils` | `riakuto/compat/test-utils` |
 
 ```ts
@@ -502,6 +538,7 @@ export default {
       { find: /^react\/compiler-runtime$/, replacement: 'riakuto/compat/compiler-runtime' },
       { find: /^react-dom\/client$/, replacement: 'riakuto/compat/client' },
       { find: /^react-dom\/server$/, replacement: 'riakuto/compat/server' },
+      { find: /^react-dom\/static$/, replacement: 'riakuto/compat/static' },
       { find: /^react-dom$/, replacement: 'riakuto/compat/dom' },
       { find: /^react$/, replacement: 'riakuto/compat' },
     ],
@@ -552,8 +589,13 @@ The `react-dom/server` alias has `renderToString`, `renderToStaticMarkup`, `rend
 - **A boundary that is not ready** is sent as riakuto sends it, in a `<template for>` and without a script; see
   [Streaming](#streaming) for the browsers that support it.
 - **Options that are not there**: `progressiveChunkSize`, `onHeaders`, `onPostpone` and `formState` are ignored.
-- **`resume` and `resumeToPipeableStream`** throw: they continue what `prerender` of `react-dom/static` has
-  postponed, and riakuto has neither.
+- **`resume` and `resumeToPipeableStream`** send what `prerender` of `react-dom/static` postponed, as
+  [`resume`](#prerendering) of riakuto does; the second pipes it as `renderToPipeableStream` does.
+
+The `react-dom/static` alias has `prerender`, `resumeAndPrerender` and `version`, which are those of
+[riakuto](#prerendering), and `prerenderToNodeStream` and `resumeAndPrerenderToNodeStream`, whose prelude is a
+`Readable` of Node. Those two take `stream` from Node itself when they are called, so they need Node 20.16 or later,
+and the alias can still be bundled for any runtime.
 
 ### Testing
 

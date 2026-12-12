@@ -47,6 +47,13 @@ interface Boundary {
   o: Out
   /** The fallback. */
   f: Out
+  /** Where it is in the tree, as `useId` numbers it: what `resume` finds it by. */
+  k: [id: string, z: number]
+  /**
+   * For `resume`: its content was sent before, and is rendered again only to get to the boundaries in
+   * it that were postponed. Nothing of it is sent.
+   */
+  d?: boolean
 }
 /** Something that suspended, to be rendered into `o` when its promise settles. */
 interface Task {
@@ -79,7 +86,16 @@ interface Request {
   fatal: (e: unknown, info: ErrorInfo) => void
   /** What it has for the head. */
   c: Head
+  /** `prerender`: nothing is sent before everything is ready, and what is not ready then is postponed. */
+  pre?: boolean
+  /** `resume`: the boundaries that were postponed, `[id, z, number]`, and those of them that it has got to. */
+  rp?: Postponed[]
+  seen?: Set<Postponed>
+  /** `resume`: where what is rendered again, and not sent, puts what it has for the head. */
+  x?: Head
 }
+/** A boundary that was sent as its fallback, and waits for its content: where it is in the tree, and its number. */
+type Postponed = [id: string, z: number, n: number]
 /** The stream that is rendering now. */
 let req: Request | null = null
 
@@ -398,20 +414,49 @@ function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host,
     o.t = false
     return
   }
-  const b = { id: r.ids++, s: 0, n: 0, sent: false, f: out(o.b) } as Boundary
+  // `resume` renders again what was sent, to get to the boundaries that were postponed. One of those
+  // is sent now as a patch of the fallback that the client has; any other is rendered as if it was
+  // in the shell, and its fallback not at all.
+  const again = replayed(r, o)
+  const was = again ? r.rp!.find((x) => x[0] === id && x[1] === z) : undefined
+  const b: Boundary = { id: was ? was[2] : again ? -1 : r.ids++, s: 0, n: 0, sent: !!was, f: out(o.b), o: null!, k: [id, z], d: again && !was }
   b.o = out(b)
   hole(o, b)
   const up = trail
+  const savedHead = head
+  if (was) {
+    r.seen!.add(was)
+    head = r.c
+  }
   try {
     list(b.o, props.children, parent, h, id, z + 1)
-    if (!b.n) b.s = 1
+    if (!b.n) {
+      b.s = 1
+      if (b.sent) r.q.push(b)
+    }
   } catch (e) {
     b.s = 2
     r.onError(e, thrownAt())
     trail = up
+  } finally {
+    head = savedHead
   }
   // The fallback belongs to what is around the boundary: that waits for it, and gets its errors.
-  if (b.s !== 1) fallback(b.f, props.fallback, parent, h, at(id, z, 1), 0)
+  if (b.s !== 1 && !again) fallback(b.f, props.fallback, parent, h, at(id, z, 1), 0)
+}
+
+/** For `resume`: what is rendered into `o` was sent before, so it is rendered again and not sent. */
+const replayed = (r: Request, o: Out) => !!r.rp && (!o.b || !!o.b.d)
+
+/**
+ * Whether the place at `id` and `z` is that of a boundary at `bid` and `bz`, or has it inside. A child
+ * is at the same `id` and a greater `z`, or at an `id` that goes on with the `z` of the place that it
+ * branches off from (see `at`).
+ */
+function holds(id: string, z: number, bid: string, bz: number) {
+  if (bid === id) return bz >= z
+  const m = bid.startsWith(id) && /^(\d*)x/.exec(bid.slice(id.length))
+  return !!m && +m[1] >= z
 }
 
 // On the client, the content of a boundary is the only child of a fiber that is child 0 of the
@@ -443,6 +488,9 @@ function list(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
 }
 
 function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: number): void {
+  // `resume` passes over what was sent and has no postponed boundary in it.
+  const r = req
+  if (r && replayed(r, o) && !r.rp!.some((x) => holds(id, z, x[0], x[1]))) return
   const t = typeof c
   if (t === 'string' || t === 'number' || t === 'bigint') {
     if (c !== '') text(o, '' + c, h.raw)
@@ -601,12 +649,26 @@ function html(r: Request, o: Out): string {
     else if ('p' in x) s += html(r, x) + (x.sep && endsWithText(x) ? '<!-- -->' : '')
     else if (x.s === 1) s += '<!--$-->' + html(r, x.o) + '<!--/$-->'
     // Failed, or the render ended before the client got its fallback: the client renders the content.
-    else if (x.s || r.s > 1) s += '<!--$!--><template></template>' + html(r, x.f) + '<!--/$-->'
+    else if (x.s || (r.s > 1 && !r.pre)) s += '<!--$!--><template></template>' + html(r, x.f) + '<!--/$-->'
     else {
       x.sent = true
       s += '<?start name="' + r.prefix + x.id.toString(32) + '">' + html(r, x.f) + '<?end>'
     }
   return s + o.h
+}
+
+/**
+ * The boundaries that the client gets as their fallback and whose content is not ready: those of a
+ * prerender that `resume` sends. Once `html` has written `o`, as `[id, z, number]`.
+ */
+function postponed(o: Out, found: Postponed[] = []): Postponed[] {
+  for (const x of o.p)
+    if (typeof x === 'string') continue
+    else if ('p' in x) postponed(x, found)
+    else if (x.d || x.s === 1) postponed(x.o, found)
+    else if (x.s) postponed(x.f, found)
+    else if (x.sent) found.push([...x.k, x.id])
+  return found
 }
 
 /** Whether a boundary that the client gets (or has got) is still waiting. */
@@ -619,6 +681,17 @@ const waiting = (o: Out): boolean => o.p.some((x) => typeof x !== 'string' && ('
  * of the browser puts in place of the fallback (Declarative Partial Updates).
  */
 export function renderToReadableStream(children: ReactNode, options: RenderToReadableStreamOptions = {}): Promise<RiakutoReadableStream> {
+  return start(children, options)
+}
+
+/**
+ * The stream of `renderToReadableStream`. With `pre`, the prelude of `prerender`, which is all sent
+ * at once, when nothing is waiting or the render is aborted. With `rp`, the rest of a render that
+ * a prerender postponed.
+ */
+function start(children: ReactNode, options: RenderToReadableStreamOptions, pre?: false, rp?: PostponedState): Promise<RiakutoReadableStream>
+function start(children: ReactNode, options: RenderToReadableStreamOptions, pre: true, rp?: PostponedState): Promise<PrerenderResult>
+function start(children: ReactNode, options: RenderToReadableStreamOptions, pre = false, rp?: PostponedState): Promise<any> {
   const { identifierPrefix = '', signal, onError = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce, importMap, namespaceURI = '' } = options
   const id = ids(identifierPrefix)
   /**
@@ -645,13 +718,14 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
   }
   const encoder = new TextEncoder()
   let ctrl: ReadableStreamDefaultController<Uint8Array> | undefined
-  let shellSent = false
+  /** What a resume continues was sent by the prerender, the shell with it. */
+  let shellSent = !!rp
   /** What closes a document, kept back so that the patches are inside of the body. */
-  let tail = ''
-  let ready!: (s: RiakutoReadableStream) => void
+  let tail = rp ? rp.t : ''
+  let ready!: (s: any) => void
   let failed!: (e: unknown) => void
   let allReady!: () => void
-  const promise = new Promise<RiakutoReadableStream>((res, rej) => ((ready = res), (failed = rej)))
+  const promise = new Promise<any>((res, rej) => ((ready = res), (failed = rej)))
 
   /** Runs a task. `trail` is left as it is, for the caller to put back: after an error, it says where that was thrown. */
   const within = (task: Task) => {
@@ -659,7 +733,7 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
     const savedPlain = plain
     const savedHead = head
     req = r
-    head = r.c
+    head = replayed(r, task.o) ? r.x! : r.c
     plain = false
     trail = task.t
     try {
@@ -671,9 +745,8 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
     }
   }
 
-  /** Sends what is ready, once the stream is being read. */
-  const flush = () => {
-    if (!ctrl || !r.s) return
+  /** What is ready to be sent, and whether that is the end. `hold`: the end of the document is kept back. */
+  const next = (hold?: boolean): [string, boolean] => {
     let s = ''
     if (!shellSent) {
       shellSent = true
@@ -689,12 +762,46 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
     for (const b of r.q) s += '<template for="' + r.prefix + b.id.toString(32) + '"><!--$-->' + html(r, b.o) + '<!--/$--></template>'
     r.q = []
     const end = r.s > 1 || !waiting(r.o)
-    if (end) s += tail
+    if (end && !hold) s += tail
+    return [s, end]
+  }
+
+  /** Sends what is ready, once the stream is being read. */
+  const flush = () => {
+    if (!ctrl || !r.s || pre) return
+    const [s, end] = next()
     if (s) ctrl.enqueue(encoder.encode(s))
     if (end) {
       ctrl.close()
       ctrl = undefined
     }
+  }
+
+  /**
+   * For a prerender: what the client gets, and what is left for `resume`. Once the shell is rendered
+   * (`shell`), it is everything that is ready now.
+   */
+  let over = false
+  const finish = (shell = true) => {
+    if (over) return
+    over = true
+    let s = ''
+    let left: PostponedState | null = rp || null
+    if (shell) {
+      s = next(true)[0]
+      const b = (rp ? rp.b!.filter((x) => !r.seen!.has(x)) : []).concat(postponed(r.o))
+      left = b.length ? { o: { identifierPrefix, namespaceURI }, b, n: r.ids, k: [...r.c.k], t: tail } : null
+      if (!left) s += tail
+    }
+    // Nothing was sent: the shell is rendered again, from the start.
+    else if (!rp) left = { o: { identifierPrefix, namespaceURI, bootstrapScriptContent, bootstrapScripts, bootstrapModules, importMap }, b: null, n: 0, k: [], t: '' }
+    const prelude = new ReadableStream<Uint8Array>({
+      start(c) {
+        if (s) c.enqueue(encoder.encode(s))
+        c.close()
+      },
+    })
+    ready({ prelude, postponed: left } satisfies PrerenderResult)
   }
 
   const settle = () => {
@@ -712,10 +819,12 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
     q: [],
     s: 0,
     c: newHead(),
+    pre,
     onError,
     fatal(e, info) {
       if (r.s) return
       r.s = 2
+      over = true
       onError(e, info)
       failed(e)
     },
@@ -747,7 +856,7 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
       }
       if (!r.s && !r.n) {
         r.s = 1
-        ready(stream)
+        if (!pre) ready(stream)
       }
       settle()
     },
@@ -769,12 +878,18 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
   ) as RiakutoReadableStream
   stream.allReady = new Promise<void>((res) => (allReady = res))
   promise.catch(() => allReady())
+  if (pre) allReady = () => finish()
 
   const abort = () => {
     const reason = signal!.reason
     // Nothing was thrown: there is no place to tell.
     const info = { componentStack: '' }
-    if (!r.s) r.fatal(reason, info)
+    // A prerender keeps everything that is not ready for `resume`, the shell too.
+    if (!r.s && pre) {
+      r.s = 2
+      onError(reason, info)
+      finish(false)
+    } else if (!r.s) r.fatal(reason, info)
     else if (r.s === 1) {
       r.s = 2
       onError(reason, info)
@@ -784,9 +899,86 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
   if (signal) signal.aborted ? queueMicrotask(abort) : signal.addEventListener('abort', abort, { once: true })
 
   r.c.b[3] = bootstrap(r.c)
+  if (rp) {
+    r.rp = rp.b!
+    r.seen = new Set()
+    r.x = newHead()
+    r.ids = rp.n
+    r.c.k = new Set(rp.k)
+  }
   // The first pass is a task of the shell that was pinged.
   const h: Host = /svg$/.test(namespaceURI) ? { ...ROOT, svg: true } : /MathML$/.test(namespaceURI) ? { ...ROOT, math: true } : ROOT
   r.pinged.push({ f: list, c: children, parent: null, h, o: r.o, id, z: 0, t: null })
   r.work()
   return promise
+}
+
+// ---------------------------------------------------------------------------------------------
+// Prerendering, and resuming what a prerender postponed
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What `prerender` leaves for `resume`: JSON, which can be kept with the prelude. It is not meant to
+ * be read, and only the version of riakuto that wrote it reads it.
+ */
+export interface PostponedState {
+  /** The options of the prerender that `resume` renders with again. */
+  o: Pick<RenderToReadableStreamOptions, 'identifierPrefix' | 'namespaceURI' | 'bootstrapScriptContent' | 'bootstrapScripts' | 'bootstrapModules' | 'importMap'>
+  /** The boundaries that were sent as their fallback, `[id, z, number]`. null: nothing was sent, not even the shell. */
+  b: [id: string, z: number, n: number][] | null
+  /** The number of the next boundary. */
+  n: number
+  /** The keys of what was sent for the head. */
+  k: string[]
+  /** The end of the document, which was kept back. */
+  t: string
+}
+
+export interface PrerenderResult {
+  /** The HTML: everything, or what was ready when the prerender was aborted. */
+  prelude: ReadableStream<Uint8Array>
+  /** null when the prelude is everything. Otherwise what `resume` sends after the prelude. */
+  postponed: PostponedState | null
+}
+
+export type PrerenderOptions = Omit<RenderToReadableStreamOptions, 'nonce'>
+
+export interface ResumeOptions {
+  /** As in `renderToReadableStream`. */
+  signal?: AbortSignal
+  onError?: (error: unknown, errorInfo: ErrorInfo) => void
+  /** The `nonce` of the scripts that start the client, when the prerender did not send them. */
+  nonce?: string
+}
+
+/**
+ * Renders to HTML once everything is ready, for a page that is built ahead of time. The promise is
+ * resolved when nothing is waiting for data any more: the prelude is then the page, as
+ * `renderToReadableStream` sends it when it is read after `allReady`, and `postponed` is null.
+ * When `signal` aborts it before that, the prelude has what is ready, with the fallback of each
+ * boundary that is not, and `postponed` is what `resume` needs to send the rest.
+ */
+export function prerender(children: ReactNode, options: PrerenderOptions = {}): Promise<PrerenderResult> {
+  const { nonce: _, ...rest } = options as RenderToReadableStreamOptions
+  return start(children, rest, true)
+}
+
+/**
+ * Sends what a prerender postponed, as the rest of the response that begins with its prelude: the
+ * content of each boundary that the prelude has the fallback of, as `renderToReadableStream` sends
+ * it, and the end of the document. `children` must be what was prerendered: it is rendered again
+ * as far as those boundaries. When the prelude is empty, this is the whole page.
+ */
+export function resume(children: ReactNode, postponed: PostponedState, options: ResumeOptions = {}): Promise<RiakutoReadableStream> {
+  const { signal, onError, nonce } = options
+  return postponed.b ? start(children, { ...postponed.o, signal, onError }, false, postponed) : start(children, { ...postponed.o, signal, onError, nonce })
+}
+
+/**
+ * `resume` for a page that is built ahead of time: what it sends is all ready at once, as with
+ * `prerender`. When it is aborted, `postponed` is what is still left, for `resume` after both.
+ */
+export function resumeAndPrerender(children: ReactNode, postponed: PostponedState, options: Omit<ResumeOptions, 'nonce'> = {}): Promise<PrerenderResult> {
+  const { signal, onError } = options
+  return start(children, { ...postponed.o, signal, onError }, true, postponed.b ? postponed : undefined)
 }

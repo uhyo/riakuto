@@ -4,8 +4,12 @@ import {
   renderToString as render,
   renderToStaticMarkup as renderStatic,
   renderToReadableStream as stream,
+  resume as resumeStream,
+  type PostponedState,
   type RenderToReadableStreamOptions,
   type RenderToStringOptions,
+  type ResumeOptions,
+  type RiakutoReadableStream,
 } from '../server'
 import { version } from './react'
 
@@ -47,10 +51,25 @@ export interface PipeableStream {
  * loaded, so it can be bundled for any runtime.
  */
 export function renderToPipeableStream(children: any, options: RenderToPipeableStreamOptions = {}): PipeableStream {
+  return pipeable((signal, rest) => stream(children, { ...rest, signal }), options)
+}
+
+export interface ResumeToPipeableStreamOptions extends Omit<ResumeOptions, 'signal'>, Pick<RenderToPipeableStreamOptions, 'onShellReady' | 'onShellError' | 'onAllReady'> {}
+
+/** `resume`, for a response of Node. */
+export function resumeToPipeableStream(children: any, postponedState: PostponedState, options: ResumeToPipeableStreamOptions = {}): PipeableStream {
+  return pipeable((signal, rest) => resumeStream(children, postponedState, { ...rest, signal }), options)
+}
+
+/** A stream of `render` that is piped to a destination of Node. */
+function pipeable<O extends { onShellReady?: () => void; onShellError?: (e: unknown) => void; onAllReady?: () => void }>(
+  render: (signal: AbortSignal, rest: Omit<O, 'onShellReady' | 'onShellError' | 'onAllReady'>) => Promise<RiakutoReadableStream>,
+  options: O,
+): PipeableStream {
   const { onShellReady, onShellError, onAllReady, ...rest } = options
   const ctrl = new AbortController()
   let piped = false
-  const shell = stream(children, { ...rest, signal: ctrl.signal })
+  const shell = render(ctrl.signal, rest)
   shell.then(
     (s) => {
       onShellReady && onShellReady()
@@ -96,11 +115,7 @@ export function renderToPipeableStream(children: any, options: RenderToPipeableS
   }
 }
 
-const unsupported = (name: string) => () => {
-  throw Error(name + ' is not supported by riakuto: nothing is postponed, so there is nothing to resume')
-}
-/** They continue a render that `prerender` of `react-dom/static` has postponed, which riakuto does not do. */
-export const resume = unsupported('resume')
-export const resumeToPipeableStream = unsupported('resumeToPipeableStream')
+/** Sends what `prerender` of `react-dom/static` postponed, after its prelude. */
+export const resume = (children: any, postponedState: PostponedState, options?: ResumeOptions) => resumeStream(children, postponedState, options)
 
 export default { version, renderToString, renderToStaticMarkup, renderToReadableStream, renderToPipeableStream, resume, resumeToPipeableStream }

@@ -60,6 +60,10 @@
       "types": "./dist/compat/server.d.ts",
       "default": "./dist/compat/server.js"
     },
+    "./compat/static": {
+      "types": "./dist/compat/static.d.ts",
+      "default": "./dist/compat/static.js"
+    },
     "./compat/test-utils": {
       "types": "./dist/compat/test-utils.d.ts",
       "default": "./dist/compat/test-utils.js"
