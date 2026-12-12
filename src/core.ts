@@ -10,7 +10,7 @@
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY } from './element.js'
 import { S, acquire, createNode, hoist, isResource, report, toHead, updateProps } from './dom.js'
-import { DEV, queueTask, setImmediateNative, setTimeoutNative } from './env.js'
+import { DEV_, queueTask, setImmediateNative, setTimeoutNative } from './env.js'
 import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender } from './dev.js'
 import { Form } from './form.js'
 import type {
@@ -32,6 +32,9 @@ import type {
   TransitionStartFunction,
   Usable,
 } from './types.js'
+
+/** This module's own copy of the flag: see env.ts. */
+const DEV = DEV_
 
 // Root, Host and Portal come first: `tag < 3` means "owns a DOM container".
 // transition.ts knows the numbers of Host, Text and Off, and of the flags.
@@ -1367,7 +1370,8 @@ const Resource = (props: any): null => {
 const renderWithHooks = (f: Fiber, fn: any, props: any, once?: boolean) => {
   let kids
   let n = 0
-  let twice = DEV && process.env.NODE_ENV !== 'production' && (strict = isStrict(f)) && !once
+  let twice: any
+  if (DEV && process.env.NODE_ENV !== 'production') twice = (strict = isStrict(f)) && !once
   changed = false
   do {
     if (n++ > 25) throw Error('Too many re-renders')
@@ -1380,8 +1384,15 @@ const renderWithHooks = (f: Fiber, fn: any, props: any, once?: boolean) => {
     f.flags_ &= ~(F.Layout | F.Passive)
     if (DEV && process.env.NODE_ENV !== 'production') hooksBegin(f, src)
     kids = fn(props)
-    if (DEV && process.env.NODE_ENV !== 'production') hooksEnd(src)
-  } while (rerender || (twice && process.env.NODE_ENV !== 'production' && !(twice = false)))
+    if (DEV && process.env.NODE_ENV !== 'production') {
+      hooksEnd(src)
+      // In a StrictMode, the call that an update in the render does not ask for anyway.
+      if (twice && !rerender) {
+        twice = false
+        rerender = true
+      }
+    }
+  } while (rerender)
   rendering = null
   return kids
 }

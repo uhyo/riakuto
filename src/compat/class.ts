@@ -12,6 +12,10 @@
 // Not supported, as in React 19: legacy context, string refs.
 import { ErrorBoundary, jsx, jsxs } from '../element.js'
 import { withSync, strict, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useSnapshotEffect } from '../core.js'
+import { DEV_ } from '../env.js'
+
+/** This module's own copy of the flag: see env.ts. */
+const DEV = DEV_
 
 const is = Object.is
 const shallowEqual = (a: any, b: any) => {
@@ -72,8 +76,8 @@ function make(C: any) {
       inst = holder.current = new C(props, ctx)
       // In a StrictMode, React calls twice what has to be pure: the constructor, getDerivedStateFromProps,
       // shouldComponentUpdate and render. (And the updaters of setState, which the reducer below gets.)
-      // `strict` is only set in a development build; env.ts says why the environment is tested too.
-      if (strict && process.env.NODE_ENV !== 'production') new C(props, ctx)
+      // `strict` is only set in a development build; env.ts says why the rest is tested too.
+      if (DEV && process.env.NODE_ENV !== 'production' && strict) new C(props, ctx)
       inst._cb = []
       if (old) {
         // Nothing is mounted yet: a setState in componentWillMount goes straight into the first state.
@@ -114,7 +118,7 @@ function make(C: any) {
     if (second === 2) forced = true
     if (derive && !second) {
       const d = derive(props, state)
-      if (strict && process.env.NODE_ENV !== 'production') derive(props, state)
+      if (DEV && process.env.NODE_ENV !== 'production' && strict) derive(props, state)
       if (d != null && !shallowEqual({ ...state, ...d }, state)) {
         inst._g = forced ? 2 : 1
         skip = true
@@ -150,7 +154,7 @@ function make(C: any) {
           update = inst.shouldComponentUpdate
             ? !!inst.shouldComponentUpdate(props, state, ctx)
             : !proto.isPureReactComponent || !shallowEqual(c.p, props) || !shallowEqual(c.s, state)
-          if (strict && process.env.NODE_ENV !== 'production' && inst.shouldComponentUpdate) inst.shouldComponentUpdate(props, state, ctx)
+          if (DEV && process.env.NODE_ENV !== 'production' && strict && inst.shouldComponentUpdate) inst.shouldComponentUpdate(props, state, ctx)
         }
         if (old && update) legacy(inst, 'componentWillUpdate', props, state, ctx)
       }
@@ -159,7 +163,7 @@ function make(C: any) {
       inst.context = ctx
     }
     let out = skip ? null : update ? inst.render() : c.o
-    if (strict && process.env.NODE_ENV !== 'production' && update && !skip) inst.render()
+    if (DEV && process.env.NODE_ENV !== 'production' && strict && update && !skip) inst.render()
     if (boundary && update && !skip)
       out = jsxs(ErrorBoundary, {
         fallback: (e: any, r: any, s: any) => jsx(Caught, { i: inst, e, r, C, s }),

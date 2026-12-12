@@ -44,8 +44,11 @@ export const Profiler: ExoticComponent<ProfilerProps> = <any> Symbol.for('react.
  */
 export const ErrorBoundary: ExoticComponent<ErrorBoundaryProps> = <any> Symbol.for('riakuto.error_boundary')
 
-import { DEV } from './env.js'
+import { DEV_ } from './env.js'
 import { staticChildren } from './dev.js'
+
+/** This module's own copy of the flag: see env.ts. */
+const DEV = DEV_
 
 export const jsx = (type: any, props: any, key?: any): ReactElement<any, any> => (<any>{
   $$typeof: ELEMENT,

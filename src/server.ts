@@ -10,7 +10,7 @@
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity } from './element.js'
 import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps } from './dom.js'
 import { readThenable, serverRender, serverScope, type Fiber } from './core.js'
-import { DEV } from './env.js'
+import { DEV_ } from './env.js'
 import { componentStack } from './dev.js'
 //
 // `renderToReadableStream` waits for data. What suspends becomes a task that is run again when its
@@ -21,6 +21,9 @@ import { componentStack } from './dev.js'
 // `<template for="B:0"><!--$-->content<!--/$--></template>`. The HTML parser of the browser puts
 // that in place of the fallback (Declarative Partial Updates), so no script is involved.
 import type { ErrorInfo, ReactNode } from './types.js'
+
+/** This module's own copy of the flag: see env.ts. */
+const DEV = DEV_
 
 /**
  * The HTML written so far: `p`, then `h`. `p` alternates a string and what was not ready when the

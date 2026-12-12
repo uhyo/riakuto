@@ -26,9 +26,12 @@
 // Until a boundary is hydrated, nothing in the render phase changes the DOM between its markers.
 import { makeRoot, type Fiber, type Hydration } from './core.js'
 import { hydrateProps, updateProps } from './dom.js'
-import { DEV } from './env.js'
+import { DEV_ } from './env.js'
 import { checkAttributes, hydrationMismatch, warn } from './dev.js'
 import type { Container, HydrateRootOptions, ReactNode, Root } from './types.js'
+
+/** This module's own copy of the flag: see env.ts. */
+const DEV = DEV_
 
 /** What `onRecoverableError` is told about a boundary whose content the server left to the client. */
 const GAVE_UP = 'The server could not finish this Suspense boundary. Switched to client rendering.'
