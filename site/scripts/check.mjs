@@ -70,7 +70,7 @@ if (!process.env.SKIP_BROWSER) {
     }
 
     // A program in the address is what the playground shows; an error in it is in the console.
-    await page.getByLabel('Code').fill("throw new Error('boom')")
+    await page.getByRole('textbox', { name: 'Code' }).fill("throw new Error('boom')")
     await page.getByRole('list', { name: 'Console' }).getByText(/boom/).waitFor()
     const url = page.url()
     await page.goto(origin + base)
