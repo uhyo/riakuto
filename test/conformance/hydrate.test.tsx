@@ -16,7 +16,7 @@ import {
 } from 'react'
 import { hydrateRoot, type Root } from 'react-dom/client'
 import { renderToReadableStream, renderToString } from 'react-dom/server'
-import { format } from 'node:util'
+import { format } from './format'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, click, deferred, quiet, type as typeInto } from './util'
 

@@ -31,3 +31,5 @@ jobs:
       # Real clicks and key presses in Chromium, on both React and riakuto/compat, and a streamed page.
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      # The conformance and ecosystem suites again, in Chromium instead of jsdom, on both React and riakuto/compat.
+      - run: npm run test:chromium

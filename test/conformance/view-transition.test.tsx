@@ -4,7 +4,7 @@
 import { Activity, Component, Suspense, ViewTransition, addTransitionType, startTransition, use, useState, type ReactNode, type ViewTransitionInstance } from 'react'
 import { flushSync } from 'react-dom'
 import { renderToString } from 'react-dom/server'
-import { format } from 'node:util'
+import { format } from './format'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, deferred, mount, quiet } from './util'
 
