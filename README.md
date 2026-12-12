@@ -700,11 +700,15 @@ hydrates it, while it is streaming and after it has loaded: the client has to ta
 `npm run test:fuzz` runs the differential fuzzer of `test/fuzz`, outside `npm test`. It loads React and
 riakuto/compat side by side, generates random trees of elements with [fast-check](https://fast-check.dev/) (keyed
 lists that move, insert and remove items, components that change type, props and styles that change, effects,
-lifecycles, context, `memo`, form controls) and renders each one step after step on both. The DOM after each step,
-with the identity of every node, the order of effects, refs and lifecycles, the click handlers that run, and for
-server rendering the HTML and what hydration does with it must be the same. A difference is shrunk to a small
-program, printed as JSX. Differences that are already known are listed in `test/fuzz/known.ts`, and are not
-generated unless `FUZZ_KNOWN=1`; `FUZZ_RUNS`, `FUZZ_SEED`, `FUZZ_STEPS` and `FUZZ_DEPTH` tune a run.
+lifecycles, context, `memo`, form controls, state and class state, transitions and deferred values, an external
+store, Suspense with `use`, error boundaries, portals and `<Activity>`) and renders each one step after step on
+both: on its own, in transitions, in a `<StrictMode>`, and hydrated from the server's HTML. The DOM after each step
+(and after what suspended has its data), with the identity of every node, the order of effects, refs and
+lifecycles, the click, change and focus handlers that run, and for server rendering the HTML and what hydration
+does with it must be the same. A difference is shrunk to a small program, printed as JSX. Differences that are
+already known are listed in `test/fuzz/known.ts`, and are not generated or compared unless `FUZZ_KNOWN=1`;
+`FUZZ_RUNS`, `FUZZ_SEED`, `FUZZ_STEPS` and `FUZZ_DEPTH` tune a run, and `FUZZ_DIST=1` fuzzes the package as built in
+`dist/` (run `npm run build` first).
 
 Types are tested by `npm run typecheck`, in `test/types`:
 
