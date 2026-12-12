@@ -37,25 +37,25 @@ export const known: Known[] = [
   },
   {
     // React leaves out an attribute that is not one it knows when its value is a boolean (and warns).
-    id: 'unknown-attr-boolean',
+    id: 'unknown-attr-boolean', // #41
     prop: (_t, n, v) => n === 'custom-attr' && typeof v === 'boolean',
   },
   {
     // A style value that becomes a boolean: React removes the property, riakuto keeps the old value.
-    id: 'style-boolean-kept',
+    id: 'style-boolean-kept', // #34
     prop: (_t, n, v) => n === 'style' && !!v && Object.values(v as object).some((x) => typeof x === 'boolean'),
   },
   {
     // defaultChecked that changes after mount: React leaves the checked state (and on removal the attribute) as they were,
     // riakuto changes the attribute, and with it the state of a box that nobody has clicked.
-    id: 'input-default-checked-update',
+    id: 'input-default-checked-update', // #38
     steps: (tag, props) => (tag === 'input' ? fixed('defaultChecked')(props) : props),
   },
   {
     // A keyed list update that unmounts two or more items (removed, or remounted because their component type changed):
     // React runs their unmount effects in the order of the old list, riakuto does not (it takes remounted items first, or
     // follows the new order).
-    id: 'unmount-order-in-list',
+    id: 'unmount-order-in-list', // #42
     program: (p) =>
       someList(p.tree, (l) =>
         l.order.slice(1).some((now, j) => {
@@ -68,54 +68,54 @@ export const known: Known[] = [
   {
     // A control that switches between controlled and uncontrolled (React warns). Textarea from controlled to uncontrolled:
     // React keeps the value that was shown, riakuto empties it. The generator keeps each control one or the other.
-    id: 'controlled-switch',
+    id: 'controlled-switch', // #43
     steps: (tag, props) => (['input', 'textarea', 'select'].includes(tag) ? keepPresence('checked')(keepPresence('value')(props)) : props),
   },
   {
     // <textarea value={null} defaultValue="d"> (also <input>): React treats null as no value and shows "d", riakuto shows "".
-    id: 'null-value-with-default',
+    id: 'null-value-with-default', // #36
     steps: (tag, props) => (tag === 'textarea' || tag === 'input' || tag === 'select' ? props.map(({ value, ...p }) => (value === null ? p : { ...p, ...(value !== undefined && { value }) })) : props),
   },
   {
     // draggable or spellCheck as a boolean on an <svg>: React writes "true" or "false", riakuto "" or nothing (HTML elements are fine).
-    id: 'svg-keyword-false',
+    id: 'svg-keyword-false', // #35
     prop: (t, n, v) => t === 'svg' && (n === 'draggable' || n === 'spellCheck') && typeof v === 'boolean',
   },
   {
     // tabIndex on an <svg>: React writes tabindex, riakuto writes tabIndex, which SVG does not know (the icon is not focusable).
-    id: 'svg-tabindex-case',
+    id: 'svg-tabindex-case', // #35
     prop: (t, n) => t === 'svg' && n === 'tabIndex',
   },
   {
     // An element that goes from dangerouslySetInnerHTML to children (text or elements): React renders the children,
     // riakuto leaves the element empty.
-    id: 'inner-html-to-children',
+    id: 'inner-html-to-children', // #33
     steps: (tag, props) => (tag === 'div' ? keepPresence('html')(props) : props),
   },
   {
     // value removed from a <button>: React removes the attribute, riakuto leaves value="". (The same on an <option>,
     // where the select then reports "" instead of the option's text, and on an <li>, which gets value="0".)
-    id: 'button-value-removed',
+    id: 'button-value-removed', // #39
     steps: (tag, props) => (tag === 'button' ? keepPresence('value')(props) : props),
   },
   {
     // defaultValue that changes after mount. React leaves an untouched control showing what it showed (a select keeps its
     // selection; an input or textarea follows the attribute only while nobody has set its value). riakuto sets the value
     // itself: a select switches to the new default, and an input or textarea keeps the old text when the default is removed.
-    id: 'default-value-update',
+    id: 'default-value-update', // #38
     steps: (tag, props) => (['input', 'textarea', 'select'].includes(tag) ? fixed('defaultValue')(props) : props),
   },
   {
     // A control with both value and defaultValue (React warns). React ignores defaultValue after mount; riakuto marks
     // that option of a select `selected`, and writes the value into the text of a textarea on updates.
-    id: 'value-and-default-value',
+    id: 'value-and-default-value', // #43
     steps: (tag, props) => (['input', 'textarea', 'select'].includes(tag) ? props.map(({ defaultValue, ...p }) => (p.value != null || defaultValue === undefined ? p : { ...p, defaultValue })) : props),
   },
   {
     // Server rendering of an <img> that is not loading="lazy": React writes a <link rel="preload" as="image"> for it in
     // front of the markup (renderToString included), riakuto does not. The generator gives such images loading="lazy" in
     // the first step, which is the one that is server-rendered.
-    id: 'ssr-img-preload',
+    id: 'ssr-img-preload', // #40
     steps: (tag, props) => (tag === 'img' && ('src' in props[0] || 'srcSet' in props[0]) ? [{ ...props[0], loading: 'lazy' }, ...props.slice(1)] : props),
   },
   {
@@ -127,7 +127,7 @@ export const known: Known[] = [
   {
     // A click event dispatched on a disabled button, input, select or textarea (fireEvent.click in a test): React does not
     // call that element's onClick (its ancestors' handlers still run), riakuto does.
-    id: 'click-on-disabled-control',
+    id: 'click-on-disabled-control', // #37
     prop: (t, n, v) => ['button', 'input', 'select', 'textarea'].includes(t) && n === 'disabled' && v === true,
   },
 ]
