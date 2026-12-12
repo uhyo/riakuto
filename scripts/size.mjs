@@ -8,7 +8,7 @@ const entries = [
   { name: 'riakuto', file: 'src/index.ts', budget: 15700 },
   // What an application gets that does not call hydrateRoot and has no <ViewTransition>: a bundler
   // leaves src/hydrate.ts and src/transition.ts out.
-  { name: 'riakuto, no hydrateRoot or ViewTransition', file: 'src/index.ts', budget: 12250, without: /[\\/]src[\\/](hydrate|transition)\.ts$/ },
+  { name: 'riakuto, no hydrateRoot or ViewTransition', file: 'src/index.ts', budget: 12260, without: /[\\/]src[\\/](hydrate|transition)\.ts$/ },
   // Everything an app aliased to riakuto/compat loads: react + react-dom + react-dom/client + jsx-runtime.
   { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 17800 },
 ]

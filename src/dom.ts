@@ -197,10 +197,11 @@ export function hydrateProps(node: any, props: any) {
   if (props.value != null || props.checked != null) watch(node.ownerDocument)
 }
 
-const setStyle = (style: any, k: string, v: any) =>
-  k[0] === '-'
-    ? style.setProperty(k, v == null ? '' : v)
-    : (style[k] = v == null ? '' : typeof v !== 'number' || NON_DIMENSIONAL.test(k) ? v : v + 'px')
+// As in React, a boolean is no value, and 0 needs no unit: `0px` is not valid for every property.
+const setStyle = (style: any, k: string, v: any) => {
+  if (v == null || v === !!v) v = ''
+  k[0] === '-' ? style.setProperty(k, v) : (style[k] = typeof v !== 'number' || !v || NON_DIMENSIONAL.test(k) ? v : v + 'px')
+}
 
 // Controlled form controls. After an edit, once every handler has run and any synchronous
 // re-render is done, the control is put back to what its props say. One listener per document sees

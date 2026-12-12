@@ -63,6 +63,15 @@ describe('host props', () => {
     expect(set.aspectRatio).not.toBe('')
   })
 
+  it('writes 0 without a unit, and a boolean as no value', async () => {
+    // These take a number but not a length: `0px` would not be a valid value for them.
+    const { c, render } = await mount(<div style={{ fontSizeAdjust: 0, shapeImageThreshold: 0, color: 'red', '--x': 'a' } as any} />)
+    const s = (c.firstElementChild as HTMLElement).style as any
+    expect([s.fontSizeAdjust, s.shapeImageThreshold]).toEqual(['0', '0'])
+    await render(<div style={{ fontSizeAdjust: 0, shapeImageThreshold: 0, color: true, '--x': false } as any} />)
+    expect([s.color, s.getPropertyValue('--x')]).toEqual(['', ''])
+  })
+
   it('handles label, input and boolean attributes', async () => {
     const { c } = await mount(
       <form>

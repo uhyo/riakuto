@@ -32,7 +32,7 @@ const KEYS = 'abcdefgh'
 
 const opt = <T>(r: { [K in keyof T]: fc.Arbitrary<T[K]> }) => fc.record(r, { requiredKeys: [] }).map((o) => ({ ...o })) as fc.Arbitrary<Partial<T>>
 
-const length = includeKnown ? fc.constantFrom<number | string>(0, 10, -3, 1.5, '5em') : fc.constantFrom<number | string>(10, -3, 1.5, '5em')
+const length = fc.constantFrom<number | string>(0, 10, -3, 1.5, '5em')
 const style = opt({
   color: fc.constantFrom('red', 'blue', '', null),
   width: length,
@@ -43,7 +43,7 @@ const style = opt({
   flexGrow: fc.constantFrom(0, 1),
   display: fc.constantFrom('none', 'block', false),
   backgroundColor: fc.constantFrom('green', null, undefined),
-  '--v': includeKnown ? fc.constantFrom(1, 'x', 0) : fc.constantFrom(1, 'x'),
+  '--v': fc.constantFrom(1, 'x', 0),
   WebkitLineClamp: fc.constantFrom(2, '3'),
   float: fc.constantFrom('left', 'none'),
 })
