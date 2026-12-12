@@ -123,7 +123,14 @@ interface Memo {
     propsAreEqual?: (prevProps: Readonly<ComponentProps<T>>, nextProps: Readonly<ComponentProps<T>>) => boolean,
   ): MemoExoticComponent<T>
 }
-export const memo: Memo = (type: any, compare?: any): any => ({ $$typeof: MEMO, type, compare })
+const shallowEqual = (a: any, b: any) => {
+  for (const k in a) if (!(k in b)) return false
+  for (const k in b) if (!Object.is(a[k], b[k])) return false
+  return true
+}
+// `_e` tells whether two sets of props are equal. The reconciler has no comparison of its own, so
+// that a bundle without `memo` has none.
+export const memo: Memo = (type: any, compare?: any): any => ({ $$typeof: MEMO, type, compare, _e: compare || shallowEqual })
 
 /** Kept only for compatibility: `ref` is a regular prop. */
 export const forwardRef =
@@ -134,7 +141,18 @@ export const forwardRef =
     return f
   }
 
-export const lazy = <T extends JSXElementConstructor<any>>(load: () => Promise<{ default: T }>): LazyExoticComponent<T> => (<any>{ $$typeof: LAZY, _l: load })
+/** The component of a lazy one that is loaded. Otherwise, throws what is waited for, or why it failed. */
+const readLazy = (t: any) => {
+  if (t._s === 1) return t._r
+  if (t._s === 2) throw t._r
+  throw (t._p ||= t._l().then(
+    (m: any) => { t._s = 1; t._r = m.default },
+    (e: any) => { t._s = 2; t._r = e },
+  ))
+}
+// `_i` is what the reconciler calls with it, so that a bundle without `lazy` has no code to load one.
+export const lazy = <T extends JSXElementConstructor<any>>(load: () => Promise<{ default: T }>): LazyExoticComponent<T> =>
+  (<any>{ $$typeof: LAZY, _l: load, _i: readLazy })
 
 // Children: keys are assigned the way React does it, so that what a component maps over keeps its
 // identity. A child at index 2 of an array at index 1 is `.1:2`, an explicit key `k` is `.$k`,

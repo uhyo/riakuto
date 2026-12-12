@@ -484,12 +484,6 @@ const tagOf = (type: any, props: any): number => {
   return t
 }
 
-const shallowEqual = (a: any, b: any) => {
-  for (const k in a) if (!(k in b)) return false
-  for (const k in b) if (!is(a[k], b[k])) return false
-  return true
-}
-
 const readThenable = (t: any) => {
   if (t.status === 'fulfilled') return t.value
   if (t.status === 'rejected') throw t.reason
@@ -501,15 +495,6 @@ const readThenable = (t: any) => {
     )
   }
   throw t
-}
-
-const readLazy = (t: any) => {
-  if (t._s === 1) return t._r
-  if (t._s === 2) throw t._r
-  throw (t._p ||= t._l().then(
-    (m: any) => { t._s = 1; t._r = m.default },
-    (e: any) => { t._s = 2; t._r = e },
-  ))
 }
 
 const lookup = (f: Fiber, ctx: any) => {
@@ -715,7 +700,7 @@ function begin(f: Fiber): Fiber | null {
     // The server renders no portals.
     if (f.tag_ === T.Portal) H.off_(f)
   }
-  if (cur && f.tag_ === T.Func && type.$$typeof === MEMO && cur.props_ !== f.props_ && (type.compare || shallowEqual)(cur.props_, f.props_))
+  if (cur && f.tag_ === T.Func && type.$$typeof === MEMO && cur.props_ !== f.props_ && type._e(cur.props_, f.props_))
     f.props_ = cur.props_
   if (cur && cur.props_ === f.props_ && !(f.lanes_ & subLanes) && !(f.flags_ & F.Capture)) {
     if (!(f.cl_ & subLanes)) return null
@@ -774,7 +759,7 @@ function begin(f: Fiber): Fiber | null {
       let fn = type
       if (fn === 'form') fn = Form
       else if (typeof fn === 'string') fn = Resource
-      else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : readLazy(fn)
+      else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : fn._i(fn)
       // A class of compat calls what StrictMode calls twice itself, in the order of React.
       if (DEV && process.env.NODE_ENV !== 'production' && !S.w) noClassSupport(fn)
       const w = S.w ? S.w(fn) : fn
@@ -1919,7 +1904,7 @@ export function serverRender(type: any, props: any, parent: Fiber | null, id: st
   else if (f.tag_ === T.Cons) kids = kids(lookup(f, type._c))
   else if (f.tag_ === T.Func) {
     let fn = type
-    while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : readLazy(fn)
+    while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : fn._i(fn)
     if (DEV && process.env.NODE_ENV !== 'production' && !S.w) noClassSupport(fn)
     kids = renderWithHooks(f, S.w ? S.w(fn) : fn, props)
   }
