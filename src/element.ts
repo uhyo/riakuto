@@ -140,7 +140,7 @@ export const forwardRef =
     return f
   }
 
-export const lazy = <T extends JSXElementConstructor<any>>(load: () => Promise<{ default: T }>): LazyExoticComponent<T> => (<any>{ $$typeof: LAZY, _l: load, _p: null, _s: 0, _r: null })
+export const lazy = <T extends JSXElementConstructor<any>>(load: () => Promise<{ default: T }>): LazyExoticComponent<T> => (<any>{ $$typeof: LAZY, _l: load })
 
 // Children: keys are assigned the way React does it, so that what a component maps over keeps its
 // identity. A child at index 2 of an array at index 1 is `.1:2`, an explicit key `k` is `.$k`,
