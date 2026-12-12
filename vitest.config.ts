@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import { fileURLToPath } from 'node:url'
+import { transformAsync } from '@babel/core'
 
 const src = (p: string) => fileURLToPath(new URL(`./src/${p}`, import.meta.url))
 const test = (p: string) => fileURLToPath(new URL(`./test/${p}`, import.meta.url))
@@ -20,6 +21,25 @@ const browserConditions = {
     },
   },
 }
+// test/conformance/compiler.test.tsx is compiled by React Compiler first, as an application's code would
+// be: its components and hooks import their memo cache from `react/compiler-runtime`. A component that
+// the compiler cannot compile fails the test file instead of being left as it is.
+const reactCompiler = {
+  name: 'react-compiler',
+  enforce: 'pre' as const,
+  async transform(code: string, id: string) {
+    if (!/[\\/]test[\\/]conformance[\\/]compiler\.test\.tsx$/.test(id)) return
+    const out = await transformAsync(code, {
+      filename: id,
+      babelrc: false,
+      configFile: false,
+      parserOpts: { plugins: ['jsx', 'typescript'] },
+      plugins: [['babel-plugin-react-compiler', { target: '19', panicThreshold: 'all_errors' }]],
+      sourceMaps: true,
+    })
+    return { code: out!.code!, map: out!.map }
+  },
+}
 const reactJsx = { jsx: { runtime: 'automatic' as const, importSource: 'react' } }
 
 export default defineConfig({
@@ -30,6 +50,7 @@ export default defineConfig({
         resolve: {
           alias: [
             { find: /^riakuto\/jsx-(dev-)?runtime$/, replacement: src('jsx-runtime.ts') },
+            { find: /^riakuto\/compiler-runtime$/, replacement: src('compiler-runtime.ts') },
             { find: /^riakuto\/server$/, replacement: src('server.ts') },
             { find: /^riakuto$/, replacement: src('index.ts') },
           ],
@@ -44,6 +65,7 @@ export default defineConfig({
           mainFields: ['module', 'main'],
           alias: [
             { find: /^react\/jsx-(dev-)?runtime$/, replacement: src('compat/jsx-runtime.ts') },
+            { find: /^react\/compiler-runtime$/, replacement: src('compat/compiler-runtime.ts') },
             { find: /^react$/, replacement: src('compat/index.ts') },
             { find: /^react-dom\/client$/, replacement: src('compat/client.ts') },
             { find: /^react-dom\/server$/, replacement: src('compat/server.ts') },
@@ -52,7 +74,7 @@ export default defineConfig({
             { find: /^use-sync-external-store(\/.*)?$/, replacement: test('ecosystem/shims/use-sync-external-store.ts') },
           ],
         },
-        plugins: [browserConditions],
+        plugins: [reactCompiler, browserConditions],
         test: {
           name: 'compat',
           environment: 'jsdom',
@@ -65,6 +87,7 @@ export default defineConfig({
       {
         oxc: reactJsx,
         define: { __RIAKUTO__: 'false' },
+        plugins: [reactCompiler],
         test: { name: 'react', environment: 'jsdom', include: shared, setupFiles: ['test/conformance/setup.ts'] },
       },
     ],

@@ -1,6 +1,8 @@
 // The warnings of a development build. The wording is React's, so the same expectations hold on both.
 import { Fragment, createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+// @ts-expect-error: @types/react declares nothing here, since only code compiled by React Compiler imports it.
+import { c as useMemoCache } from 'react/compiler-runtime'
 import { format } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from './util'
@@ -242,5 +244,23 @@ describe('warnings: DOM nesting', () => {
     await act(async () => root.render(<address />))
     expect(nesting()).toEqual(['<address> descendant <p>'])
     await act(async () => root.unmount())
+  })
+})
+
+describe('warnings: the memo cache of compiled code', () => {
+  it('warns when the size of the cache changes, and keeps the cache it had', async () => {
+    const sizes: number[] = []
+    function Compiled({ size }: { size: number }) {
+      const $ = useMemoCache(size)
+      sizes.push($.length)
+      return null
+    }
+    const { render } = await mount(<Compiled size={2} />)
+    expect(errors).toEqual([])
+    await render(<Compiled size={3} />)
+    expect(sizes).toEqual([2, 2])
+    expect(errors).toEqual([
+      'Expected a constant size argument for each invocation of useMemoCache. The previous cache was allocated with size 2 but size 3 was requested.',
+    ])
   })
 })

@@ -1,6 +1,7 @@
 // Checks the built package the way an application consumes it: a small app written against
 // `react` / `react-dom` is bundled with those names aliased to dist/compat, then run in jsdom,
-// where it renders into an empty element and hydrates one that holds markup.
+// where it renders into an empty element and hydrates one that holds markup. One of its components
+// is written as React Compiler writes it, with its memo cache from `react/compiler-runtime`.
 // The same components are also rendered to a string and to a stream with `react-dom/server` aliased to
 // dist/compat/server, in Node itself, where there is no DOM.
 // Run `npm run build` first.
@@ -13,12 +14,26 @@ const app = `
   import React, { Component, useState } from 'react'
   import { createRoot, hydrateRoot } from 'react-dom/client'
   import { flushSync } from 'react-dom'
-  import { jsx } from 'react/jsx-runtime'
+  import { jsx, jsxs, Fragment } from 'react/jsx-runtime'
+  import { c as _c } from 'react/compiler-runtime'
 
   class Hello extends Component {
     render() {
       return jsx('b', { children: 'hi ' + this.props.name })
     }
+  }
+  let made = 0
+  function Compiled(t0) {
+    const $ = _c(2)
+    const { n } = t0
+    let t1
+    if ($[0] !== n) {
+      made++
+      t1 = jsx('i', { children: n })
+      $[0] = n
+      $[1] = t1
+    } else t1 = $[1]
+    return t1
   }
   let set, native
   function App() {
@@ -26,6 +41,16 @@ const app = `
     set = setN
     return jsx('p', { onClick: (e) => (native = e.nativeEvent === e), children: jsx(Hello, { name: n }) })
   }
+  const counted = document.createElement('div')
+  let setOther
+  function Counted() {
+    const [other, setO] = useState(0)
+    setOther = setO
+    return jsxs(Fragment, { children: [other, jsx(Compiled, { n: 1 })] })
+  }
+  flushSync(() => createRoot(counted).render(jsx(Counted, {})))
+  flushSync(() => setOther(1))
+  const compiled = counted.innerHTML + ' made ' + made
   const el = document.createElement('div')
   document.body.append(el)
   flushSync(() => createRoot(el).render(React.createElement(App)))
@@ -38,7 +63,7 @@ const app = `
   flushSync(() => hydrateRoot(served, React.createElement(App)))
   flushSync(() => set(3))
   const hydrated = served.querySelector('b') === b && served.innerHTML
-  globalThis.result = [el.innerHTML, native, React.version.split('.')[0], hydrated].join(' | ')
+  globalThis.result = [el.innerHTML, native, React.version.split('.')[0], hydrated, compiled].join(' | ')
 `
 const server = `
   import { Component, Suspense, use, useState } from 'react'
@@ -76,6 +101,7 @@ const bundle = async (contents) => {
       'react-dom/client': dist('compat/client.js'),
       'react-dom/server': dist('compat/server.js'),
       'react/jsx-runtime': dist('compat/jsx-runtime.js'),
+      'react/compiler-runtime': dist('compat/compiler-runtime.js'),
     },
   })
   return out.outputFiles[0].text
@@ -88,8 +114,8 @@ const check = (received, expected) => {
 }
 const dom = new JSDOM('<body></body>', { runScripts: 'outside-only' })
 dom.window.eval(await bundle(app))
-check(dom.window.result, '<p><b>hi 2</b></p> | true | 19 | <p><b>hi 3</b></p>')
+check(dom.window.result, '<p><b>hi 2</b></p> | true | 19 | <p><b>hi 3</b></p> | 1<i>1</i> made 1')
 ;(0, eval)(await bundle(server))
 check(globalThis.result, '<p class="a"><b>hi 1</b><!--$!--><template></template>wait<!--/$--></p> | <p class="a"><b>hi 1</b>wait</p> | undefined')
 check(await globalThis.piped, '<link rel="modulepreload" fetchPriority="low" href="/client.js"/><b>hi pipe</b><script type="module" src="/client.js" async=""></script>')
-console.log('smoke test passed: dist/compat works as an alias for react, react-dom and react-dom/server')
+console.log('smoke test passed: dist/compat works as an alias for react, react-dom, react-dom/server and react/compiler-runtime')

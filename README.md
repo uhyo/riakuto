@@ -50,6 +50,7 @@ Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource": "
 | Custom elements: properties when the element has them, attributes otherwise, events under their own names | ✅ |
 | `<title>`, `<meta>` and `<link>` rendered anywhere go into the `<head>`; stylesheets with a `precedence`; `preload`, `preinit` and the like | ✅ |
 | `flushSync`, `act` | ✅ |
+| [React Compiler](#react-compiler): the memo cache that compiled code imports (`riakuto/compiler-runtime`) | ✅ |
 | `<StrictMode>` in a development build: renders twice, and runs the effects of what is mounted twice | ✅ |
 | Warnings in a development build: keys, the order of hooks, updates during a render, HTML nesting | ✅ |
 | Component stacks in a development build: where an error was thrown, for `onError` and `componentDidCatch` | ✅ |
@@ -428,6 +429,26 @@ they bundle, and a minifier then removes the code, so it costs no bytes in produ
 when riakuto is loaded. Where nothing replaces it and there is no `process` (a browser without a bundler), the build
 is a production build.
 
+## React Compiler
+
+Code compiled by [React Compiler](https://react.dev/learn/react-compiler) runs on riakuto. The compiler is told
+nothing about riakuto: with its default `target` (React 19), a compiled component imports its memo cache from
+`react/compiler-runtime`, so alias that to `riakuto/compiler-runtime`, which is all that the compiler needs:
+
+```ts
+// vite.config.ts, with babel-plugin-react-compiler in the Babel options of @vitejs/plugin-react
+export default {
+  resolve: { alias: [{ find: /^react\/compiler-runtime$/, replacement: 'riakuto/compiler-runtime' }] },
+}
+```
+
+(In an application aliased to [`riakuto/compat`](#using-libraries-written-for-react-riakutocompat), that is
+`riakuto/compat/compiler-runtime`, which is the same.) The cache behaves as React's: a render writes into a copy of
+what was committed, so what a render that is interrupted or suspends had memoized is not used by the next one, and
+the second call of a component in a [`<StrictMode>`](#strictmode-and-the-development-build) continues with what the
+first one memoized. Code compiled for React 17 or 18 (`target: '18'`) imports `react-compiler-runtime` instead, a
+package that keeps its cache with `useMemo` on any React; it needs no alias of its own.
+
 ## TypeScript
 
 riakuto ships its own types; do not install `@types/react` for an application written against `riakuto`. With
@@ -467,6 +488,7 @@ Alias the React packages to the compat entry points and existing libraries run o
 | `react-dom` | `riakuto/compat/dom` |
 | `react-dom/client` | `riakuto/compat/client` |
 | `react/jsx-runtime`, `react/jsx-dev-runtime` | `riakuto/compat/jsx-runtime` |
+| `react/compiler-runtime` | `riakuto/compat/compiler-runtime` |
 | `react-dom/server` | `riakuto/compat/server` |
 | `react-dom/test-utils` | `riakuto/compat/test-utils` |
 
@@ -476,6 +498,7 @@ export default {
   resolve: {
     alias: [
       { find: /^react\/jsx-(dev-)?runtime$/, replacement: 'riakuto/compat/jsx-runtime' },
+      { find: /^react\/compiler-runtime$/, replacement: 'riakuto/compat/compiler-runtime' },
       { find: /^react-dom\/client$/, replacement: 'riakuto/compat/client' },
       { find: /^react-dom\/server$/, replacement: 'riakuto/compat/server' },
       { find: /^react-dom$/, replacement: 'riakuto/compat/dom' },
@@ -571,6 +594,8 @@ npm run test:browser  # real clicks, typing and a streamed page in Chromium (onc
   run once on real React and once with `react` aliased to `riakuto/compat`. The React run proves that a test
   describes React's actual behaviour; the compat run proves riakuto matches it. `npm run test:compat` and
   `npm run test:react` run one side only.
+  `test/conformance/compiler.test.tsx` is compiled by React Compiler before it runs, so that its components
+  memoize as compiled code does.
 
 `npm run test:browser` runs `test/browser/app.tsx` in Chromium, again on both React and riakuto/compat, for what
 jsdom cannot show: a browser runs microtasks between the listeners of one event (which is what update batching has
