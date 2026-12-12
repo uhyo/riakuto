@@ -475,6 +475,70 @@ describe('other hooks', () => {
     expect(c.innerHTML).toBe('<i>2</i>')
   })
 
+  it('useSyncExternalStore lets its component keep its children when the store changes and changes back', async () => {
+    let value = 1
+    const subs = new Set<() => void>()
+    const subscribe = (cb: () => void) => (subs.add(cb), () => void subs.delete(cb))
+    const set = (v: number) => {
+      value = v
+      subs.forEach((cb) => cb())
+    }
+    let childRenders = 0
+    const Child = () => {
+      childRenders++
+      return null
+    }
+    const Show = () => (
+      <i>
+        {useSyncExternalStore(subscribe, () => value)}
+        <Child />
+      </i>
+    )
+    const { c } = await mount(<Show />)
+    // The first change schedules a render, which finds the snapshot as it was.
+    await act(async () => (set(2), set(1)))
+    expect([c.textContent, childRenders]).toEqual(['1', 1])
+    await act(async () => set(3))
+    expect([c.textContent, childRenders]).toEqual(['3', 2])
+  })
+
+  it('useSyncExternalStore settles when a store holds a node through a ref that changes on every render', async () => {
+    // Ariakit does this: a disclosure puts its node into a store through a ref merged with the
+    // ref it is given. When that ref is a new function on every render, the store is set to null
+    // and back to the node in every commit, and the component that reads the store renders again.
+    let node: HTMLElement | null = null
+    const subs = new Set<() => void>()
+    const subscribe = (cb: () => void) => (subs.add(cb), () => void subs.delete(cb))
+    const setNode = (n: HTMLElement | null) => {
+      node = n
+      subs.forEach((cb) => cb())
+    }
+    let renders = 0
+    const Disclosure = ({ ref }: { ref?: (n: HTMLElement | null) => void }) => {
+      const own = useCallback((n: HTMLElement | null) => setNode(n), [])
+      const merged = useMemo(() => (ref ? (n: HTMLElement | null) => (own(n), ref(n)) : own), [own, ref])
+      return <button ref={merged} />
+    }
+    let change!: () => void
+    function App() {
+      renders++
+      const [changing, setChanging] = useState(false)
+      change = () => setChanging(true)
+      const current = useSyncExternalStore(subscribe, () => node)
+      return (
+        <>
+          <Disclosure ref={changing ? () => {} : undefined} />
+          <p>{current ? current.localName : 'none'}</p>
+        </>
+      )
+    }
+    const { c } = await mount(<App />)
+    renders = 0
+    await act(async () => change())
+    expect(c.querySelector('p')!.textContent).toBe('button')
+    expect(renders).toBeLessThan(5)
+  }, 5000)
+
   it('useDeferredValue settles on the latest value', async () => {
     const seen: string[] = []
     function App({ v }: { v: string }) {

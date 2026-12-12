@@ -1570,6 +1570,10 @@ export function useSyncExternalStore<Snapshot>(
   getServerSnapshot?: () => Snapshot,
 ): Snapshot {
   if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useSyncExternalStore', 4)
+  // `force` only makes the component render. As in React, the store counts as changed when the
+  // snapshot differs from the one of the last commit (`v`): a store that changes and changes back
+  // before the render leaves the children as they are.
+  const c = changed
   const [, force] = useReducer(inc, 0)
   const ref = useRef<any>(null)
   // What is hydrated is first rendered with what the server rendered (`s`, until it is committed).
@@ -1578,6 +1582,7 @@ export function useSyncExternalStore<Snapshot>(
   // a Suspense boundary, that leaves the content to the client.
   if (srv && !getServerSnapshot) throw Error('Missing getServerSnapshot' + (DEV && process.env.NODE_ENV !== 'production' ? ', which is required for server-rendered content. Will revert to client rendering.' : ''))
   const value = (srv || inst.s) && getServerSnapshot ? getServerSnapshot() : getSnapshot()
+  changed = c || !is(value, inst.v)
   // External stores cannot be rendered concurrently, so a change always re-renders synchronously.
   const check = () => {
     if (!is(inst.v, inst.g())) {
