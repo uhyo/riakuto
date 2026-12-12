@@ -1,0 +1,19 @@
+{
+  "name": "js-framework-benchmark-keyed-riakuto",
+  "version": "1.0.0",
+  "private": true,
+  "description": "riakuto keyed entry for js-framework-benchmark",
+  "js-framework-benchmark": {
+    "frameworkVersionFromPackage": "riakuto",
+    "frameworkHomeURL": "https://uhyo.github.io/riakuto/"
+  },
+  "scripts": {
+    "build-prod": "esbuild src/main.jsx --bundle --minify --format=iife --jsx=automatic --jsx-import-source=riakuto --outfile=dist/main.js"
+  },
+  "dependencies": {
+    "riakuto": "file:../../.."
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

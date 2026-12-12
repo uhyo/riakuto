@@ -1,0 +1,14 @@
+{
+  "note": "riakuto's time divided by React's for each operation, from CI on 6be1aa5 (median of 10 runs). Update it deliberately, in the change that moves it.",
+  "ratios": {
+    "create rows": 1.1,
+    "replace all rows": 1.09,
+    "partial update": 0.84,
+    "select row": 0.6,
+    "swap rows": 1.1,
+    "remove row": 0.98,
+    "create many rows": 0.99,
+    "append rows to large table": 1.21,
+    "clear rows": 0.61
+  }
+}

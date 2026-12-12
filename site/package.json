@@ -1,0 +1,24 @@
+{
+  "name": "riakuto-site",
+  "private": true,
+  "type": "module",
+  "description": "The documentation site and playground of riakuto, built with riakuto",
+  "scripts": {
+    "build": "npm --prefix .. run build && npm run build:site",
+    "build:site": "vite build && vite build --ssr src/entry-server.tsx --outDir build-ssr && node scripts/prerender.mjs",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/check.mjs"
+  },
+  "dependencies": {
+    "riakuto": "file:.."
+  },
+  "devDependencies": {
+    "github-slugger": "^2.0.0",
+    "marked": "^18.4.1",
+    "shiki": "^4.6.1",
+    "sucrase": "^3.35.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

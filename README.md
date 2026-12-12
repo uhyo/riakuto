@@ -660,6 +660,26 @@ npm run test:dist   # builds dist/, loads it in Node and runs the compat suites 
 npm run test:browser  # real clicks, typing and a streamed page in Chromium (once: npx playwright install chromium)
 ```
 
+### Documentation site
+
+`site/` is the documentation site and its playground, built with riakuto itself. Its pages are this README,
+split at its `##` headings (`site/scripts/pages.mjs` says which heading goes to which page, and the build fails on
+a heading that no page lists), rendered to HTML by riakuto's `renderToString` at build time. The playground's
+editor is a riakuto app that hydrates the page; it compiles the program in the browser with
+[Sucrase](https://github.com/alangpierce/sucrase) and runs it in a sandboxed iframe that loads `dist/` as it is,
+through an import map (`react` and `react-dom` go to `riakuto/compat`).
+
+```sh
+cd site
+npm ci
+npm run build     # builds dist/, then the site into site/out (SITE_BASE=/riakuto/ for a project page)
+npm run preview   # serves site/out
+npm test          # checks the links, then the playground in Chromium (SKIP_BROWSER=1 for the links only)
+```
+
+`.github/workflows/pages.yml` builds it with `SITE_BASE=/riakuto/` on every push to `master` and publishes it to
+GitHub Pages, at <https://uhyo.github.io/riakuto/>.
+
 ### Bundle size
 
 `npm run size` builds the package and measures production ESM bundles with esbuild. Alongside the full
@@ -676,6 +696,22 @@ name the file they import with a `.js` extension (`from './core.js'`), which Typ
 `.ts` file and leave as written in `dist/`. `npm run test:dist` first checks this: `scripts/node.mjs` imports every
 entry of `exports` in Node and renders with the server entries, and `test/types/node` is checked with
 `"module": "nodenext"`, as an application that Node resolves sees the declarations.
+
+### Benchmarks
+
+`bench/keyed/riakuto` is an entry for [js-framework-benchmark](https://github.com/krausest/js-framework-benchmark)
+in that project's layout: the keyed table app, written against riakuto's own API, and the same program as its
+`react-hooks` entry. `npm run bench` builds it three times, on riakuto, on riakuto/compat and on React, and runs
+the benchmark's operations on each in Chromium (creating, replacing, updating, selecting, swapping, removing,
+appending and clearing rows), with the benchmark's warm-up clicks before each one. An operation is timed from
+the click until the DOM shows its result and the page has been laid out; painting is left out, so the times are
+lower than the benchmark's own. The median of `BENCH_RUNS` runs (10 by default) is printed for each, with
+riakuto's time divided by React's. CI runs it and puts the table in the run's summary.
+
+`npm run bench:check`, which CI runs, also fails when riakuto's time for an operation is more than React's times
+1.3 times the ratio in `bench/baseline.json`, plus 1 ms for operations that take only a few. Comparing with React
+measured in the same run keeps the check from depending on how fast the machine is. The baseline comes from CI;
+change it in the same change that moves it.
 
 ### Tests
 
