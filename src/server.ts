@@ -721,7 +721,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
   /** What a resume continues was sent by the prerender, the shell with it. */
   let shellSent = !!rp
   /** What closes a document, kept back so that the patches are inside of the body. */
-  let tail = rp ? rp.t : ''
+  let tail = ''
   let ready!: (s: any) => void
   let failed!: (e: unknown) => void
   let allReady!: () => void
@@ -790,11 +790,13 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     if (shell) {
       s = next(true)[0]
       const b = (rp ? rp.b!.filter((x) => !r.seen!.has(x)) : []).concat(postponed(r.o))
-      left = b.length ? { o: { identifierPrefix, namespaceURI }, b, n: r.ids, k: [...r.c.k], t: tail } : null
-      if (!left) s += tail
+      // As in React, the prelude is a whole document: what `resume` sends follows its end, and the
+      // parser puts that into the body.
+      left = b.length ? { o: { identifierPrefix, namespaceURI }, b, n: r.ids, k: [...r.c.k] } : null
+      s += tail
     }
     // Nothing was sent: the shell is rendered again, from the start.
-    else if (!rp) left = { o: { identifierPrefix, namespaceURI, bootstrapScriptContent, bootstrapScripts, bootstrapModules, importMap }, b: null, n: 0, k: [], t: '' }
+    else if (!rp) left = { o: { identifierPrefix, namespaceURI, bootstrapScriptContent, bootstrapScripts, bootstrapModules, importMap }, b: null, n: 0, k: [] }
     const prelude = new ReadableStream<Uint8Array>({
       start(c) {
         if (s) c.enqueue(encoder.encode(s))
@@ -930,8 +932,6 @@ export interface PostponedState {
   n: number
   /** The keys of what was sent for the head. */
   k: string[]
-  /** The end of the document, which was kept back. */
-  t: string
 }
 
 export interface PrerenderResult {

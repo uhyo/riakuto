@@ -55,7 +55,7 @@ describe('prerender', () => {
     expect(postponed).toBe(null)
   })
 
-  it('sends a boundary that is not ready when it is aborted as a stream does, and keeps back the end of the document', async () => {
+  it('sends a boundary that is not ready when it is aborted as a stream does, and ends the document, as React does', async () => {
     const { html, postponed, errors } = await aborted(
       <html>
         <body>
@@ -66,8 +66,8 @@ describe('prerender', () => {
         </body>
       </html>,
     )
-    expect(html).toBe('<!DOCTYPE html><html><body><h1>Title</h1><?start name="B:0"><i>wait</i><?end>')
-    expect(postponed).toEqual({ o: { identifierPrefix: '', namespaceURI: '' }, b: [['R_2x1x', 0, 0]], n: 1, k: [], t: '</body></html>' })
+    expect(html).toBe('<!DOCTYPE html><html><body><h1>Title</h1><?start name="B:0"><i>wait</i><?end></body></html>')
+    expect(postponed).toEqual({ o: { identifierPrefix: '', namespaceURI: '' }, b: [['R_2x1x', 0, 0]], n: 1, k: [] })
     expect(errors).toEqual(['timeout'])
   })
 
@@ -89,7 +89,7 @@ describe('prerender', () => {
 })
 
 describe('resume', () => {
-  it('sends the content of each postponed boundary as a template, then the end of the document', async () => {
+  it('sends the content of each postponed boundary as a template, after the end of the document', async () => {
     let data: Record<string, Promise<ReactNode>> = { a: never, b: never }
     const App = () => (
       <html>
@@ -110,7 +110,7 @@ describe('resume', () => {
       </html>
     )
     const { html, postponed } = await aborted(<App />)
-    expect(html).toBe('<!DOCTYPE html><html><body><h1>Title</h1><?start name="B:0">wait a<?end><!--$--><b>ready</b><!--/$--><?start name="B:2">wait b<?end>')
+    expect(html).toBe('<!DOCTYPE html><html><body><h1>Title</h1><?start name="B:0">wait a<?end><!--$--><b>ready</b><!--/$--><?start name="B:2">wait b<?end></body></html>')
     const b = later(<u>b</u>, 10)
     data = { a: Promise.resolve(<u>a</u>), b }
     const stream = await resume(<App />, kept(postponed))
@@ -118,7 +118,7 @@ describe('resume', () => {
     const decoder = new TextDecoder()
     expect(decoder.decode((await reader.read()).value)).toBe('<template for="B:0"><!--$--><u>a</u><!--/$--></template>')
     // The id is that of the page that is rendered at once.
-    expect(decoder.decode((await reader.read()).value)).toBe('<template for="B:2"><!--$--><i id="_R_1_"><u>b</u></i><!--/$--></template></body></html>')
+    expect(decoder.decode((await reader.read()).value)).toBe('<template for="B:2"><!--$--><i id="_R_1_"><u>b</u></i><!--/$--></template>')
     expect((await reader.read()).done).toBe(true)
     data = { a: Promise.resolve(<u>a</u>), b: Promise.resolve(<u>b</u>) }
     expect(await text((await prerender(<App />)).prelude)).toContain('<i id="_R_1_">')
@@ -268,7 +268,7 @@ describe('resume', () => {
     expect(await text(await resume(<App />, kept(postponed)))).toBe('<template for="pB:0"><!--$--><i id="_pR_1_"></i>x<!--/$--></template>')
   })
 
-  it('ends with the end of the document when it is aborted, and reports the reason', async () => {
+  it('sends nothing more when it is aborted, and reports the reason', async () => {
     const App = () => (
       <html>
         <body>
@@ -283,7 +283,7 @@ describe('resume', () => {
     const errors: unknown[] = []
     const stream = await resume(<App />, kept(postponed), { signal: ctrl.signal, onError: (e) => void errors.push(e) })
     setTimeout(() => ctrl.abort('enough'))
-    expect(await text(stream)).toBe('</body></html>')
+    expect(await text(stream)).toBe('')
     expect(errors).toEqual(['enough'])
   })
 })
@@ -305,13 +305,13 @@ describe('resumeAndPrerender', () => {
       </html>
     )
     const first = await aborted(<App />)
-    expect(first.html).toBe('<!DOCTYPE html><html><body><?start name="B:0">a…<?end><?start name="B:1">b…<?end>')
+    expect(first.html).toBe('<!DOCTYPE html><html><body><?start name="B:0">a…<?end><?start name="B:1">b…<?end></body></html>')
     data = { a: Promise.resolve('a'), b: never }
     const second = await aborted(<App />, {}, (children, options) => resumeAndPrerender(children, kept(first.postponed), options))
     expect(second.html).toBe('<template for="B:0"><!--$-->a<!--/$--></template>')
     expect(second.postponed!.b).toEqual([["R_3x1x", 0, 1]])
     data = { a: Promise.resolve('a'), b: Promise.resolve('b') }
-    expect(await text(await resume(<App />, kept(second.postponed)))).toBe('<template for="B:1"><!--$-->b<!--/$--></template></body></html>')
+    expect(await text(await resume(<App />, kept(second.postponed)))).toBe('<template for="B:1"><!--$-->b<!--/$--></template>')
   })
 
   it('postpones what the content that it sends has postponed', async () => {
