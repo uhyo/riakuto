@@ -94,12 +94,13 @@ const server = `
     async ({ prelude, postponed }) => (await new Response(prelude).text()) + ' | ' + postponed,
   )
 `
-const bundle = async (contents) => {
+const bundle = async (contents, options = {}) => {
   const out = await build({
     stdin: { contents, resolveDir: dist('.'), loader: 'js' },
     bundle: true,
     write: false,
     format: 'iife',
+    ...options,
     alias: {
       react: dist('compat/index.js'),
       'react-dom': dist('compat/dom.js'),
@@ -121,6 +122,41 @@ const check = (received, expected) => {
 const dom = new JSDOM('<body></body>', { runScripts: 'outside-only' })
 dom.window.eval(await bundle(app))
 check(dom.window.result, '<p><b>hi 2</b></p> | true | 19 | <p><b>hi 3</b></p> | 1<i>1</i> made 1')
+// Separate production bundles: importing a base class in one must not mask missing
+// registration in another. Application props can share names with private Fiber fields.
+const render = async (component) => {
+  const code = await bundle(`
+    import { createRoot } from 'react-dom/client'
+    import { flushSync } from 'react-dom'
+    import { jsx } from 'react/jsx-runtime'
+    ${component}
+    const el = document.createElement('div')
+    flushSync(() => createRoot(el).render(jsx(App, { state: 'ok', tag_: 'b' })))
+    globalThis.result = el.innerHTML
+  `, { minify: true })
+  dom.window.result = null
+  dom.window.eval(code)
+  check(dom.window.result, '<b>ok</b>')
+}
+await render(`
+  import 'riakuto/compat/external-classes'
+  class App {
+    constructor(props) { this.props = props }
+    render() { return jsx(this.props.tag_, { children: this.props.state }) }
+  }
+  App.prototype.isReactComponent = {}
+`)
+await render(`
+  import { PureComponent } from 'react'
+  class App extends PureComponent {
+    render() { return jsx(this.props.tag_, { children: this.props.state }) }
+  }
+`)
+await render(`
+  import { useState } from 'react'
+  function App(props) { return jsx(props.tag_, { children: useState(props.state)[0] }) }
+`)
+
 ;(0, eval)(await bundle(server))
 check(globalThis.result, '<p class="a"><b>hi 1</b><!--$!--><template></template>wait<!--/$--></p> | <p class="a"><b>hi 1</b>wait</p> | undefined')
 check(await globalThis.piped, '<link rel="modulepreload" fetchPriority="low" href="/client.js"/><b>hi pipe</b><script type="module" src="/client.js" async=""></script>')

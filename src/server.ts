@@ -213,9 +213,9 @@ let plain = false
 // something is thrown in it: whoever catches that finds where it was thrown, and puts `trail` back.
 interface Trail {
   /** 1 for a host element. */
-  tag: number
+  tag_: number
   type: any
-  parent: Trail | null
+  parent_: Trail | null
 }
 let trail: Trail | null = null
 /** What `onError` is told with an error that was thrown just now. */
@@ -428,7 +428,7 @@ function defer(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: num
   const r = req
   if (!r || !e || typeof e.then !== 'function') return false
   // The task renders `c` again, which is the last of the trail when it is an element.
-  const task: Task = { f: node, c, parent, h, o: out(o.b, o.t), id, z, t: trail && c.$$typeof === ELEMENT ? trail.parent : trail }
+  const task: Task = { f: node, c, parent, h, o: out(o.b, o.t), id, z, t: trail && c.$$typeof === ELEMENT ? trail.parent_ : trail }
   task.o.a = segmentBefore(o)
   task.o.w = task
   hole(o, task.o)
@@ -618,7 +618,7 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
     if (c.$$typeof === ELEMENT) {
       const { type, props } = c
       const up = trail
-      if (DEV && process.env.NODE_ENV !== 'production') trail = { tag: +(typeof type === 'string'), type, parent: up }
+      if (DEV && process.env.NODE_ENV !== 'production') trail = { tag_: +(typeof type === 'string'), type, parent_: up }
       if (typeof type === 'string') {
         const c = !h.svg && !h.math && head
         if (c && isResource(type, props)) collect(type, props)
@@ -1065,7 +1065,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
           told.add(b)
         }
         const c = task.c
-        const at = c && c.$$typeof === ELEMENT ? { tag: +(typeof c.type === 'string'), type: c.type, parent: task.t } : task.t
+        const at = c && c.$$typeof === ELEMENT ? { tag_: +(typeof c.type === 'string'), type: c.type, parent_: task.t } : task.t
         onError(reason, { componentStack: DEV && process.env.NODE_ENV !== 'production' ? componentStack(at, 1) : '' })
       }
     }

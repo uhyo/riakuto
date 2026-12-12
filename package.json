@@ -6,7 +6,9 @@
   "type": "module",
   "sideEffects": [
     "./dist/compat/setup.js",
-    "./src/compat/setup.ts"
+    "./src/compat/setup.ts",
+    "./dist/compat/external-classes.js",
+    "./src/compat/external-classes.ts"
   ],
   "files": [
     "dist"
@@ -52,6 +54,10 @@
       "types": "./dist/compat/dom.d.ts",
       "default": "./dist/compat/dom.js"
     },
+    "./compat/external-classes": {
+      "types": "./dist/compat/external-classes.d.ts",
+      "default": "./dist/compat/external-classes.js"
+    },
     "./compat/client": {
       "types": "./dist/compat/client.d.ts",
       "default": "./dist/compat/client.js"
@@ -70,12 +76,12 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/mangle.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.compat-tests.json && npm run typecheck:portable",
     "typecheck:portable": "tsc -p test/types/portable/tsconfig.react.json && tsc -p test/types/portable/tsconfig.riakuto.json",
     "test": "vitest run",
-    "size": "node scripts/size.mjs",
-    "size:check": "node scripts/size.mjs --check",
+    "size": "npm run build && node scripts/size.mjs",
+    "size:check": "npm run build && node scripts/size.mjs --check",
     "test:unit": "vitest run --project unit",
     "test:compat": "vitest run --project compat",
     "test:react": "vitest run --project react",

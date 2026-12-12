@@ -1,5 +1,5 @@
 // Size measurement only: the union of the compat entry points.
-export * as react from '../src/compat/index'
-export * as reactDom from '../src/compat/dom'
-export * as reactDomClient from '../src/compat/client'
-export * as jsxRuntime from '../src/compat/jsx-runtime'
+export * as react from '../dist/compat/index'
+export * as reactDom from '../dist/compat/dom'
+export * as reactDomClient from '../dist/compat/client'
+export * as jsxRuntime from '../dist/compat/jsx-runtime'

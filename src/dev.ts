@@ -14,7 +14,7 @@ export const warn = (message: string) => {
   }
 }
 
-interface FiberLike { type: any; parent: FiberLike | null; state?: any; tag?: number }
+interface FiberLike { type: any; parent_: FiberLike | null; state_?: any; tag_?: number }
 
 const nameOfType = (type: any): string => {
   // What a memo wraps, and what a lazy has loaded.
@@ -23,7 +23,7 @@ const nameOfType = (type: any): string => {
 }
 /** The name of the component that `f` is, or else is rendered by. */
 const componentOf = (f: FiberLike | null) => {
-  for (; f; f = f.parent) {
+  for (; f; f = f.parent_) {
     const name = nameOfType(f.type)
     if (name) return name
   }
@@ -38,12 +38,12 @@ const componentOf = (f: FiberLike | null) => {
  * Where `f` is in the tree, for the `componentStack` that is given with an error: a line for each
  * component, host element and Suspense boundary from `f` up to the root, as React writes them. The
  * lines of React also say where in the source a component is, which takes calling it once more to
- * find out; these only have the names. `host`: the `tag` of a host element.
+ * find out; these only have the names. `host`: the `tag_` of a host element.
  */
 export const componentStack = (f: FiberLike | null, host: number) => {
   let stack = ''
-  for (; f; f = f.parent) {
-    const name = f.tag === host ? f.type : f.type === Suspense ? 'Suspense' : f.type === Activity ? 'Activity' : f.type === VIEW_TRANSITION ? 'ViewTransition' : nameOfType(f.type)
+  for (; f; f = f.parent_) {
+    const name = f.tag_ === host ? f.type : f.type === Suspense ? 'Suspense' : f.type === Activity ? 'Activity' : f.type === VIEW_TRANSITION ? 'ViewTransition' : nameOfType(f.type)
     if (name) stack += '\n    at ' + name
   }
   return stack
@@ -128,7 +128,7 @@ const orderChanged = () => {
   if (reported) return
   reported = true
   const was = names(before)
-  const is = names(fiber.state)
+  const is = names(fiber.state_)
   // Up to the first difference, as React shows it.
   let end = 0
   while (end < was.length && was[end] === is[end]) end++
@@ -198,12 +198,12 @@ export const checkProps = (props: any) => {
 
 /**
  * After a commit: two <ViewTransition> with one name cannot both be on the page. `f`: the root, or
- * a fiber in it; `vt`: the flag in `sub` of a fiber that has a <ViewTransition> in it, or is one.
- * `off`: the `tag` of content that can be hidden, which it is when it has a `state`.
+ * a fiber in it; `vt`: the flag in `sub_` of a fiber that has a <ViewTransition> in it, or is one.
+ * `off`: the `tag_` of content that can be hidden, which it is when it has a `state_`.
  */
 export const checkTransitionNames = (f: any, vt: number, off: number, names = new Set<string>()) => {
-  for (let c = f.child; c; c = c.sibling)
-    if (c.sub & vt && !(c.tag === off && c.state)) {
+  for (let c = f.child_; c; c = c.sibling_)
+    if (c.sub_ & vt && !(c.tag_ === off && c.state_)) {
       const name = c.type === VIEW_TRANSITION && c.props.name
       if (name && name !== 'auto') {
         if (names.has(name))
