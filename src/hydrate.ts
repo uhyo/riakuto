@@ -174,22 +174,22 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
   }
 
   const self: Hydration = {
-    get on() {
+    get on_() {
       return on
     },
-    reset() {
+    reset_() {
       on = false
       resume = away = null
       stale = []
       errors = []
       gaveUp.clear()
     },
-    miss,
-    hydrating(f) {
+    miss_: miss,
+    hydrating_(f) {
       const m = marks.get(f)
       return m && m[4]
     },
-    fail(f, e) {
+    fail_(f, e) {
       if (!f && box.nodeType === 9) return
       errors.push(
         e === self
@@ -204,34 +204,34 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       }
       return 1
     },
-    clear(c) {
+    clear_(c) {
       if (!/^(html|head|body)$/.test(c.localName)) c.textContent = ''
       else
         for (let n = c.firstChild, next; n; n = next) {
           next = n.nextSibling
-          if (/^(head|body)$/.test(n.localName)) self.clear(n)
+          if (/^(head|body)$/.test(n.localName)) self.clear_(n)
           else if (!/^(script|style)$/.test(n.localName) && !(n.localName === 'link' && /^stylesheet$/i.test(n.rel))) n.remove()
         }
     },
-    drop() {
+    drop_() {
       errors = []
     },
-    root(container) {
+    root_(container) {
       box = container
       if (first) {
         on = true
         at = container.firstChild
       }
     },
-    save(f) {
+    save_(f) {
       marks.set(f, [on, at, stale.length, resume])
     },
-    restore(f) {
+    restore_(f) {
       ;[on, at, stale.length, resume] = marks.get(f)!
     },
-    caught(f) {
+    caught_(f) {
       let end = at
-      self.restore(f)
+      self.restore_(f)
       if (!on) return
       // An error boundary caught what its content threw, which is not what was hydrated: what the
       // content took of the server's markup goes, with the boundaries that the server left to the
@@ -245,7 +245,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       on = false
       resume = f
     },
-    off(f, node) {
+    off_(f, node) {
       if (node) {
         away = f
         ret = at
@@ -256,7 +256,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
         return true
       }
     },
-    back(f) {
+    back_(f) {
       if (away === f) {
         away = null
         sweep()
@@ -267,22 +267,22 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
         on = true
       }
     },
-    element(type) {
+    element_(type) {
       const n = on && claim((n) => n.localName === type)
       if (n) at = n.firstChild
       return n
     },
-    close(node, kept) {
+    close_(node, kept) {
       // As in React, what is left in a form (the inputs of an action) or a button is not looked at.
       if (!kept && !/^(form|button)$/.test(node.localName)) sweep()
       at = node.nextSibling
     },
-    text() {
+    text_() {
       const n = on && claim((n) => n.nodeType === 3, 1)
       if (n) at = n.nextSibling
       return n
     },
-    boundary(f, a, captured) {
+    boundary_(f, a, captured) {
       if (a) {
         on = true
         for (at = a; !mark(at); at = at.nextSibling);
@@ -321,7 +321,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       if (m[0]) resume = f
       return 1
     },
-    end(f) {
+    end_(f) {
       // A boundary has the marker that ends it when its content was hydrated. The root has none,
       // and leaves what is after its last node, but for templates of content that never arrived.
       const m = marks.get(f)
@@ -338,8 +338,8 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
         on = !!m && m[0]
       }
     },
-    range,
-    props:
+    range_: range,
+    listen_:
       DEV && process.env.NODE_ENV !== 'production'
         ? (node, props) => {
             hydrateProps(node, props)
@@ -352,7 +352,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
             }
           }
         : hydrateProps,
-    commit() {
+    commit_() {
       // A resource stays wherever the server put it, and so does a title, meta or link that the client took.
       for (const n of stale) n._h || (n.matches && n.matches('[data-precedence],script[async]')) || n.remove()
       first = false
@@ -371,7 +371,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
     // first: the index of each fiber on the way down from the root. One that is not 0 is written
     // in base 32 between two `x`, with the number of zeros in a row in between. `serverRender` in
     // core.ts is given the same by server.ts.
-    id(f) {
+    id_(f) {
       let id = ''
       let z = 0
       for (; f.parent_; f = f.parent_) {

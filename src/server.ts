@@ -217,7 +217,7 @@ let plain = false
 interface Trail {
   /** 1 for a host element. */
   tag_: number
-  type: any
+  type_: any
   parent_: Trail | null
 }
 let trail: Trail | null = null
@@ -621,7 +621,7 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
     if (c.$$typeof === ELEMENT) {
       const { type, props } = c
       const up = trail
-      if (DEV && process.env.NODE_ENV !== 'production') trail = { tag_: +(typeof type === 'string'), type, parent_: up }
+      if (DEV && process.env.NODE_ENV !== 'production') trail = { tag_: +(typeof type === 'string'), type_: type, parent_: up }
       if (typeof type === 'string') {
         const c = !h.svg && !h.math && head
         if (c && isResource(type, props)) collect(type, props)
@@ -1068,7 +1068,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
           told.add(b)
         }
         const c = task.c
-        const at = c && c.$$typeof === ELEMENT ? { tag_: +(typeof c.type === 'string'), type: c.type, parent_: task.t } : task.t
+        const at = c && c.$$typeof === ELEMENT ? { tag_: +(typeof c.type === 'string'), type_: c.type, parent_: task.t } : task.t
         onError(reason, { componentStack: DEV && process.env.NODE_ENV !== 'production' ? componentStack(at, 1) : '' })
       }
     }

@@ -14,7 +14,7 @@ export const warn = (message: string) => {
   }
 }
 
-interface FiberLike { type: any; parent_: FiberLike | null; state_?: any; tag_?: number }
+interface FiberLike { type_: any; parent_: FiberLike | null; state_?: any; tag_?: number }
 
 const nameOfType = (type: any): string => {
   // What a memo wraps, and what a lazy has loaded.
@@ -24,7 +24,7 @@ const nameOfType = (type: any): string => {
 /** The name of the component that `f` is, or else is rendered by. */
 const componentOf = (f: FiberLike | null) => {
   for (; f; f = f.parent_) {
-    const name = nameOfType(f.type)
+    const name = nameOfType(f.type_)
     if (name) return name
   }
   return ''
@@ -43,7 +43,7 @@ const componentOf = (f: FiberLike | null) => {
 export const componentStack = (f: FiberLike | null, host: number) => {
   let stack = ''
   for (; f; f = f.parent_) {
-    const name = f.tag_ === host ? f.type : f.type === Suspense ? 'Suspense' : f.type === Activity ? 'Activity' : f.type === VIEW_TRANSITION ? 'ViewTransition' : nameOfType(f.type)
+    const name = f.tag_ === host ? f.type_ : f.type_ === Suspense ? 'Suspense' : f.type_ === Activity ? 'Activity' : f.type_ === VIEW_TRANSITION ? 'ViewTransition' : nameOfType(f.type_)
     if (name) stack += '\n    at ' + name
   }
   return stack
@@ -216,7 +216,7 @@ export const checkProps = (props: any) => {
 export const checkTransitionNames = (f: any, vt: number, off: number, names = new Set<string>()) => {
   for (let c = f.child_; c; c = c.sibling_)
     if (c.sub_ & vt && !(c.tag_ === off && c.state_)) {
-      const name = c.type === VIEW_TRANSITION && c.props.name
+      const name = c.type_ === VIEW_TRANSITION && c.props_.name
       if (name && name !== 'auto') {
         if (names.has(name))
           warn(
