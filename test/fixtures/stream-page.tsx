@@ -2,7 +2,7 @@
 // Each `gate` is opened by the test. Without `client` the page has no script for the browser; with
 // it, the page loads test/fixtures/stream-client.tsx, which hydrates it.
 import { Suspense, use, useEffect, useState, type ReactNode } from 'riakuto'
-import { renderToReadableStream } from 'riakuto/server'
+import { prerender, renderToReadableStream, resume, type PostponedState } from 'riakuto/server'
 
 export type Gate = Promise<string> & { open: (value: string) => void }
 function gate(): Gate {
@@ -90,3 +90,7 @@ export const Page = ({ g, client }: { g: Gates; client?: string }) => (
 )
 
 export const render = (g: Gates, client?: string) => renderToReadableStream(<Page g={g} client={client} />)
+
+/** The page prerendered until `signal` aborts, for scripts/browser-stream.mjs to resume. */
+export const prerendered = (g: Gates, signal: AbortSignal) => prerender(<Page g={g} />, { signal, onError() {} })
+export const resumed = (g: Gates, postponed: PostponedState) => resume(<Page g={g} />, postponed)

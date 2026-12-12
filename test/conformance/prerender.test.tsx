@@ -136,6 +136,48 @@ describe('prerender', () => {
     expect(errors).toContain('timeout')
   })
 
+  it('tells onError about each thing that waits when it is aborted, with where it is', async () => {
+    const stacks: string[] = []
+    const ctrl = new AbortController()
+    const done = prerender(
+      <main>
+        <Suspense fallback="a">
+          <Show of={never} />
+          <Show of={never} />
+        </Suspense>
+        <Suspense fallback="b">
+          <Show of={never} />
+        </Suspense>
+      </main>,
+      { signal: ctrl.signal, onError: (e, info) => void stacks.push(e + (info?.componentStack ?? '')) },
+    )
+    setTimeout(() => ctrl.abort('timeout'), 20)
+    await done
+    expect(stacks).toHaveLength(3)
+    for (const stack of stacks) expect(stack).toMatch(/^timeout\s+at Show\b[^]*\s+at Suspense\b[^]*\s+at main\b/)
+  })
+
+  it('ends the document in the prelude when it is aborted', async () => {
+    let posts: Promise<ReactNode> = never
+    const Page = () => (
+      <html>
+        <body>
+          <h1>Title</h1>
+          <Suspense fallback="wait">
+            <p>
+              <Show of={posts} />
+            </p>
+          </Suspense>
+        </body>
+      </html>
+    )
+    const { html, postponed } = await aborted(<Page />)
+    expect(html).toMatch(/^<!DOCTYPE html><html>.*<\/body><\/html>$/s)
+    posts = Promise.resolve('posts')
+    const rest = await text(await resume(<Page />, kept(postponed)))
+    expect(rest).toContain('posts')
+  })
+
   it('postpones nothing when everything is ready before it is aborted', async () => {
     const { html, postponed } = await aborted(<p>all</p>, 5)
     expect(html).toBe('<p>all</p>')
@@ -200,6 +242,36 @@ describe('resume', () => {
     const whole = await text((await prerender(page({ posts: Promise.resolve(null) }))).prelude)
     const id = /<i id="([^"]*)"/.exec(whole)![1]
     expect(html + rest).toContain(`<i id="${id}">`)
+  })
+
+  it('keeps what the prerender rendered of a postponed boundary, and renders only the rest', async () => {
+    const rendered: string[] = []
+    let version = 1
+    let posts: Promise<ReactNode> = never
+    const Stamp = () => (rendered.push('stamp'), <i>v{version}</i>)
+    const Path = ({ children }: { children: ReactNode }) => (rendered.push('path'), <div>{children}</div>)
+    const Page = () => (
+      <main>
+        <Path>
+          <Suspense fallback="wait">
+            <Stamp />
+            <b>
+              <Show of={posts} />
+            </b>
+          </Suspense>
+        </Path>
+      </main>
+    )
+    const { html, postponed } = await aborted(<Page />)
+    expect(rendered).toEqual(['path', 'stamp'])
+    rendered.length = 0
+    version = 2
+    posts = Promise.resolve('posts')
+    const rest = await text(await resume(<Page />, kept(postponed)))
+    expect(rendered).toEqual(['path'])
+    expect(html + rest).toContain('v<!-- -->1')
+    expect(html + rest).not.toContain('v<!-- -->2')
+    expect(rest).toContain('posts')
   })
 
   it('waits for what it renders again on the way, when that suspends', async () => {
@@ -283,6 +355,27 @@ describe('resume', () => {
     setTimeout(() => ctrl.abort('enough'), 10)
     expect(await text(stream)).not.toContain('posts')
     expect(errors).toEqual(['enough'])
+  })
+
+  it('tells onError once for each boundary that it leaves to the client when it is aborted', async () => {
+    const Page = () => (
+      <main>
+        <Suspense fallback="a">
+          <Show of={never} />
+          <Show of={never} />
+        </Suspense>
+        <Suspense fallback="b">
+          <Show of={never} />
+        </Suspense>
+      </main>
+    )
+    const { postponed } = await aborted(<Page />)
+    const ctrl = new AbortController()
+    const errors: unknown[] = []
+    const stream = await resume(<Page />, kept(postponed), { signal: ctrl.signal, onError: (e) => void errors.push(e) })
+    setTimeout(() => ctrl.abort('enough'), 10)
+    await text(stream)
+    expect(errors).toEqual(['enough', 'enough'])
   })
 
   it('pipes to a destination of Node with resumeToPipeableStream', async () => {

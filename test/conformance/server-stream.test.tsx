@@ -212,6 +212,38 @@ describe('renderToPipeableStream', () => {
     expect(events).toEqual(['shell', 'error: stop', 'all'])
   })
 
+  it('tells onError once for each boundary that it leaves to the client when it is aborted', async () => {
+    const { events, stream, over } = pipe(
+      <div>
+        <Suspense fallback="a">
+          <Suspend />
+          <Suspend />
+        </Suspense>
+        <Suspense fallback="b">
+          <Suspend />
+        </Suspense>
+      </div>,
+    )
+    await tick()
+    stream.abort(new Error('stop'))
+    await over
+    expect(events).toEqual(['shell', 'error: stop', 'error: stop', 'all'])
+  })
+
+  it('tells onError about each thing that the shell waits for when it is aborted before the shell is ready', async () => {
+    const { events, stream, over } = pipe(
+      <div>
+        <Suspend />
+        <Suspend />
+      </div>,
+    )
+    await tick()
+    stream.abort(new Error('stop'))
+    await over
+    // React tells onShellError after the first of them, riakuto after all of them.
+    expect(events.toSorted()).toEqual(['error: stop', 'error: stop', 'shellError: stop'])
+  })
+
   it('gives a reason to an abort that has none', async () => {
     const { events, stream, over } = pipe(<Suspense fallback="no"><Suspend /></Suspense>)
     await tick()
