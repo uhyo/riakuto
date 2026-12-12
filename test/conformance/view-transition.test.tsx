@@ -643,7 +643,8 @@ describe('ViewTransition', () => {
   })
 
   it('commits a transition as always where there are no view transitions', async () => {
-    delete doc.startViewTransition
+    // Hidden rather than deleted: a browser that has view transitions has them on the prototype.
+    doc.startViewTransition = undefined
     let set!: (n: number) => void
     const log: ReactNode[] = []
     function App() {
