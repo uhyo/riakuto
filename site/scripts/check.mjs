@@ -69,7 +69,10 @@ if (!process.env.SKIP_BROWSER) {
       assert.equal(await consoleLines.count(), 0, `${name}: ${await consoleLines.allTextContents()}`)
     }
 
+    assert.deepEqual(problems, [], 'errors or warnings in the console of the site')
+
     // A program in the address is what the playground shows; an error in it is in the console.
+    // The preview's own errors also reach the browser's console, so from here on only those are expected.
     await page.getByRole('textbox', { name: 'Code' }).fill("throw new Error('boom')")
     await page.getByRole('list', { name: 'Console' }).getByText(/boom/).waitFor()
     const url = page.url()
@@ -77,7 +80,7 @@ if (!process.env.SKIP_BROWSER) {
     await page.goto(url)
     await page.getByRole('list', { name: 'Console' }).getByText(/boom/).waitFor()
 
-    assert.deepEqual(problems, [], 'errors or warnings in the console of the site')
+    assert.deepEqual(problems.filter((p) => !/boom/.test(p)), [], 'errors or warnings in the console of the site')
     console.log('browser: the playground hydrates, and runs every example and a program from the address')
   } finally {
     await browser.close()
