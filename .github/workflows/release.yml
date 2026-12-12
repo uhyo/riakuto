@@ -1,0 +1,57 @@
+name: Release
+
+# Publishes riakuto to npm when a tag v<version> is pushed, after the checks that CI runs, and makes a GitHub
+# release with the version's section of CHANGELOG.md as its notes. A version with a pre-release part, like
+# 0.1.0-beta.1, goes to npm's `next` tag. Publishing uses npm's trusted publishing, which the package's settings on
+# npmjs.com have to name this repository, this workflow and the environment `npm` for. A package that npm does not
+# have yet can't be set up for it, so the first version needs an npm token in the secret NPM_TOKEN instead.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # the GitHub release
+  id-token: write # npm's trusted publishing and provenance
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@latest
+      - run: npm ci
+      - run: node scripts/release-check.mjs "$GITHUB_REF_NAME" notes.md
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run size:check
+      - run: npm run test:dist
+      - run: npm run smoke
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: npm run test:chromium
+      # prepack builds dist/ again before the package is packed.
+      - name: Publish to npm
+        env:
+          # Only used when trusted publishing is not set up, for the first version.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then dist_tag=next; else dist_tag=latest; fi
+          npm publish --provenance --access public --tag "$dist_tag"
+      - name: Make the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md "${prerelease[@]}"
