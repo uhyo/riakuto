@@ -10,7 +10,7 @@
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
 import { S, acquire, adopt, createNode, hoist, isResource, report, toHead, updateProps } from './dom'
-import { DEV } from './env'
+import { DEV, queueTask, setImmediateNative, setTimeoutNative } from './env'
 import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, updateInRender } from './dev'
 import { Form } from './form'
 import type {
@@ -155,7 +155,7 @@ const tLane = () => {
     eventT = nextT
     nextT <<= 1
     if (!(nextT & L.Transitions)) nextT = L.T1
-    queueMicrotask(() => (eventT = 0)) // transitions of one event share a lane
+    queueTask(() => (eventT = 0)) // transitions of one event share a lane
   }
   return eventT
 }
@@ -199,7 +199,7 @@ const flushInterleaved = () => {
 const micro = (S.fl = () => {
   if (!microQueued) {
     microQueued = true
-    queueMicrotask(() => {
+    queueTask(() => {
       microQueued = false
       // Between the handlers of a DOM event, rendering waits for the last one, which calls `S.fl`.
       // The macrotask is the safety net for an event that something else stopped on its way.
@@ -220,7 +220,7 @@ const tick = () => {
 const requestMacro = () => {
   if (macroQueued) return
   macroQueued = true
-  if (typeof setImmediate === 'function') setImmediate(tick)
+  if (setImmediateNative) setImmediateNative(tick)
   else {
     if (!port) {
       const c = new MessageChannel()
@@ -1731,7 +1731,7 @@ export function act(fn?: () => any): any {
   const settle = async () => {
     try {
       const v = await r
-      do await new Promise((resolve) => setTimeout(resolve))
+      do await new Promise((resolve) => setTimeoutNative(resolve))
       // Not for a commit that the browser has yet to make: see `held`.
       while ((roots.size && !held) || passiveRoot || macroQueued || microQueued)
       return v

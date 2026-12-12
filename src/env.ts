@@ -12,3 +12,11 @@ try {
 } catch {
   // Nothing replaced it and there is no `process`, as in a browser without a bundler.
 }
+
+// Taken when the module loads, as React's scheduler does, so that the fake timers that a test
+// installs later do not get what is scheduled: they would drop it when the test goes back to real
+// timers, and nothing would be rendered after that.
+const g = globalThis
+export const queueTask = g.queueMicrotask
+export const setImmediateNative = g.setImmediate
+export const setTimeoutNative = g.setTimeout

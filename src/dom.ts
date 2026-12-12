@@ -1,6 +1,7 @@
 // DOM host: element creation, prop diffing and events.
 // Events use native listeners attached directly to the node (no synthetic event system). The one
 // place where React's event path leaves the DOM tree, a portal, is handled by `down` and `up`.
+import { queueTask } from './env'
 
 /**
  * Shared with the reconciler: `ev` is the lane forced while a DOM event handler runs.
@@ -210,7 +211,7 @@ const sync = (n: any) => {
 }
 const restore = (e: Event) => {
   const n: any = e.composedPath()[0] // the control itself, also inside a shadow tree
-  queueMicrotask(() => {
+  queueTask(() => {
     sync(n)
     // Checking a radio button unchecks another one of its group, which has to be put back as well.
     if (n.type === 'radio' && n.name)
