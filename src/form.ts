@@ -21,7 +21,7 @@ export function Form(props: any) {
     if (props.onSubmit) props.onSubmit(e)
     if (e.defaultPrevented) return
     const submitter = e.submitter
-    const own = submitter && submitter._p && submitter._p.formAction
+    const own = submitter?._p?.formAction
     const action = typeof own === 'function' ? own : props.action
     if (typeof action !== 'function') return
     e.preventDefault()

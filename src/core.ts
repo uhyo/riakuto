@@ -975,19 +975,19 @@ const commitError = (f: Fiber, e: any) => {
   }
 }
 
+/** Runs the cleanup that `i` holds, once. An error is reported at `f`, or as uncaught without it. */
+const destroy = (i: { d: any }, f?: Fiber) => {
+  const d = i.d
+  i.d = undefined
+  if (typeof d === 'function')
+    try {
+      d()
+    } catch (e) {
+      f ? commitError(f, e) : report(e)
+    }
+}
 const runDestroy = (f: Fiber, t: number) => {
-  if (f.fx)
-    for (const e of f.fx)
-      if ((e.t & t) === t) {
-        const d = e.i.d
-        e.i.d = undefined
-        if (typeof d === 'function')
-          try {
-            d()
-          } catch (err) {
-            commitError(f, err)
-          }
-      }
+  if (f.fx) for (const e of f.fx) if ((e.t & t) === t) destroy(e.i, f)
 }
 const runCreate = (f: Fiber, t: number) => {
   if (f.fx)
@@ -1026,19 +1026,7 @@ const attachRef = (f: Fiber) => {
 
 function unmount(f: Fiber, host: any) {
   if (f.fx)
-    for (const e of f.fx) {
-      if (e.t & E.Passive) dying.push(e.i)
-      else {
-        const d = e.i.d
-        e.i.d = undefined
-        if (typeof d === 'function')
-          try {
-            d()
-          } catch (err) {
-            commitError(f, err)
-          }
-      }
-    }
+    for (const e of f.fx) e.t & E.Passive ? dying.push(e.i) : destroy(e.i, f)
   const own = f.tag === T.Host || f.tag === T.Text
   if (hasRef(f)) detachRef(f)
   if (host && dehydrated(f)) for (const n of H!.range(f.node)) n.remove()
@@ -1214,16 +1202,7 @@ const passive = (f: Fiber, destroy: boolean, all?: any, gone?: Map<Fiber, { d: a
 }
 
 const destroyAll = (l: { d: any }[]) => {
-  for (const i of l) {
-    const d = i.d
-    i.d = undefined
-    if (typeof d === 'function')
-      try {
-        d()
-      } catch (e) {
-        report(e)
-      }
-  }
+  for (const i of l) destroy(i)
 }
 
 function flushPassive() {

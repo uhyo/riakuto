@@ -2,9 +2,12 @@
 import './setup'
 import { createRoot as coreCreateRoot } from '../core'
 import { hydrateRoot as coreHydrateRoot } from '../hydrate'
+import type { Root } from '../types'
+import * as ReactDOMClient from './client'
 
-export const createRoot = (container: Element | DocumentFragment, options?: any) => coreCreateRoot(container, options)
+export const createRoot: (container: Element | DocumentFragment, options?: any) => Root = coreCreateRoot
 
-export const hydrateRoot = (container: Element | Document, element: any, options?: any) => coreHydrateRoot(container, element, options)
+export const hydrateRoot: (container: Element | Document, element: any, options?: any) => Root = coreHydrateRoot
 
-export default { createRoot, hydrateRoot }
+/** The module itself, as with `react` (index.ts). */
+export default ReactDOMClient as Omit<typeof import('./client'), 'default'>

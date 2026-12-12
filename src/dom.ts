@@ -4,7 +4,8 @@
 import { queueTask } from './env'
 
 /**
- * Shared with the reconciler: `ev` is the lane forced while a DOM event handler runs.
+ * Shared with the reconciler: `ev` is the lane forced while a DOM event handler runs. What is
+ * not set is left out, as undefined.
  * `on`, when set (by the compat layer), sees every event before its handler does.
  * `w`, when set (by the compat layer), turns a component type into the function to render.
  * `busy` tells whether a DOM event still has handlers to run, and `fl` (set by the reconciler)
@@ -18,23 +19,16 @@ import { queueTask } from './env'
  * the time it returns, it returns a function that makes the commit right away.
  */
 export const S: {
-  ev: number
-  on: ((e: Event) => void) | null
-  w: ((type: any) => any) | null
-  rs: ((type: string, props: any, api?: any) => boolean) | null
-  vi: ((props: any) => any) | null
-  vt: ((container: any, finished: any, commit: () => void) => (() => void) | void) | null
+  ev?: number
+  on?: (e: Event) => void
+  w?: (type: any) => any
+  rs?: (type: string, props: any, api?: any) => boolean
+  vi?: (props: any) => any
+  vt?: (container: any, finished: any, commit: () => void) => (() => void) | void
   busy: () => boolean
-  fl: () => void
+  fl?: () => void
 } = {
-  ev: 0,
-  on: null,
-  w: null,
-  rs: null,
-  vi: null,
-  vt: null,
   busy: () => (open = open.filter(([e, k]) => e[k] && e.eventPhase)).length > 0,
-  fl: () => {},
 }
 
 /**
@@ -45,21 +39,20 @@ let open: [any, string][] = []
 
 export const report = (e: any) => (typeof reportError === 'function' ? reportError(e) : console.error(e))
 
-const isArray = Array.isArray
 const HTML = 'http://www.w3.org/1999/xhtml'
 const SVG = 'http://www.w3.org/2000/svg'
 const MATH = 'http://www.w3.org/1998/Math/MathML'
 // The properties React writes a number for as it is, without `px`. A vendor prefix is accepted on any of them.
 export const NON_DIMENSIONAL =
-  /^(?:moz|ms|webkit)?(?:animationIterationCount|aspectRatio|borderImage(?:Outset|Slice|Width)|box(?:Flex(?:Group)?|OrdinalGroup)|column(?:Count|s)|flex(?:Grow|Positive|Shrink|Negative|Order)?|grid(?:Area|(?:Row|Column)(?:End|Span|Start)?)|fontWeight|line(?:Clamp|Height)|(?:fill|flood|stop|stroke)?opacity|order|orphans|scale|tabSize|widows|zIndex|zoom|stroke(?:Dash(?:array|offset)|Miterlimit|Width))$/i
+  /^(moz|ms|webkit)?(animationIterationCount|aspectRatio|borderImage(Outset|Slice|Width)|box(Flex(Group)?|OrdinalGroup)|column(Count|s)|flex(Grow|Positive|Shrink|Negative|Order)?|grid(Area|(Row|Column)(End|Span|Start)?)|fontWeight|line(Clamp|Height)|(fill|flood|stop|stroke)?opacity|order|orphans|scale|tabSize|widows|zIndex|zoom|stroke(Dash(array|offset)|Miterlimit|Width))$/i
 export const SVG_KEBAB =
-  /^(?:accent|alignment|arabic|baseline|cap|clip(?!PathU)|color|dominant|fill|flood|font|glyph(?!R)|horiz|image|letter|lighting|marker(?!H|W|U)|overline|paint|pointer|shape|stop|strikethrough|stroke|text(?!L)|transform|underline|unicode|units|v|vector|vert|word|writing|x(?!C))[A-Z]/
-const AS_ATTRIBUTE = /^(?:width|height|href|list|form|tabIndex|download|rowSpan|colSpan|role|popover|nonce|translate)$/
+  /^(accent|alignment|arabic|baseline|cap|clip(?!PathU)|color|dominant|fill|flood|font|glyph(?!R)|horiz|image|letter|lighting|marker(?!H|W|U)|overline|paint|pointer|shape|stop|strikethrough|stroke|text(?!L)|transform|underline|unicode|units|v|vector|vert|word|writing|x(?!C))[A-Z]/
+const AS_ATTRIBUTE = /^(width|height|href|list|form|tabIndex|download|rowSpan|colSpan|role|popover|nonce|translate)$/
 /** Present or absent, depending on whether the value is truthy (also on the server). */
 export const BOOLEAN =
-  /^(?:allowFullScreen|async|autoFocus|autoPlay|checked|controls|default|defer|disabled|disablePictureInPicture|disableRemotePlayback|formNoValidate|hidden|inert|itemScope|loop|multiple|muted|noModule|noValidate|open|playsInline|readOnly|required|reversed|scoped|seamless|selected)$/
+  /^(allowFullScreen|async|autoFocus|autoPlay|checked|controls|default|defer|disabled|disablePictureInPicture|disableRemotePlayback|formNoValidate|hidden|inert|itemScope|loop|multiple|muted|noModule|noValidate|open|playsInline|readOnly|required|reversed|scoped|seamless|selected)$/
 /** The elements whose value and checked state are kept as React keeps them: see `control`. */
-const CONTROL = /^(?:input|select|textarea)$/
+const CONTROL = /^(input|select|textarea)$/
 const EVENT_ALIAS: Record<string, string> = { doubleclick: 'dblclick', focus: 'focusin', blur: 'focusout' }
 
 /** The namespace of an element of this type in `parent`. */
@@ -216,7 +209,7 @@ function control(n: any, o: any, p: any, mount: boolean) {
 
 /** Selects the options of these values; `d`: they are also the default, which a form reset goes back to. */
 const pick = (n: any, v: any, d?: any) => {
-  const values = (isArray(v) ? v : [v]).map(String)
+  const values = [].concat(v).map(String)
   for (const o of n.options) if ((o.selected = values.includes(o.value)) && d) o.defaultSelected = true
 }
 
@@ -299,23 +292,20 @@ const currentTarget = {
 // update would otherwise show a parent's handler the result of its child's.) The handlers on the
 // event's path are counted when the first one of a phase is called; `k` is where the count is kept.
 const fire = (node: any, e: any, id: string, k: string) => {
-  if (!Object.getOwnPropertyDescriptor(e, 'currentTarget')) Object.defineProperty(e, 'currentTarget', currentTarget)
+  if (!Object.hasOwn(e, 'currentTarget')) Object.defineProperty(e, 'currentTarget', currentTarget)
   e._t = node
   const prev = S.ev
   S.ev = 1 // updates inside DOM event handlers are synchronous-priority
   if (e[k] === undefined) {
     e[k] = 0
-    for (const n of [...e.composedPath().filter((n: any) => k === '_c' || e.bubbles || n === e.target), ...(e._x || [])]) {
-      const l = n._l
-      if (l && (l[id] || l[id + '@'])) e[k]++
-    }
+    for (const n of [...e.composedPath().filter((n: any) => k === '_c' || e.bubbles || n === e.target), ...(e._x || [])]) if (has(n, id)) e[k]++
     open.push([e, k])
   }
   try {
     if (S.on) S.on(e)
     const l = node._l
     // As in React, a disabled control gets none of the mouse events that a browser does not send it either.
-    if (!(node._p?.disabled && (CONTROL.test(node.localName) || node.localName === 'button') && /^(click|dblclick|mouse(down|move|up|enter))$/.test(e.type))) {
+    if (!(node._p?.disabled && /^(input|select|textarea|button)$/.test(node.localName) && /^(click|dblclick|mouse(down|move|up|enter))$/.test(e.type))) {
       if (l[id]) l[id](e)
       if (l[id + '@']) l[id + '@'](e)
     }
@@ -323,7 +313,7 @@ const fire = (node: any, e: any, id: string, k: string) => {
     delete e._t
     S.ev = prev
     e[k] = e.cancelBubble ? 0 : e[k] - 1
-    if (!S.busy()) S.fl()
+    if (!S.busy()) S.fl?.()
     // An edit that will not reach the document: it was stopped, or it does not leave a shadow tree.
     if ((e.cancelBubble || (!e.composed && node.getRootNode().host)) && /^(input|change)$/.test(e.type)) restore(e)
   }
@@ -360,9 +350,13 @@ export const adopt = (node: any, owner: any) => {
   docs.add((node = node.ownerDocument))
   for (const t of types) node.addEventListener(t, down, true)
 }
-const pass = (n: any, e: any, id: string, k: string) => {
+/** Whether `n` has a handler for the event of this `id`. */
+const has = (n: any, id: string) => {
   const l = n._l
-  if (l && (l[id] || l[id + '@']) && !e.cancelBubble) {
+  return l && (l[id] || l[id + '@'])
+}
+const pass = (n: any, e: any, id: string, k: string) => {
+  if (has(n, id) && !e.cancelBubble) {
     try {
       fire(n, e, id, k)
     } catch (err) {
@@ -397,7 +391,7 @@ const up = (e: any) => {
 function setProp(node: any, key: string, value: any, old: any) {
   const custom = node.localName.includes('-')
   // autoFocus is not written, as in React: the element is focused when it is mounted.
-  if (key === 'children' || key === 'key' || key === 'ref' || key === '$f' || key === 'is' || key === 'autoFocus' || /^suppress/.test(key)) return
+  if (/^(children|key|ref|\$f|is|autoFocus)$|^suppress/.test(key)) return
   if (key === 'style') {
     const s = node.style
     if (typeof value === 'string') s.cssText = value
@@ -425,9 +419,9 @@ function setProp(node: any, key: string, value: any, old: any) {
     }
     const listeners = node._l || (node._l = {})
     const id = capture ? name + '!' : name
-    const had = listeners[id] || listeners[id + '@']
+    const had = has(node, id)
     listeners[id + slot] = typeof value === 'function' ? value : null
-    if (!had !== !(listeners[id] || listeners[id + '@']))
+    if (!had !== !has(node, id))
       node[had ? 'removeEventListener' : 'addEventListener'](name, capture ? proxyCapture : proxy, capture)
     if (!types.has(name)) {
       types.add(name)
@@ -457,7 +451,7 @@ function setProp(node: any, key: string, value: any, old: any) {
     // draggable where they are not set through a property (SVG), and contentEditable where it is not one (jsdom).
     const dashed = key[4] === '-' || /^spellC|^focusa|^contentE|^draggable$/.test(key)
     // Any other boolean is written only for an attribute that is one, as React knows them, or on a custom element.
-    if (value == null || typeof value === 'function' || (value === !!value && !dashed && !(value && (custom || /^(?:capture|download)$/.test(key) || BOOLEAN.test(key)))))
+    if (value == null || typeof value === 'function' || (value === !!value && !dashed && !(value && (custom || /^(capture|download)$/.test(key) || BOOLEAN.test(key)))))
       node.removeAttribute(key)
     else node.setAttribute(key, value === true && !dashed ? '' : value)
   }
