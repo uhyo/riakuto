@@ -77,7 +77,7 @@ export interface Fiber {
   pl: number
 }
 /** `h`: what hydrates the server's markup, for a root made by `hydrateRoot`. `o`: the options that it was made with. */
-interface Root { c: any; cur: Fiber; el: any; pending: number; suspended: number; pinged: number; h: Hydration | undefined; o: RootOptions }
+interface Root { c: any; cur: Fiber; el: any; pending: number; suspended: number; pinged: number; h: Hydration | undefined; o: RootOptions; d?: 1 }
 interface Effect { t: number; c: () => any; i: { d: any }; d: DependencyList | undefined }
 interface Update { l: number; a: any; r: number }
 interface Queue { p: Update[]; r: any; s: any; d: any }
@@ -127,7 +127,12 @@ let working = false
 /** Updates dispatched while a render is in progress; they join the queues once it finishes. */
 let interleaved: any[] = []
 let passiveRoot: Fiber | null = null
-let passiveDestroys: { d: any }[] = []
+/**
+ * The passive cleanups of what was deleted, by the fiber it was deleted from. They run where React
+ * runs them: on the way down, at that fiber, before what is under it (and after what came before).
+ */
+let passiveDestroys = new Map<Fiber, { d: any }[]>()
+let dying: { d: any }[] = []
 let microQueued = false
 let macroQueued = false
 let deadline = 0
@@ -556,6 +561,8 @@ function reconcile(parent: Fiber, kids: any) {
   }
   if (map) map.forEach(del)
   else for (; old; old = old.sibling) del(old)
+  // In the order of the old children, as React unmounts them.
+  if (parent.del) parent.del.sort((a, b) => a.index - b.index)
   parent.child = first
 }
 
@@ -977,7 +984,7 @@ const attachRef = (f: Fiber) => {
 function unmount(f: Fiber, host: any) {
   if (f.fx)
     for (const e of f.fx) {
-      if (e.t & E.Passive) passiveDestroys.push(e.i)
+      if (e.t & E.Passive) dying.push(e.i)
       else {
         const d = e.i.d
         e.i.d = undefined
@@ -1052,15 +1059,19 @@ const disconnect = (f: Fiber, t: number) => {
 function mutate(f: Fiber) {
   if (f.del) {
     const host = hostAt(f)
+    dying = []
     for (const d of f.del) {
       unmount(d, host)
       d.parent = null
       if (d.alt) d.alt.parent = null
     }
+    if (dying.length) passiveDestroys.set(f, dying)
   }
-  if (f.sub & F.Mutation) for (let c = f.child; c; c = c.sibling) mutate(c)
   const flags = f.flags
   const cur = f.alt
+  // From an inner HTML to children: the HTML goes before the children are put in.
+  if (flags & F.Update && cur && cur.props.dangerouslySetInnerHTML && !f.props.dangerouslySetInnerHTML) f.node.textContent = ''
+  if (f.sub & F.Mutation) for (let c = f.child; c; c = c.sibling) mutate(c)
   if (flags & F.Placement) {
     const h = hostFiber(f.parent!)
     insert(f, hostAt(h), hostSibling(f), h.tag === T.Portal && hostAt(h.parent!))
@@ -1141,7 +1152,12 @@ const strictEffects = (f: Fiber, strict?: boolean) => {
 }
 
 /** `all`: this is content of an <Activity> that was hidden and is shown again, so every effect is due. */
-const passive = (f: Fiber, destroy: boolean, all?: any) => {
+const passive = (f: Fiber, destroy: boolean, all?: any, gone?: Map<Fiber, { d: any }[]>, path?: Set<Fiber>) => {
+  const l = gone && gone.get(f)
+  if (l) {
+    gone!.delete(f)
+    destroyAll(l)
+  }
   if (f.tag === T.Off && f.type) {
     if (f.state) {
       // In a hidden <Activity>, no effect runs.
@@ -1150,19 +1166,12 @@ const passive = (f: Fiber, destroy: boolean, all?: any) => {
     }
     all ||= !destroy && f.flags & F.Visibility
   }
-  if (all || f.sub & F.Passive) for (let c = f.child; c; c = c.sibling) passive(c, destroy, all)
+  if (all || f.sub & F.Passive || (path && path.has(f))) for (let c = f.child; c; c = c.sibling) passive(c, destroy, all, gone, path)
   if (all || f.flags & F.Passive) (destroy ? runDestroy : runCreate)(f, all ? E.Passive : E.Passive | E.Has)
 }
 
-function flushPassive() {
-  const f = passiveRoot
-  if (!f) return
-  passiveRoot = null
-  const prev = working
-  working = true
-  const destroys = passiveDestroys
-  passiveDestroys = []
-  for (const i of destroys) {
+const destroyAll = (l: { d: any }[]) => {
+  for (const i of l) {
     const d = i.d
     i.d = undefined
     if (typeof d === 'function')
@@ -1172,7 +1181,21 @@ function flushPassive() {
         report(e)
       }
   }
-  passive(f, true)
+}
+
+function flushPassive() {
+  const f = passiveRoot
+  if (!f) return
+  passiveRoot = null
+  const prev = working
+  working = true
+  const gone = passiveDestroys
+  passiveDestroys = new Map()
+  const path = new Set<Fiber>()
+  for (let p of gone.keys()) for (; p && !path.has(p); p = p.parent!) path.add(p)
+  passive(f, true, 0, gone, path)
+  // Those that the walk did not reach (in a hidden <Activity>).
+  gone.forEach(destroyAll)
   passive(f, false)
   if (DEV && process.env.NODE_ENV !== 'production') strictEffects(f)
   working = prev
@@ -1189,13 +1212,17 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
     H = h
     held = null
     working = true
+    // As React: a commit after one that left the root empty (or the first, when not hydrating)
+    // first clears the container.
+    if (!root.cur.child && (!root.h || root.d)) root.c.textContent = ''
+    root.d = 1
     snapshot(finished)
     mutate(finished)
     if (H) H.commit()
     root.cur = finished
     layout(finished)
     if (DEV && process.env.NODE_ENV !== 'production') checkTransitionNames(finished, F.VT, T.Off)
-    const effects = (finished.flags | finished.sub) & F.Passive || passiveDestroys.length
+    const effects = (finished.flags | finished.sub) & F.Passive || passiveDestroys.size
     // With passive effects to run, StrictMode waits for them.
     if (DEV && process.env.NODE_ENV !== 'production' && !effects) strictEffects(finished)
     working = false
@@ -1711,7 +1738,6 @@ export const makeRoot = (container: any, o: RootOptions = {}, h?: Hydration): Pu
   const cur = mk(T.Root, null, null)
   const root: Root = { c: container, cur, el: null, pending: 0, suspended: 0, pinged: 0, h, o }
   cur.node = root
-  if (!h) container.textContent = ''
   return {
     render(element: ReactNode) {
       root.el = element

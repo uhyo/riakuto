@@ -54,7 +54,12 @@ export const NON_DIMENSIONAL =
   /^(?:moz|ms|webkit)?(?:animationIterationCount|aspectRatio|borderImage(?:Outset|Slice|Width)|box(?:Flex(?:Group)?|OrdinalGroup)|column(?:Count|s)|flex(?:Grow|Positive|Shrink|Negative|Order)?|grid(?:Area|(?:Row|Column)(?:End|Span|Start)?)|fontWeight|line(?:Clamp|Height)|(?:fill|flood|stop|stroke)?opacity|order|orphans|scale|tabSize|widows|zIndex|zoom|stroke(?:Dash(?:array|offset)|Miterlimit|Width))$/i
 export const SVG_KEBAB =
   /^(?:accent|alignment|arabic|baseline|cap|clip(?!PathU)|color|dominant|fill|flood|font|glyph(?!R)|horiz|image|letter|lighting|marker(?!H|W|U)|overline|paint|pointer|shape|stop|strikethrough|stroke|text(?!L)|transform|underline|unicode|units|v|vector|vert|word|writing|x(?!C))[A-Z]/
-const AS_ATTRIBUTE = /^(?:width|height|href|list|form|tabIndex|download|rowSpan|colSpan|role|popover|nonce)$/
+const AS_ATTRIBUTE = /^(?:width|height|href|list|form|tabIndex|download|rowSpan|colSpan|role|popover|nonce|translate)$/
+/** Present or absent, depending on whether the value is truthy (also on the server). */
+export const BOOLEAN =
+  /^(?:allowFullScreen|async|autoFocus|autoPlay|checked|controls|default|defer|disabled|disablePictureInPicture|disableRemotePlayback|formNoValidate|hidden|inert|itemScope|loop|multiple|muted|noModule|noValidate|open|playsInline|readOnly|required|reversed|scoped|seamless|selected)$/
+/** The elements whose value and checked state are kept as React keeps them: see `control`. */
+const CONTROL = /^(?:input|select|textarea)$/
 const EVENT_ALIAS: Record<string, string> = { doubleclick: 'dblclick', focus: 'focusin', blur: 'focusout' }
 
 /** The namespace of an element of this type in `parent`. */
@@ -166,20 +171,60 @@ export const acquire = (type: string, props: any, at: any) => {
   return n
 }
 
-const CONTROL = ['value', 'checked']
-const LATE = ['defaultValue', 'defaultChecked', ...CONTROL]
+const LATE = ['value', 'defaultValue', 'checked', 'defaultChecked']
 
 export function updateProps(node: any, old: any, next: any) {
-  for (const k in old) if (!(k in next)) setProp(node, k, null, old[k])
+  const mount = !node._p
+  for (const k in old) if (!(k in next) && !LATE.includes(k)) setProp(node, k, null, old[k])
   for (const k in next) if (old[k] !== next[k] && !LATE.includes(k)) setProp(node, k, next[k], old[k])
   node._p = next
   // Values go last, whatever the prop order: they depend on `type`, `min`, `max` and `multiple`.
-  // value/checked are also re-applied on every update: the DOM may have diverged (controlled inputs).
-  for (const k of LATE)
-    if (k in next) {
-      const v = next[k]
-      if (old[k] !== v || (v != null && k[0] !== 'd')) setProp(node, k, v, old[k])
+  if (CONTROL.test(node.localName)) control(node, old, next, mount)
+  else for (const k of LATE) if (old[k] !== next[k]) setProp(node, k, next[k], old[k])
+}
+
+/**
+ * The value and checked state of an input, a textarea or a select, as React sets them. A value
+ * that is null is no value. A control shows its value or else its default when it is mounted; after
+ * that, a default only changes the attribute, which the browser shows only while nobody has set
+ * the value. A value is applied again on every update: the DOM may have diverged.
+ */
+function control(n: any, o: any, p: any, mount: boolean) {
+  const { value: v, defaultValue: d, checked: c, multiple: m } = p
+  const input = n.localName === 'input'
+  if (n.localName === 'select') {
+    if (v != null || (mount ? d != null : !o.multiple !== !m)) pick(n, v ?? d ?? (m ? [] : ''), v == null && d != null)
+  } else if (mount) {
+    // A textarea shows its children, which are its text, when it has neither.
+    const x = v ?? d ?? (n.textContent || null)
+    if (x != null) {
+      setValue(n, x)
+      if (input || n.defaultValue !== '' + x) n.defaultValue = '' + x
     }
+    if (input) n.checked = n.defaultChecked = !!(c ?? p.defaultChecked)
+  } else {
+    if (v != null) setValue(n, v)
+    // The attribute follows a controlled value, so that a form reset does not discard it.
+    const x = v != null && (d == null || input) ? (n.type === 'number' && n.value == v ? n.value : v) : (d ?? (input ? null : ''))
+    if (x == null) o.defaultValue != null && n.removeAttribute('value')
+    else if (p.children == null && n.defaultValue !== '' + x) n.defaultValue = '' + x
+    if (c != null) n.checked = !!c
+    else if (p.defaultChecked != null) n.defaultChecked = !!p.defaultChecked
+  }
+  if (v != null || c != null) watch(n.ownerDocument)
+}
+
+/** Selects the options of these values; `d`: they are also the default, which a form reset goes back to. */
+const pick = (n: any, v: any, d?: any) => {
+  const values = (isArray(v) ? v : [v]).map(String)
+  for (const o of n.options) if ((o.selected = values.includes(o.value)) && d) o.defaultSelected = true
+}
+
+/** Sets the value of a control, but leaves the DOM alone when it says the same: that would move the caret. */
+const setValue = (n: any, v: any) => {
+  if (n.localName === 'select') return pick(n, v)
+  // A number input may spell the number differently ("1.0", or "1." while it is being typed).
+  if (n.type === 'number' ? (v === 0 && n.value === '') || n.value != v : n.value !== '' + v) n.value = '' + v
 }
 
 /**
@@ -194,6 +239,10 @@ export function hydrateProps(node: any, props: any) {
     if (typeof v === 'function' || (custom && v && typeof v === 'object' && k !== 'style' && !('__html' in v))) setProp(node, k, v, undefined)
   }
   node._p = props
+  // As React does, it takes the checked state, and the text of a textarea that has one, as set,
+  // so that a default that changes later does not change them. (What the user typed is kept.)
+  if (node.localName === 'input') node.checked = node.checked
+  else if (node.localName === 'textarea' && node.textContent) node.value = node.value
   if (props.value != null || props.checked != null) watch(node.ownerDocument)
 }
 
@@ -208,7 +257,10 @@ const setStyle = (style: any, k: string, v: any) => {
 // the edits of all controls, with or without handlers of their own.
 const sync = (n: any) => {
   const p = n._p
-  if (p) for (const k of CONTROL) if (p[k] != null) setProp(n, k, p[k], p[k])
+  if (p) {
+    if (p.value != null) setValue(n, p.value)
+    if (p.checked != null) n.checked = !!p.checked
+  }
 }
 const restore = (e: Event) => {
   const n: any = e.composedPath()[0] // the control itself, also inside a shadow tree
@@ -262,15 +314,18 @@ const fire = (node: any, e: any, id: string, k: string) => {
   try {
     if (S.on) S.on(e)
     const l = node._l
-    if (l[id]) l[id](e)
-    if (l[id + '@']) l[id + '@'](e)
+    // As in React, a disabled control gets none of the mouse events that a browser does not send it either.
+    if (!(node._p?.disabled && (CONTROL.test(node.localName) || node.localName === 'button') && /^(click|dblclick|mouse(down|move|up|enter))$/.test(e.type))) {
+      if (l[id]) l[id](e)
+      if (l[id + '@']) l[id + '@'](e)
+    }
   } finally {
     delete e._t
     S.ev = prev
     e[k] = e.cancelBubble ? 0 : e[k] - 1
     if (!S.busy()) S.fl()
-    // The event will not reach the document: it was stopped, or it does not leave a shadow tree.
-    if (e.cancelBubble || (!e.composed && node.getRootNode().host)) restore(e)
+    // An edit that will not reach the document: it was stopped, or it does not leave a shadow tree.
+    if ((e.cancelBubble || (!e.composed && node.getRootNode().host)) && /^(input|change)$/.test(e.type)) restore(e)
   }
 }
 /** Whether `a` is `n` or inside of it, where what is in a portal is inside of the React parent of the portal. */
@@ -341,7 +396,8 @@ const up = (e: any) => {
 
 function setProp(node: any, key: string, value: any, old: any) {
   const custom = node.localName.includes('-')
-  if (key === 'children' || key === 'key' || key === 'ref' || key === '$f' || key === 'is' || /^suppress/.test(key)) return
+  // autoFocus is not written, as in React: the element is focused when it is mounted.
+  if (key === 'children' || key === 'key' || key === 'ref' || key === '$f' || key === 'is' || key === 'autoFocus' || /^suppress/.test(key)) return
   if (key === 'style') {
     const s = node.style
     if (typeof value === 'string') s.cssText = value
@@ -351,8 +407,8 @@ function setProp(node: any, key: string, value: any, old: any) {
       for (const k in value) if (!old || value[k] !== old[k]) setStyle(s, k, value[k])
     }
   } else if (key === 'dangerouslySetInnerHTML') {
-    const html = value ? value.__html : ''
-    if (html !== (old ? old.__html : '')) node.innerHTML = html
+    // Taking it away is up to the commit, which does it before it puts in the children that replace it.
+    if (value && value.__html !== (old && old.__html)) node.innerHTML = value.__html ?? ''
   } else if (key[0] === 'o' && key[1] === 'n' && (typeof value === 'function' || typeof old === 'function')) {
     let name = key.slice(2)
     const capture = name !== (name = name.replace(/(PointerCapture)$|Capture$/, '$1'))
@@ -378,18 +434,10 @@ function setProp(node: any, key: string, value: any, old: any) {
       for (const d of docs) d.addEventListener(name, down, true)
     }
   } else if (typeof value !== 'function' || custom) {
-    if (node.localName === 'select' && /alue$/.test(key)) {
-      // value / defaultValue of a select: its options exist by now (children are built first).
-      // Only `value` is applied again later; the default also becomes what a form reset goes back to.
-      if (key === 'value' || old === undefined) {
-        const values = (isArray(value) ? value : [value]).map(String)
-        for (const o of node.options) if ((o.selected = values.includes(o.value)) && key !== 'value') o.defaultSelected = true
-      }
-      return
-    }
     const svg = node.ownerSVGElement !== undefined
     if (svg) {
       if (key === 'className') key = 'class'
+      else if (key === 'tabIndex') key = 'tabindex'
       else if (SVG_KEBAB.test(key)) key = key.replace(/[A-Z0-9]/g, '-$&').toLowerCase()
       key = key.replace(/xlink(H|:h)/, 'h')
     } else if (custom && key in node && key !== 'className') {
@@ -397,36 +445,19 @@ function setProp(node: any, key: string, value: any, old: any) {
       node[key] = value
       return
     } else if (key in node && !AS_ATTRIBUTE.test(key)) {
-      if (key === 'value') {
-        const text = '' + (value ?? '')
-        const number = value != null && node.type === 'number'
-        // Avoid touching the DOM value when it already says the same: it would move the caret.
-        // A number input may spell the number differently ("1.0", or "1." while it is being typed).
-        if (number ? (value === 0 && node.value === '') || node.value != value : node.value !== text) node.value = text
-        // The attribute follows a controlled value, so that a form reset does not discard it.
-        if (value != null && node.defaultValue !== undefined && !(number && node.ownerDocument.activeElement === node)) node.defaultValue = text
-        watch(node.ownerDocument)
-        return
-      }
       try {
         node[key] = value == null ? '' : value
-        // Clearing a property can leave an empty attribute behind (`id=""`).
+        // Clearing a property can leave an empty attribute behind (`id=""`, `value=""`).
         if (value == null) node.removeAttribute(key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key)
-        if (key === 'checked') watch(node.ownerDocument)
-        if (old === undefined) {
-          // The first value is also the initial state: later changes of a default only change
-          // what a form reset goes back to, and a control that starts checked resets to checked.
-          if (key === 'defaultValue') node.value = value
-          if (key === 'defaultChecked') node.checked = value
-          if (key === 'checked') node.defaultChecked = value
-        }
         return
       } catch {}
     }
-    // aria-* and data-* keep "true"/"false" as strings, and so do spellCheck and focusable, which
-    // unlike draggable are not set through a property, and contentEditable where it is not one (jsdom).
-    const dashed = key[4] === '-' || /^spellC|^focusa|^contentE/.test(key)
-    if (value == null || (value === false && !dashed) || typeof value === 'function') node.removeAttribute(key)
+    // aria-* and data-* keep "true"/"false" as strings, and so do spellCheck, focusable and
+    // draggable where they are not set through a property (SVG), and contentEditable where it is not one (jsdom).
+    const dashed = key[4] === '-' || /^spellC|^focusa|^contentE|^draggable$/.test(key)
+    // Any other boolean is written only for an attribute that is one, as React knows them, or on a custom element.
+    if (value == null || typeof value === 'function' || (value === !!value && !dashed && !(value && (custom || /^(?:capture|download)$/.test(key) || BOOLEAN.test(key)))))
+      node.removeAttribute(key)
     else node.setAttribute(key, value === true && !dashed ? '' : value)
   }
 }

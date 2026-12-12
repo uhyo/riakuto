@@ -20,92 +20,9 @@ const keepPresence = (name: string) => (props: Record<string, unknown>[]) =>
     return { ...rest, [name]: v != null ? v : props[0][name] }
   })
 
-/** Gives `name` its first value in every step. */
-const fixed = (name: string) => (props: Record<string, unknown>[]) =>
-  props.map((p) => {
-    const { [name]: _, ...rest } = p
-    return name in props[0] ? { ...rest, [name]: props[0][name] } : rest
-  })
+const checkable = (t: unknown) => t === 'checkbox' || t === 'radio'
 
 export const known: Known[] = [
-  {
-    // React leaves out an attribute that is not one it knows when its value is a boolean (and warns).
-    id: 'unknown-attr-boolean', // #41
-    prop: (_t, n, v) => n === 'custom-attr' && typeof v === 'boolean',
-  },
-  {
-    // defaultChecked that changes after mount: React leaves the checked state (and on removal the attribute) as they were,
-    // riakuto changes the attribute, and with it the state of a box that nobody has clicked.
-    id: 'input-default-checked-update', // #38
-    steps: (tag, props) => (tag === 'input' ? fixed('defaultChecked')(props) : props),
-  },
-  {
-    // A keyed list update that unmounts two or more items (removed, or remounted because their component type changed):
-    // React runs their unmount effects in the order of the old list, riakuto does not (it takes remounted items first, or
-    // follows the new order).
-    id: 'unmount-order-in-list', // #42
-    program: (p) =>
-      someList(p.tree, (l) =>
-        l.order.slice(1).some((now, j) => {
-          const before = l.order[j]
-          const gone = before.filter((i) => !now.includes(i) || kindAt(l.items[i], j) !== kindAt(l.items[i], j + 1))
-          return gone.length >= 2
-        }),
-      ),
-  },
-  {
-    // A control that switches between controlled and uncontrolled (React warns). Textarea from controlled to uncontrolled:
-    // React keeps the value that was shown, riakuto empties it. The generator keeps each control one or the other.
-    id: 'controlled-switch', // #43
-    steps: (tag, props) => (['input', 'textarea', 'select'].includes(tag) ? keepPresence('checked')(keepPresence('value')(props)) : props),
-  },
-  {
-    // <textarea value={null} defaultValue="d"> (also <input>): React treats null as no value and shows "d", riakuto shows "".
-    id: 'null-value-with-default', // #36
-    steps: (tag, props) => (tag === 'textarea' || tag === 'input' || tag === 'select' ? props.map(({ value, ...p }) => (value === null ? p : { ...p, ...(value !== undefined && { value }) })) : props),
-  },
-  {
-    // draggable or spellCheck as a boolean on an <svg>: React writes "true" or "false", riakuto "" or nothing (HTML elements are fine).
-    id: 'svg-keyword-false', // #35
-    prop: (t, n, v) => t === 'svg' && (n === 'draggable' || n === 'spellCheck') && typeof v === 'boolean',
-  },
-  {
-    // tabIndex on an <svg>: React writes tabindex, riakuto writes tabIndex, which SVG does not know (the icon is not focusable).
-    id: 'svg-tabindex-case', // #35
-    prop: (t, n) => t === 'svg' && n === 'tabIndex',
-  },
-  {
-    // An element that goes from dangerouslySetInnerHTML to children (text or elements): React renders the children,
-    // riakuto leaves the element empty.
-    id: 'inner-html-to-children', // #33
-    steps: (tag, props) => (tag === 'div' ? keepPresence('html')(props) : props),
-  },
-  {
-    // value removed from a <button>: React removes the attribute, riakuto leaves value="". (The same on an <option>,
-    // where the select then reports "" instead of the option's text, and on an <li>, which gets value="0".)
-    id: 'button-value-removed', // #39
-    steps: (tag, props) => (tag === 'button' ? keepPresence('value')(props) : props),
-  },
-  {
-    // defaultValue that changes after mount. React leaves an untouched control showing what it showed (a select keeps its
-    // selection; an input or textarea follows the attribute only while nobody has set its value). riakuto sets the value
-    // itself: a select switches to the new default, and an input or textarea keeps the old text when the default is removed.
-    id: 'default-value-update', // #38
-    steps: (tag, props) => (['input', 'textarea', 'select'].includes(tag) ? fixed('defaultValue')(props) : props),
-  },
-  {
-    // A control with both value and defaultValue (React warns). React ignores defaultValue after mount; riakuto marks
-    // that option of a select `selected`, and writes the value into the text of a textarea on updates.
-    id: 'value-and-default-value', // #43
-    steps: (tag, props) => (['input', 'textarea', 'select'].includes(tag) ? props.map(({ defaultValue, ...p }) => (p.value != null || defaultValue === undefined ? p : { ...p, defaultValue })) : props),
-  },
-  {
-    // Server rendering of an <img> that is not loading="lazy": React writes a <link rel="preload" as="image"> for it in
-    // front of the markup (renderToString included), riakuto does not. The generator gives such images loading="lazy" in
-    // the first step, which is the one that is server-rendered.
-    id: 'ssr-img-preload', // #40
-    steps: (tag, props) => (tag === 'img' && ('src' in props[0] || 'srcSet' in props[0]) ? [{ ...props[0], loading: 'lazy' }, ...props.slice(1)] : props),
-  },
   {
     // muted removed from a hydrated <video>: React only sets the property and leaves the server's muted attribute, riakuto
     // removes the attribute too. (Both leave the video unmuted.)
@@ -113,12 +30,30 @@ export const known: Known[] = [
     steps: (tag, props) => (tag === 'video' ? keepPresence('muted')(props) : props),
   },
   {
-    // A click event dispatched on a disabled button, input, select or textarea (fireEvent.click in a test): React does not
-    // call that element's onClick (its ancestors' handlers still run), riakuto does.
-    id: 'click-on-disabled-control', // #37
-    prop: (t, n, v) => ['button', 'input', 'select', 'textarea'].includes(t) && n === 'disabled' && v === true,
+    // An <input> whose type changes after mount between a box (checkbox, radio) and a text field: React keeps watching
+    // the property of the first type (checked or value), so it does not see the edit, and neither puts the control back
+    // nor calls onChange; riakuto does both. The generator keeps such an input a box or a text field in every step.
+    id: 'input-type-switch-checkable',
+    steps: (tag, props) => (tag === 'input' ? props.map((p) => (checkable(p.type) === checkable(props[0].type) ? p : { ...p, type: props[0].type })) : props),
+  },
+  {
+    // Hydration that does not match, here a <button> in a <button> (or an <a> in an <a>), which the browser's parser
+    // takes apart. React throws the hydration away and renders the whole root again on the client; riakuto keeps the
+    // server's elements that it can and goes on. So the server's text of a style attribute stays ("float:left" where
+    // React's new element has "float: left;"), and components render fewer times.
+    id: 'hydration-mismatch-whole-root',
+    program: (p) => nested(p.tree),
   },
 ]
+
+/** A <button> in a <button> or an <a> in an <a> (a counter is a button), in the first step. */
+function nested(s: Spec, outer: string[] = []): boolean {
+  const kids = s.t === 'host' || s.t === 'comp' || s.t === 'frag' || s.t === 'prov' ? s.kids : s.t === 'list' ? s.items : s.t === 'cond' ? [s.node] : []
+  const tag = s.t === 'host' ? s.tag : s.t === 'comp' && s.kind[0] === 'C' ? 'button' : ''
+  if (outer.includes(tag)) return true
+  if (s.t === 'host' && /^(?:button|a)$/.test(tag)) outer = [...outer, tag]
+  return kids.some((k) => nested(k, outer))
+}
 
 export const includeKnown = !!process.env.FUZZ_KNOWN
 
@@ -135,25 +70,6 @@ export function stepsWithoutKnown(tag: string, props: Record<string, unknown>[])
   if (includeKnown) return props
   for (const k of known) if (k.steps) props = k.steps(tag, props)
   return props
-}
-
-const kindAt = (s: Spec, step: number) => (s.t === 'comp' ? s.kind[step] : s.t === 'host' ? s.tag : s.t)
-
-function someList(s: Spec, f: (l: Extract<Spec, { t: 'list' }>) => boolean): boolean {
-  switch (s.t) {
-    case 'list':
-      return f(s) || s.items.some((i) => someList(i, f))
-    case 'host':
-    case 'comp':
-    case 'frag':
-      return s.kids.some((k) => someList(k, f))
-    case 'cond':
-      return someList(s.node, f)
-    case 'prov':
-      return s.kids.some((k) => someList(k, f))
-    default:
-      return false
-  }
 }
 
 export const programIsKnown = (p: Program) => !includeKnown && known.some((k) => k.program?.(p))
