@@ -54,7 +54,7 @@ export const NON_DIMENSIONAL =
   /^(?:moz|ms|webkit)?(?:animationIterationCount|aspectRatio|borderImage(?:Outset|Slice|Width)|box(?:Flex(?:Group)?|OrdinalGroup)|column(?:Count|s)|flex(?:Grow|Positive|Shrink|Negative|Order)?|grid(?:Area|(?:Row|Column)(?:End|Span|Start)?)|fontWeight|line(?:Clamp|Height)|(?:fill|flood|stop|stroke)?opacity|order|orphans|scale|tabSize|widows|zIndex|zoom|stroke(?:Dash(?:array|offset)|Miterlimit|Width))$/i
 export const SVG_KEBAB =
   /^(?:accent|alignment|arabic|baseline|cap|clip(?!PathU)|color|dominant|fill|flood|font|glyph(?!R)|horiz|image|letter|lighting|marker(?!H|W|U)|overline|paint|pointer|shape|stop|strikethrough|stroke|text(?!L)|transform|underline|unicode|units|v|vector|vert|word|writing|x(?!C))[A-Z]/
-const AS_ATTRIBUTE = /^(?:width|height|href|list|form|tabIndex|download|rowSpan|colSpan|role|popover)$/
+const AS_ATTRIBUTE = /^(?:width|height|href|list|form|tabIndex|download|rowSpan|colSpan|role|popover|nonce)$/
 const EVENT_ALIAS: Record<string, string> = { doubleclick: 'dblclick', focus: 'focusin', blur: 'focusout' }
 
 /** The namespace of an element of this type in `parent`. */

@@ -3,7 +3,7 @@ import { Fragment, createElement, useCallback, useEffect, useMemo, useRef, useSt
 import { createPortal } from 'react-dom'
 // @ts-expect-error: @types/react declares nothing here, since only code compiled by React Compiler imports it.
 import { c as useMemoCache } from 'react/compiler-runtime'
-import { format } from 'node:util'
+import { format } from './format'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from './util'
 

@@ -328,7 +328,7 @@ describe('one event, one render', () => {
             id="outer"
             onClick={() => {
               document.getElementById('inner')!.click()
-              seen.push(document.body.textContent!)
+              seen.push(document.getElementById('outer')!.parentElement!.textContent!)
               setB(b + 1)
             }}
           >

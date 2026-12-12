@@ -4,7 +4,7 @@
 import { Activity, Component, Suspense, ViewTransition, addTransitionType, startTransition, use, useState, type ReactNode, type ViewTransitionInstance } from 'react'
 import { flushSync } from 'react-dom'
 import { renderToString } from 'react-dom/server'
-import { format } from 'node:util'
+import { format } from './format'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, deferred, mount, quiet } from './util'
 
@@ -643,7 +643,8 @@ describe('ViewTransition', () => {
   })
 
   it('commits a transition as always where there are no view transitions', async () => {
-    delete doc.startViewTransition
+    // Hidden rather than deleted: a browser that has view transitions has them on the prototype.
+    doc.startViewTransition = undefined
     let set!: (n: number) => void
     const log: ReactNode[] = []
     function App() {
