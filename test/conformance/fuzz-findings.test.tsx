@@ -215,14 +215,16 @@ describe('hydration', () => {
     )
     const c = document.createElement('div')
     document.body.append(c)
-    c.innerHTML = renderToString(el('server')) // the parser makes two sibling buttons of this
+    c.innerHTML = renderToString(el('server'))
+    // The parser makes two sibling buttons of this.
+    expect(c.innerHTML).toBe('<div class="server"><button style="float:left"></button><button></button></div>')
     const server = c.firstChild
     const errors: unknown[] = []
     let root!: ReturnType<typeof hydrateRoot>
     const restore = quiet()
     await act(async () => void (root = hydrateRoot(c, el('client'), { onRecoverableError: (e) => errors.push(e) })))
     restore()
-    expect(errors.length).toBe(1)
+    expect(errors.length, c.innerHTML).toBe(1)
     expect([c.firstChild === server, c.innerHTML]).toEqual([false, '<div class="client"><button style="float: left;"><button></button></button></div>'])
     await act(async () => root.unmount())
     c.remove()
