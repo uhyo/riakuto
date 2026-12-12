@@ -1,4 +1,5 @@
 import {
+  cloneElement,
   createContext,
   forwardRef,
   memo,
@@ -14,6 +15,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactElement,
   type ReactNode,
   type Ref,
 } from 'react'
@@ -260,6 +262,86 @@ describe('context', () => {
     await render(<App x={2} />)
     expect(renders).toBe(1)
   })
+
+  it('lets a consumer whose state ends up unchanged keep its children, unless the value changed', async () => {
+    const Ctx = createContext(0)
+    let childRenders = 0
+    const Child = () => {
+      childRenders++
+      return null
+    }
+    let flip!: () => void
+    function Reader() {
+      const v = useContext(Ctx)
+      const [n, set] = useState(1)
+      // Two updates that cancel out: the component renders, and finds its state as it was.
+      flip = () => (set(2), set(1))
+      return (
+        <i>
+          {v}:{n}
+          <Child />
+        </i>
+      )
+    }
+    let setV!: (v: number) => void
+    function App() {
+      const [v, set] = useState(1)
+      setV = set
+      return (
+        <Ctx.Provider value={v}>
+          <Reader />
+        </Ctx.Provider>
+      )
+    }
+    const { c } = await mount(<App />)
+    await act(async () => flip())
+    expect([c.textContent, childRenders]).toEqual(['1:1', 1])
+    await act(async () => (setV(2), flip()))
+    expect([c.textContent, childRenders]).toEqual(['2:1', 2])
+  })
+
+  it('settles when a consumer keeps its node in state through a ref that changes on every render', async () => {
+    // Radix UI does this: its Slot merges refs into a new function on each render, so the node is
+    // detached and attached again in every commit, and the component sets the same node again.
+    const Ctx = createContext(0)
+    let renders = 0
+    const Slot = ({ children, ref }: { children: ReactElement<any>; ref: (n: HTMLElement | null) => void }) => {
+      const own = children.props.ref
+      return cloneElement(children, {
+        ref: (n: HTMLElement | null) => {
+          ref(n)
+          own?.(n)
+        },
+      })
+    }
+    function Layer() {
+      renders++
+      useContext(Ctx)
+      const [, setNode] = useState<HTMLElement | null>(null)
+      const ref = useCallback((n: HTMLElement | null) => setNode(n), [])
+      return (
+        <Slot ref={ref}>
+          <div />
+        </Slot>
+      )
+    }
+    let bump!: () => void
+    function App() {
+      const [n, set] = useState(0)
+      bump = () => set(n + 1)
+      return (
+        <Ctx.Provider value={1}>
+          <Layer />
+          <p>{n}</p>
+        </Ctx.Provider>
+      )
+    }
+    const { c } = await mount(<App />)
+    renders = 0
+    await act(async () => bump())
+    expect(c.querySelector('p')!.textContent).toBe('1')
+    expect(renders).toBeLessThan(5)
+  }, 5000)
 })
 
 describe('refs', () => {

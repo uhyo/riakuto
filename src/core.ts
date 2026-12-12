@@ -71,6 +71,8 @@ export interface Fiber {
   del: Fiber[] | null
   fx: Effect[] | null
   deps: any[] | null
+  /** The values read from the contexts in `deps`, by a component. */
+  cv: any[] | null
   /** Off: subtree lanes to restore when leaving. */
   pl: number
 }
@@ -87,7 +89,7 @@ const isArray = Array.isArray
 
 const mk = (tag: number, props: any, key: string | null, type?: any): Fiber => ({
   tag, type, key, props, state: null, node: null, parent: null, child: null, sibling: null, index: 0,
-  alt: null, flags: 0, sub: 0, lanes: 0, cl: 0, del: null, fx: null, deps: null, pl: 0,
+  alt: null, flags: 0, sub: 0, lanes: 0, cl: 0, del: null, fx: null, deps: null, cv: null, pl: 0,
 })
 
 /** Returns the work-in-progress twin of a committed fiber, reset to mirror it. */
@@ -103,7 +105,7 @@ function clone(cur: Fiber, props: any): Fiber {
     w.del = null
   }
   w.node = cur.node; w.state = cur.state; w.child = cur.child; w.lanes = cur.lanes; w.cl = cur.cl
-  w.fx = cur.fx; w.deps = cur.deps; w.index = cur.index
+  w.fx = cur.fx; w.deps = cur.deps; w.cv = cur.cv; w.index = cur.index
   return w
 }
 
@@ -1273,7 +1275,7 @@ const renderWithHooks = (f: Fiber, fn: any, props: any, once?: boolean) => {
     rerender = false
     rendering = f
     idn = 0
-    f.state = f.fx = f.deps = null
+    f.state = f.fx = f.deps = f.cv = null
     f.flags &= ~(F.Layout | F.Passive)
     if (DEV && process.env.NODE_ENV !== 'production') hooksBegin(f, src)
     kids = fn(props)
@@ -1450,10 +1452,16 @@ export function useRef(initial?: any): any {
   return last ? h.s : (h.s = { current: initial })
 }
 
+// As in React, a context only counts as a change when its value differs from the one that the
+// last committed render read, so that a component whose state ends up the same still bails out.
 const readContext = (ctx: any) => {
-  changed = true
-  ;(rendering!.deps ||= []).push(ctx)
-  return lookup(rendering!, ctx)
+  const f = rendering!
+  const p = f.alt
+  const v = lookup(f, ctx)
+  const i = (f.deps ||= []).push(ctx) - 1
+  ;(f.cv ||= [])[i] = v
+  if (!p || !p.cv || p.deps![i] !== ctx || !is(p.cv[i], v)) changed = true
+  return v
 }
 export const useContext: <T>(context: Context<T>) => T = readContext
 
