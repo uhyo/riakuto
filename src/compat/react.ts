@@ -45,7 +45,7 @@ export {
   ViewTransition,
   addTransitionType,
 } from '../index'
-export { Component, PureComponent } from './class'
+export { Component, PureComponent } from './component'
 
 /** Libraries feature-detect on this; riakuto implements the React 19 API. */
 export const version = '19.2.0'

@@ -11,39 +11,7 @@
 // componentWillUpdate, with or without the UNSAFE_ prefix.
 // Not supported, as in React 19: legacy context, string refs.
 import { ErrorBoundary, jsx, jsxs } from '../element'
-import { flushSync, strict, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useSnapshotEffect } from '../core'
-
-export const Component: any = function (this: any, props: any, context: any) {
-  this.props = props
-  this.context = context
-  this.refs = {}
-}
-Component.prototype.isReactComponent = {}
-Component.prototype.setState = function (update: any, callback?: () => void) {
-  const dispatch = this._d
-  if (!dispatch) return // called from the constructor
-  if (callback) this._cb.push(callback)
-  dispatch(update)
-  const reset = this._r
-  if (reset) {
-    // This instance is a boundary that caught an error: a state change retries its content.
-    this._r = null
-    this._rs = true
-    reset()
-  }
-}
-Component.prototype.forceUpdate = function (callback?: () => void) {
-  if (!this._f) return
-  if (callback) this._cb.push(callback)
-  this._f()
-}
-
-export const PureComponent: any = function (this: any, props: any, context: any) {
-  Component.call(this, props, context)
-}
-PureComponent.prototype = Object.create(Component.prototype)
-PureComponent.prototype.constructor = PureComponent
-PureComponent.prototype.isPureReactComponent = true
+import { withSync, strict, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useSnapshotEffect } from '../core'
 
 const is = Object.is
 const shallowEqual = (a: any, b: any) => {
@@ -60,7 +28,7 @@ const Caught = ({ i, e, r, C, s }: any) => {
   // The boundary was just asked to retry and its content failed again: let the error go up.
   if (i._rs) throw e
   useLayoutEffect(() => {
-    flushSync(() => {
+    withSync(() => {
       i._r = r
       if (C.getDerivedStateFromError) i.setState(C.getDerivedStateFromError(e))
       if (i.componentDidCatch) i.componentDidCatch(e, s)

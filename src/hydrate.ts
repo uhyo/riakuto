@@ -355,9 +355,9 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
     id(f) {
       let id = ''
       let z = 0
-      for (; f.parent; f = f.parent) {
-        if (f.index) {
-          id = 'x' + f.index.toString(32) + 'x' + (z || '') + id
+      for (; f.parent_; f = f.parent_) {
+        if (f.index_) {
+          id = 'x' + f.index_.toString(32) + 'x' + (z || '') + id
           z = 0
         } else z++
       }

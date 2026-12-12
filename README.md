@@ -3,8 +3,8 @@
 A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.
 
 - **Small.** The whole library (core, DOM renderer, hooks, actions, hydration, view transitions) is about
-  **15.2 kB** min+gzip, and **11.8 kB** in an application that does not hydrate and has no `<ViewTransition>`
-  (`npm run size`).
+  **16.0 KiB** min+gzip, or **12.4 KiB** without hydration and view transitions. A counter using
+  `createRoot`, `useState` and the JSX runtime is **10.2 KiB** including the application code (`npm run size`).
 - **Concurrent.** Interruptible, time-sliced rendering on a double-buffered fiber tree. Transitions keep the old UI
   on screen, urgent updates interrupt background work, and updates are rebased the way React does it.
 - **Async React first.** `use`, Suspense, async transitions, `useOptimistic`, `useActionState` and form actions
@@ -585,6 +585,26 @@ Tested in CI against zustand, jotai, Redux Toolkit + react-redux, TanStack Query
 data router), react-hook-form, react-error-boundary, Radix UI, Emotion, Motion, MobX (mobx-react-lite and
 mobx-react), and React Testing Library with user-event.
 
+### Smaller client bundles
+
+Prefer named imports like `import { useState } from 'react'` and the automatic JSX runtime. A default import
+can keep the whole React namespace in the bundle.
+
+Compat installs the class renderer when your app or a dependency uses the aliased `Component` or
+`PureComponent`. Bundlers can then omit it from function-only apps. The compat counter is **10.5 KiB**
+min+gzip, or **11.9 KiB** with the class renderer included.
+
+If a class bypasses the alias, for example because a dependency bundles its own React, first try to
+make it use the same alias as your app. To explicitly install the class renderer, import this module
+once before rendering, including in your server entry point if applicable.
+
+```ts
+import 'riakuto/compat/external-classes'
+```
+
+This enables recognition of classes marked with `isReactComponent`. Classes that use another React
+copy's updater may still fail to apply `setState` or `forceUpdate`.
+
 ### Server rendering
 
 The `react-dom/server` alias has `renderToString`, `renderToStaticMarkup`, `renderToReadableStream`,
@@ -632,11 +652,21 @@ Known gaps in compat:
 npm install
 npm test            # all three test projects (see below)
 npm run typecheck   # also runs the type tests (see below)
-npm run size:check  # bundle sizes against their budgets
 npm run build       # emits dist/
+npm run size:check  # builds dist/ and checks gzip budgets
 npm run smoke       # bundles an app against dist/ with react aliased to riakuto/compat
 npm run test:browser  # real clicks, typing and a streamed page in Chromium (once: npx playwright install chromium)
 ```
+
+### Bundle size
+
+`npm run size` builds the package and measures production ESM bundles with esbuild. Alongside the full
+entry points it measures a counter using named imports, both through the core API and through compat.
+The server counter has a looser budget to catch accidental inclusion of the client renderer.
+
+The package build uses `scripts/mangle.mjs` to shorten private Fiber fields marked with a trailing
+underscore. Keep the mapping consistent across all modules that read them. Public properties and
+application code are outside this transformation.
 
 ### Tests
 
