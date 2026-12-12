@@ -126,7 +126,7 @@ export const known: Known[] = [
   },
   {
     // A click event dispatched on a disabled button, input, select or textarea (fireEvent.click in a test): React does not
-    // call onClick (nor its ancestors' handlers), riakuto does.
+    // call that element's onClick (its ancestors' handlers still run), riakuto does.
     id: 'click-on-disabled-control',
     prop: (t, n, v) => ['button', 'input', 'select', 'textarea'].includes(t) && n === 'disabled' && v === true,
   },
