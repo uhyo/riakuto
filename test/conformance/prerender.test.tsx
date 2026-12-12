@@ -202,6 +202,36 @@ describe('resume', () => {
     expect(html + rest).toContain(`<i id="${id}">`)
   })
 
+  it('keeps what the prerender rendered of a postponed boundary, and renders only the rest', async () => {
+    const rendered: string[] = []
+    let version = 1
+    let posts: Promise<ReactNode> = never
+    const Stamp = () => (rendered.push('stamp'), <i>v{version}</i>)
+    const Path = ({ children }: { children: ReactNode }) => (rendered.push('path'), <div>{children}</div>)
+    const Page = () => (
+      <main>
+        <Path>
+          <Suspense fallback="wait">
+            <Stamp />
+            <b>
+              <Show of={posts} />
+            </b>
+          </Suspense>
+        </Path>
+      </main>
+    )
+    const { html, postponed } = await aborted(<Page />)
+    expect(rendered).toEqual(['path', 'stamp'])
+    rendered.length = 0
+    version = 2
+    posts = Promise.resolve('posts')
+    const rest = await text(await resume(<Page />, kept(postponed)))
+    expect(rendered).toEqual(['path'])
+    expect(html + rest).toContain('v<!-- -->1')
+    expect(html + rest).not.toContain('v<!-- -->2')
+    expect(rest).toContain('posts')
+  })
+
   it('waits for what it renders again on the way, when that suspends', async () => {
     let title: Promise<ReactNode> = Promise.resolve('Title')
     let posts: Promise<ReactNode> = never

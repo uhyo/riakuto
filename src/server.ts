@@ -36,6 +36,13 @@ interface Out {
   a?: Out | null
   /** For a segment: a text follows it, so one that it ends with has to be kept apart from that. */
   sep?: boolean
+  /** For the segment of a task: the task. */
+  w?: Task
+  /**
+   * For `resume`: a place in the content of a postponed boundary that the prerender had not got to,
+   * which is all that is rendered of that content now. `[id, z]`, and whether it is rendered.
+   */
+  y?: [id: string, z: number, done?: boolean]
 }
 /** A Suspense boundary that is streamed. `s`: 0 waiting, 1 content ready, 2 failed. `n`: tasks left. */
 interface Boundary {
@@ -54,6 +61,8 @@ interface Boundary {
    * it that were postponed. Nothing of it is sent.
    */
   d?: boolean
+  /** Called once its content is rendered. */
+  m?: () => void
 }
 /** Something that suspended, to be rendered into `o` when its promise settles. */
 interface Task {
@@ -93,11 +102,18 @@ interface Request {
   /** `resume`: the boundaries that were postponed, `[id, z, number]`, and those of them that it has got to. */
   rp?: Postponed[]
   seen?: Set<Postponed>
+  /** `resume`: the places in postponed boundaries that the prerender had not got to, by `id,z`. */
+  ry?: Map<string, { o: Out; b: Boundary }>
   /** `resume`: where what is rendered again, and not sent, puts what it has for the head. */
   x?: Head
 }
 /** A boundary that was sent as its fallback, and waits for its content: where it is in the tree, and its number. */
-type Postponed = [id: string, z: number, n: number]
+type Postponed = [id: string, z: number, n: number, s?: Skeleton | null]
+/**
+ * What a prerender had of the content of a boundary that it postponed: HTML, with a place between
+ * each two strings that it had not got to, `[id, z, a text is before it, a text follows it]`.
+ */
+type Skeleton = [h: string[], w: [id: string, z: number, t: number, sep: number][]]
 /** The stream that is rendering now. */
 let req: Request | null = null
 
@@ -394,6 +410,7 @@ function defer(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: num
   // The task renders `c` again, which is the last of the trail when it is an element.
   const task: Task = { f: node, c, parent, h, o: out(o.b, o.t), id, z, t: trail && c.$$typeof === ELEMENT ? trail.parent : trail }
   task.o.a = segmentBefore(o)
+  task.o.w = task
   hole(o, task.o)
   r.waits.add(task)
   if (o.b) o.b.n++
@@ -422,6 +439,7 @@ function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host,
   // in the shell, and its fallback not at all.
   const again = replayed(r, o)
   const was = again ? r.rp!.find((x) => x[0] === id && x[1] === z) : undefined
+  if (was && was[3]) return skeleton(r, o, was, was[3], props, parent, h, id, z)
   const b: Boundary = { id: was ? was[2] : again ? -1 : r.ids++, s: 0, n: 0, sent: !!was, f: out(o.b), o: null!, k: [id, z], d: again && !was }
   b.o = out(b)
   hole(o, b)
@@ -446,6 +464,64 @@ function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host,
   }
   // The fallback belongs to what is around the boundary: that waits for it, and gets its errors.
   if (b.s !== 1 && !again) fallback(b.f, props.fallback, parent, h, at(id, z, 1), 0)
+}
+
+/**
+ * `resume` of a boundary whose content the prerender had in part: what it had is sent as it was, and
+ * only the places that it had not got to are rendered. The content is rendered again to get to
+ * those, as what was sent is, into a boundary that is not sent.
+ */
+function skeleton(r: Request, o: Out, was: Postponed, [hs, ws]: Skeleton, props: any, parent: Fiber | null, h: Host, id: string, z: number) {
+  r.seen!.add(was)
+  const b: Boundary = { id: was[2], s: 0, n: ws.length, sent: true, f: out(o.b), o: null!, k: [id, z] }
+  b.o = out(b)
+  let prev: Out | null = null
+  ws.forEach(([wid, wz, t, sep], i) => {
+    const x = out(b, !!t)
+    x.y = [wid, wz]
+    x.sep = !!sep
+    if (!hs[i] && prev) x.a = prev
+    b.o.p.push(hs[i], x)
+    r.ry!.set(wid + ',' + wz, { o: x, b })
+    prev = x
+  })
+  b.o.h = hs[ws.length]
+  hole(o, b)
+  const d: Boundary = { id: -1, s: 0, n: 0, sent: false, f: out(o.b), o: null!, k: [id, z], d: true }
+  d.o = out(d)
+  hole(o, d)
+  // Once the content is rendered again, each place should have been got to: when the tree is not
+  // what was prerendered, the client renders the content.
+  d.m = () => {
+    if (b.s || !b.o.p.some((x) => typeof x !== 'string' && 'p' in x && !x.y![2])) return
+    b.s = 2
+    r.onError(Error('The tree that resume renders is not the one that was prerendered: the client renders this boundary.'), { componentStack: '' })
+  }
+  const up = trail
+  const savedHead = head
+  head = r.x!
+  try {
+    list(d.o, props.children, parent, h, id, z + 1)
+    if (!d.n) {
+      d.s = 1
+      d.m()
+    }
+  } catch (e) {
+    b.s = d.s = 2
+    r.onError(e, thrownAt())
+    trail = up
+  } finally {
+    head = savedHead
+  }
+}
+
+/** A boundary has one thing less to wait for. */
+function less(r: Request, b: Boundary) {
+  if (!--b.n && !b.s) {
+    b.s = 1
+    if (b.sent) r.q.push(b)
+    b.m?.()
+  }
 }
 
 /** For `resume`: what is rendered into `o` was sent before, so it is rendered again and not sent. */
@@ -493,7 +569,28 @@ function list(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
 function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: number): void {
   // `resume` passes over what was sent and has no postponed boundary in it.
   const r = req
-  if (r && replayed(r, o) && !r.rp!.some((x) => holds(id, z, x[0], x[1]))) return
+  if (r && replayed(r, o)) {
+    const w = r.ry!.get(id + ',' + z)
+    if (w && !w.o.y![2]) {
+      w.o.y![2] = true
+      if (w.b.s) return
+      const savedHead = head
+      const up = trail
+      head = r.c
+      try {
+        node(w.o, c, parent, h, id, z)
+      } catch (e) {
+        w.b.s = 2
+        r.onError(e, thrownAt())
+        trail = up
+        return
+      } finally {
+        head = savedHead
+      }
+      return less(r, w.b)
+    }
+    if (!r.rp!.some((x) => holds(id, z, x[0], x[1]) || (!!x[3] && x[3][1].some((y) => holds(id, z, y[0], y[1]))))) return
+  }
   const t = typeof c
   if (t === 'string' || t === 'number' || t === 'bigint') {
     if (c !== '') text(o, '' + c, h.raw)
@@ -664,14 +761,61 @@ function html(r: Request, o: Out): string {
  * The boundaries that the client gets as their fallback and whose content is not ready: those of a
  * prerender that `resume` sends. Once `html` has written `o`, as `[id, z, number]`.
  */
-function postponed(o: Out, found: Postponed[] = []): Postponed[] {
+function postponed(r: Request, o: Out, found: Postponed[] = []): Postponed[] {
   for (const x of o.p)
     if (typeof x === 'string') continue
-    else if ('p' in x) postponed(x, found)
-    else if (x.d || x.s === 1) postponed(x.o, found)
-    else if (x.s) postponed(x.f, found)
-    else if (x.sent) found.push([...x.k, x.id])
+    else if ('p' in x) postponed(r, x, found)
+    else if (x.d || x.s === 1) postponed(r, x.o, found)
+    else if (x.s) postponed(r, x.f, found)
+    else if (x.sent) {
+      // As React does, what is ready of its content is kept, and `resume` renders only the rest.
+      const k: Skeleton = [[''], []]
+      const ok = skel(r, x.o, k)
+      found.push([...x.k, x.id, ok ? k : null])
+      if (ok) postponed(r, x.o, found)
+    }
   return found
+}
+
+/** Whether `x` is a place that is not rendered yet: a task that waits, or one that `resume` has not got to. */
+const notYet = (r: Request, x: Out) => (x.w && r.waits.has(x.w)) || (x.y && !x.y[2])
+
+/**
+ * Writes into `k` what is ready of `o`, and the places in it that are not. A boundary in it that is
+ * still waiting is sent as its fallback, and is postponed too. False when that fallback is not ready.
+ */
+function skel(r: Request, o: Out, k: Skeleton): boolean {
+  const [h, w] = k
+  const add = (s: string) => (h[h.length - 1] += s)
+  for (const x of o.p)
+    if (typeof x === 'string') add(x)
+    else if ('p' in x) {
+      if (notYet(r, x)) {
+        const [id, z] = x.w ? [x.w.id, x.w.z] : x.y!
+        w.push([id, z, +x.t, +!!x.sep])
+        h.push('')
+        continue
+      }
+      if (!skel(r, x, k)) return false
+      if (x.sep) {
+        // What it ends with is not rendered yet: the place is kept apart from the text instead.
+        let e: Out | null | undefined = x
+        while (e && !notYet(r, e)) e = segmentBefore(e)
+        if (e) w[w.length - 1][3] = 1
+        else if (endsWithText(x)) add('<!-- -->')
+      }
+    } else if (x.s === 1) {
+      add('<!--$-->')
+      if (!skel(r, x.o, k)) return false
+      add('<!--/$-->')
+    } else if (waiting(x.f)) return false
+    else if (x.s) add('<!--$!--><template></template>' + html(r, x.f) + '<!--/$-->')
+    else {
+      x.sent = true
+      add('<?start name="' + r.prefix + x.id.toString(32) + '">' + html(r, x.f) + '<?end>')
+    }
+  add(o.h)
+  return true
 }
 
 /** Whether a boundary that the client gets (or has got) is still waiting. */
@@ -792,7 +936,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     let left: PostponedState | null = rp || null
     if (shell) {
       s = next(true)[0]
-      const b = (rp ? rp.b!.filter((x) => !r.seen!.has(x)) : []).concat(postponed(r.o))
+      const b = (rp ? rp.b!.filter((x) => !r.seen!.has(x)) : []).concat(postponed(r, r.o))
       // As in React, the prelude is a whole document: what `resume` sends follows its end, and the
       // parser puts that into the body.
       left = b.length ? { o: { identifierPrefix, namespaceURI }, b, n: r.ids, k: [...r.c.k] } : null
@@ -856,10 +1000,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
         }
         trail = up
         if (!b) r.n--
-        else if (!--b.n) {
-          b.s = 1
-          if (b.sent) r.q.push(b)
-        }
+        else less(r, b)
       }
       if (!r.s && !r.n) {
         r.s = 1
@@ -901,7 +1042,6 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
         const at = c && c.$$typeof === ELEMENT ? { tag: +(typeof c.type === 'string'), type: c.type, parent: task.t } : task.t
         onError(reason, { componentStack: DEV && process.env.NODE_ENV !== 'production' ? componentStack(at, 1) : '' })
       }
-      r.waits.clear()
     }
     // A prerender keeps everything that is not ready for `resume`, the shell too.
     if (!r.s && pre) {
@@ -925,6 +1065,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
   if (rp) {
     r.rp = rp.b!
     r.seen = new Set()
+    r.ry = new Map()
     r.x = newHead()
     r.ids = rp.n
     r.c.k = new Set(rp.k)
@@ -947,8 +1088,8 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
 export interface PostponedState {
   /** The options of the prerender that `resume` renders with again. */
   o: Pick<RenderToReadableStreamOptions, 'identifierPrefix' | 'namespaceURI' | 'bootstrapScriptContent' | 'bootstrapScripts' | 'bootstrapModules' | 'importMap'>
-  /** The boundaries that were sent as their fallback, `[id, z, number]`. null: nothing was sent, not even the shell. */
-  b: [id: string, z: number, n: number][] | null
+  /** The boundaries that were sent as their fallback, `[id, z, number, what was ready of the content]`. null: nothing was sent, not even the shell. */
+  b: Postponed[] | null
   /** The number of the next boundary. */
   n: number
   /** The keys of what was sent for the head. */
