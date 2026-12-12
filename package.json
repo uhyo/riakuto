@@ -24,6 +24,10 @@
       "types": "./dist/jsx-runtime.d.ts",
       "default": "./dist/jsx-runtime.js"
     },
+    "./compiler-runtime": {
+      "types": "./dist/compiler-runtime.d.ts",
+      "default": "./dist/compiler-runtime.js"
+    },
     "./server": {
       "types": "./dist/server.d.ts",
       "default": "./dist/server.js"
@@ -39,6 +43,10 @@
     "./compat/jsx-dev-runtime": {
       "types": "./dist/compat/jsx-runtime.d.ts",
       "default": "./dist/compat/jsx-runtime.js"
+    },
+    "./compat/compiler-runtime": {
+      "types": "./dist/compat/compiler-runtime.d.ts",
+      "default": "./dist/compat/compiler-runtime.js"
     },
     "./compat/dom": {
       "types": "./dist/compat/dom.d.ts",
@@ -71,6 +79,7 @@
     "test:browser": "node scripts/browser.mjs && node scripts/browser-stream.mjs"
   },
   "devDependencies": {
+    "@babel/core": "^8.1.7",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
     "@reduxjs/toolkit": "^2.16.0",
@@ -81,6 +90,7 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "babel-plugin-react-compiler": "^1.0.0",
     "esbuild": "^0.28.2",
     "jotai": "^3.1.0",
     "jsdom": "^31.0.1",

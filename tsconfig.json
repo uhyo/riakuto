@@ -25,6 +25,9 @@
       ],
       "riakuto/jsx-runtime": [
         "./src/jsx-runtime.ts"
+      ],
+      "riakuto/compiler-runtime": [
+        "./src/compiler-runtime.ts"
       ]
     }
   },

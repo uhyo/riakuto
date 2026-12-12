@@ -158,6 +158,13 @@ export const hooksEnd = (rest: HookLike | null) => {
   if (rest) orderChanged()
 }
 
+/** Code compiled by React Compiler asks its memo cache for another size than it did before. */
+export const memoCacheSize = (had: number, asked: number) =>
+  warn(
+    'Expected a constant size argument for each invocation of useMemoCache. ' +
+      `The previous cache was allocated with size ${had} but size ${asked} was requested.`,
+  )
+
 // ---------------------------------------------------------------------------------------------
 // Updates
 // ---------------------------------------------------------------------------------------------
