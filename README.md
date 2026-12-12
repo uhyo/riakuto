@@ -677,6 +677,9 @@ npm run preview   # serves site/out
 npm test          # checks the links, then the playground in Chromium (SKIP_BROWSER=1 for the links only)
 ```
 
+`.github/workflows/pages.yml` builds it with `SITE_BASE=/riakuto/` on every push to `master` and publishes it to
+GitHub Pages, at <https://uhyo.github.io/riakuto/>.
+
 ### Bundle size
 
 `npm run size` builds the package and measures production ESM bundles with esbuild. Alongside the full
