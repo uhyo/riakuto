@@ -127,7 +127,9 @@ const geomean = (xs) => Math.exp(xs.reduce((s, x) => s + Math.log(x), 0) / xs.le
 const baselinePath = path('bench/baseline.json')
 const baseline = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')) : null
 // A ratio may grow this much over its baseline before --check fails; a CI runner's timings move about.
+// An operation that takes a few milliseconds also gets this much time on top, or its noise alone would fail it.
 const tolerance = 1.3
+const slack = 1
 
 const ms = (t) => t.toFixed(1)
 const lines = [
@@ -139,7 +141,7 @@ const lines = [
 let failed = false
 for (const op of Object.keys(ops)) {
   const base = baseline?.ratios[op]
-  const over = base !== undefined && ratios[op] > base * tolerance
+  const over = base !== undefined && results.riakuto[op] > results.react[op] * base * tolerance + slack
   failed ||= over
   lines.push(
     `| ${op} | ${ms(results.riakuto[op])} | ${ms(results['riakuto/compat'][op])} | ${ms(results.react[op])} | ` +
@@ -157,7 +159,7 @@ if (check) {
     console.error('no bench/baseline.json to check against')
     process.exitCode = 1
   } else if (failed) {
-    console.error(`riakuto got slower than React by more than ${tolerance}x its baseline ratio in an operation above`)
+    console.error(`riakuto took more than ${tolerance}x its baseline ratio to React, plus ${slack} ms, in an operation above`)
     process.exitCode = 1
   }
 }

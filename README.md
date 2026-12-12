@@ -708,9 +708,10 @@ the click until the DOM shows its result and the page has been laid out; paintin
 lower than the benchmark's own. The median of `BENCH_RUNS` runs (10 by default) is printed for each, with
 riakuto's time divided by React's. CI runs it and puts the table in the run's summary.
 
-`npm run bench:check` also fails when that ratio for an operation has grown to more than 1.3 times its value in
-`bench/baseline.json`. Comparing with React measured in the same run keeps the check from depending on how fast
-the machine is.
+`npm run bench:check`, which CI runs, also fails when riakuto's time for an operation is more than React's times
+1.3 times the ratio in `bench/baseline.json`, plus 1 ms for operations that take only a few. Comparing with React
+measured in the same run keeps the check from depending on how fast the machine is. The baseline comes from CI;
+change it in the same change that moves it.
 
 ### Tests
 
