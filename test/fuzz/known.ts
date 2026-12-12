@@ -20,20 +20,9 @@ const keepPresence = (name: string) => (props: Record<string, unknown>[]) =>
     return { ...rest, [name]: v != null ? v : props[0][name] }
   })
 
-const LENGTHS = new Set(['width', 'marginTop'])
 const checkable = (t: unknown) => t === 'checkbox' || t === 'radio'
 
 export const known: Known[] = [
-  {
-    // Being fixed in another branch: React writes `0`, riakuto `0px`.
-    id: 'style-zero',
-    prop: (_t, n, v) => n === 'style' && !!v && Object.entries(v as object).some(([k, x]) => x === 0 && (LENGTHS.has(k) || k.startsWith('--'))),
-  },
-  {
-    // A style value that becomes a boolean: React removes the property, riakuto keeps the old value.
-    id: 'style-boolean-kept', // #34
-    prop: (_t, n, v) => n === 'style' && !!v && Object.values(v as object).some((x) => typeof x === 'boolean'),
-  },
   {
     // muted removed from a hydrated <video>: React only sets the property and leaves the server's muted attribute, riakuto
     // removes the attribute too. (Both leave the video unmuted.)
