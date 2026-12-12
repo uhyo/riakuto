@@ -68,6 +68,7 @@ const app = `
 const server = `
   import { Component, Suspense, use, useState } from 'react'
   import { renderToPipeableStream, renderToStaticMarkup, renderToString } from 'react-dom/server'
+  import { prerender } from 'react-dom/static'
   import { jsx } from 'react/jsx-runtime'
 
   class Hello extends Component {
@@ -88,6 +89,10 @@ const server = `
     const destination = { write: (chunk) => ((html += decoder.decode(chunk)), true), end: () => resolve(html), on() {} }
     const stream = renderToPipeableStream(jsx(Hello, { name: 'pipe' }), { onShellReady: () => stream.pipe(destination), bootstrapModules: ['/client.js'] })
   })
+  // A page that is built ahead of time, once its data is there.
+  globalThis.prerendered = prerender(jsx(Suspense, { fallback: 'wait', children: jsx(Hello, { name: 'static' }) })).then(
+    async ({ prelude, postponed }) => (await new Response(prelude).text()) + ' | ' + postponed,
+  )
 `
 const bundle = async (contents) => {
   const out = await build({
@@ -100,6 +105,7 @@ const bundle = async (contents) => {
       'react-dom': dist('compat/dom.js'),
       'react-dom/client': dist('compat/client.js'),
       'react-dom/server': dist('compat/server.js'),
+      'react-dom/static': dist('compat/static.js'),
       'react/jsx-runtime': dist('compat/jsx-runtime.js'),
       'react/compiler-runtime': dist('compat/compiler-runtime.js'),
     },
@@ -118,4 +124,5 @@ check(dom.window.result, '<p><b>hi 2</b></p> | true | 19 | <p><b>hi 3</b></p> | 
 ;(0, eval)(await bundle(server))
 check(globalThis.result, '<p class="a"><b>hi 1</b><!--$!--><template></template>wait<!--/$--></p> | <p class="a"><b>hi 1</b>wait</p> | undefined')
 check(await globalThis.piped, '<link rel="modulepreload" fetchPriority="low" href="/client.js"/><b>hi pipe</b><script type="module" src="/client.js" async=""></script>')
-console.log('smoke test passed: dist/compat works as an alias for react, react-dom, react-dom/server and react/compiler-runtime')
+check(await globalThis.prerendered, '<!--$--><b>hi static</b><!--/$--> | null')
+console.log('smoke test passed: dist/compat works as an alias for react, react-dom, react-dom/server, react-dom/static and react/compiler-runtime')

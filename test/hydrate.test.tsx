@@ -17,7 +17,7 @@ import {
   type ReactNode,
   type Root,
 } from 'riakuto'
-import { renderToReadableStream, renderToString } from 'riakuto/server'
+import { prerender, renderToReadableStream, renderToString, resume } from 'riakuto/server'
 import { click, deferred, mount } from './util'
 
 const roots: Root[] = []
@@ -550,6 +550,44 @@ describe('a stream', () => {
       client.open.b('B')
     })
     expect(c.innerHTML).toBe('<main><h1>shell 0</h1><b>A</b><div><b>B</b></div><footer>end</footer></main>')
+  })
+
+  it('takes over the prelude of a prerender, and what resume sends after it', async () => {
+    const { server, client, clicks, App } = setup()
+    const ctrl = new AbortController()
+    const done = prerender(<App gates={server} />, { signal: ctrl.signal, onError() {} })
+    server.open.a('A')
+    await new Promise((r) => setTimeout(r))
+    ctrl.abort()
+    const { prelude, postponed } = await done
+    const decoder = new TextDecoder()
+    let html = ''
+    for await (const chunk of prelude as unknown as AsyncIterable<Uint8Array>) html += decoder.decode(chunk)
+    expect(html).toBe('<main><h1>shell <!-- -->0</h1><!--$--><b>A</b><div><?start name="B:1"><i>wait b</i><?end></div><!--/$--><footer>end</footer></main>')
+    const c = serve(html)
+    instructions(c)
+    loading(true)
+    const h1 = c.querySelector('h1')!
+    const a = c.querySelector('main > b')!
+    client.open.a('A')
+    client.open.b('B')
+    await hydrateIn(c, <App gates={client} />)
+    await click(h1)
+    expect(h1.textContent).toBe('shell 1')
+
+    // Later, in another request: the same page, with all of its data.
+    server.open.b('B')
+    const stream = await resume(<App gates={server} />, JSON.parse(JSON.stringify(postponed)))
+    let rest = ''
+    for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) rest += decoder.decode(chunk)
+    const sent = templates(rest)
+    expect(sent).toEqual([['B:1', '<!--$--><b>B</b><!--/$-->']])
+    await act(() => patch(c, ...(sent[0] as [string, string])))
+    await click(c.querySelector('main div b'))
+    await click(a)
+    expect(clicks).toEqual(['b', 'a'])
+    expect(c.querySelector('main > b')).toBe(a)
+    expect(c.innerHTML).toBe('<main><h1>shell 1</h1><b>A</b><div><b>B</b></div><footer>end</footer></main>')
   })
 
   it('keeps the order when something is rendered in front of a boundary that waits', async () => {
