@@ -9,7 +9,7 @@
 //   Only non-urgent lanes are time-sliced.
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY } from './element.js'
-import { S, acquire, adopt, createNode, hoist, isResource, report, toHead, updateProps } from './dom.js'
+import { S, acquire, createNode, hoist, isResource, report, toHead, updateProps } from './dom.js'
 import { DEV, queueTask, setImmediateNative, setTimeoutNative } from './env.js'
 import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender } from './dev.js'
 import { Form } from './form.js'
@@ -989,7 +989,7 @@ const insert = (f: Fiber, parent: any, before: any, owner?: any) => {
     // What goes into the head is put there by the commit, not when its parent is built in a render.
     if (!f.node_._h) parent.insertBefore(f.node_, before)
     else if (!wipRoot) toHead(f.node_)
-    if (owner) adopt(f.node_, owner)
+    if (owner) S.pt!(f.node_, owner)
   } else if (dehydrated(f)) for (const n of H!.range(f.node_)) parent.insertBefore(n, before)
   else if (f.tag_ !== T.Portal) for (let c = f.child_; c; c = c.sibling_) insert(c, parent, before, owner)
 }

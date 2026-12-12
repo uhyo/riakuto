@@ -1,6 +1,6 @@
 // DOM host: element creation, prop diffing and events.
 // Events use native listeners attached directly to the node (no synthetic event system). The one
-// place where React's event path leaves the DOM tree, a portal, is handled by `down` and `up`.
+// place where React's event path leaves the DOM tree, a portal, is handled by portal.ts.
 import { queueTask } from './env.js'
 
 /**
@@ -12,6 +12,9 @@ import { queueTask } from './env.js'
  * renders synchronous updates in a microtask: see `fire`.
  * `rs` (set by the server renderer) takes what a document needs once, see `acquire`, and returns
  * true, while the server is rendering. `api`: it is asked for by `preload` or the like, not rendered.
+ * `pt` is set by portal.ts, which is only in a bundle that uses `createPortal`, when the first
+ * portal is made. It is told each top-level node of a portal, with the DOM parent that it would
+ * have without the portal, and, without one, each event name that gets its first handler.
  * `vi` and `vt` are set by transition.ts, which is only in a bundle that uses `<ViewTransition>`.
  * `vi` makes what a `<ViewTransition>` with these props gives to its `ref` and its events. `vt` is
  * given a commit that is not urgent: the container of the root, the root fiber that is committed,
@@ -23,6 +26,7 @@ export const S: {
   on?: (e: Event) => void
   w?: (type: any) => any
   rs?: (type: string, props: any, api?: any) => boolean
+  pt?: (x: any, owner?: any) => void
   vi?: (props: any) => any
   vt?: (container: any, finished: any, commit: () => void) => (() => void) | void
   busy: () => boolean
@@ -291,7 +295,8 @@ const currentTarget = {
 // browser runs microtasks between the listeners of an event, so the microtask queued by the first
 // update would otherwise show a parent's handler the result of its child's.) The handlers on the
 // event's path are counted when the first one of a phase is called; `k` is where the count is kept.
-const fire = (node: any, e: any, id: string, k: string) => {
+// `e._x`: the nodes that are on the path only in React, which portal.ts finds.
+export const fire = (node: any, e: any, id: string, k: string) => {
   if (!Object.hasOwn(e, 'currentTarget')) Object.defineProperty(e, 'currentTarget', currentTarget)
   e._t = node
   const prev = S.ev
@@ -318,74 +323,20 @@ const fire = (node: any, e: any, id: string, k: string) => {
     if ((e.cancelBubble || (!e.composed && node.getRootNode().host)) && /^(input|change)$/.test(e.type)) restore(e)
   }
 }
-/** Whether `a` is `n` or inside of it, where what is in a portal is inside of the React parent of the portal. */
-const inside = (n: any, a: any) => {
-  for (; a; a = a._o || a.parentNode || a.host) if (a === n) return true
-}
-/** `mouseenter` and `mouseleave`: not for an element whose portal the pointer comes from or goes to. */
-const HOVER = /^mouse[el]/
 function proxy(this: any, e: any) {
-  if (!(HOVER.test(e.type) && inside(this, e.relatedTarget))) fire(this, e, e.type, '_n')
+  // `_i`: from portal.ts, for a `mouseenter` or `mouseleave` where there is a portal.
+  if (!e._i?.(this)) fire(this, e, e.type, '_n')
 }
 function proxyCapture(this: any, e: Event) {
   fire(this, e, e.type + '!', '_c')
 }
 
-// Portals. An event that starts inside a portal also visits the React ancestors of the portal,
-// which the DOM does not know about. Each top-level node of a portal points to the DOM parent it
-// would have without the portal (`_o`). Once a portal exists, a capture listener on the document
-// (`down`) sees every event first and finds the nodes that are on the React path only, `e._x`,
-// from the inside out. It calls their capture handlers itself and leaves `up` on the portal's
-// container, which calls the others when the event bubbles out of the portal. The DOM path is
-// served by the native listeners as always.
-// `mouseenter` and `mouseleave` are sent to each element that is entered or left, and neither
-// bubble nor have capture handlers in React. The one that is sent to a top-level node of a portal
-// is passed on to the React ancestors that the pointer enters or leaves with it: `down` calls
-// those that are entered, from the outside in, and `up`, here on the node itself, those that are
-// left, after the node's own.
-const types = new Set<string>()
-const docs = new Set<any>()
-export const adopt = (node: any, owner: any) => {
-  node._o = owner
-  docs.add((node = node.ownerDocument))
-  for (const t of types) node.addEventListener(t, down, true)
-}
+/** The events that have had a handler: once there is a portal, portal.ts listens for each of them. */
+export const types = new Set<string>()
 /** Whether `n` has a handler for the event of this `id`. */
-const has = (n: any, id: string) => {
+export const has = (n: any, id: string) => {
   const l = n._l
   return l && (l[id] || l[id + '@'])
-}
-const pass = (n: any, e: any, id: string, k: string) => {
-  if (has(n, id) && !e.cancelBubble) {
-    try {
-      fire(n, e, id, k)
-    } catch (err) {
-      report(err)
-    }
-  }
-}
-const down = (e: any) => {
-  const path = e.composedPath()
-  const x: any[] = (e._x = [])
-  const type = e.type
-  const hover = HOVER.test(type)
-  const leave = type[5] === 'l'
-  path.forEach((n: any, i: number) => {
-    if (n._o && !(hover && i)) {
-      ;(hover ? n : path[i + 1]).addEventListener(type, up)
-      for (n = n._o; n && !path.includes(n); n = n._o || n.parentNode || n.host) if (!(hover && inside(n, e.relatedTarget))) x.push(n)
-    }
-  })
-  if (!(hover && leave)) {
-    for (let i = x.length; i--; ) pass(x[i], e, hover ? type : type + '!', hover ? '_n' : '_c')
-    // Nothing is left to call for an event that does not bubble.
-    if (!e.bubbles) e._x = []
-  }
-}
-// It stays on the container, so it can be called for any event, and by several containers for one.
-const up = (e: any) => {
-  for (const n of e._x || []) pass(n, e, e.type, '_n')
-  e._x = []
 }
 
 function setProp(node: any, key: string, value: any, old: any) {
@@ -425,7 +376,7 @@ function setProp(node: any, key: string, value: any, old: any) {
       node[had ? 'removeEventListener' : 'addEventListener'](name, capture ? proxyCapture : proxy, capture)
     if (!types.has(name)) {
       types.add(name)
-      for (const d of docs) d.addEventListener(name, down, true)
+      S.pt?.(name)
     }
   } else if (typeof value !== 'function' || custom) {
     const svg = node.ownerSVGElement !== undefined

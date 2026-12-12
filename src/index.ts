@@ -10,7 +10,6 @@ export {
   cloneElement,
   isValidElement,
   createContext,
-  createPortal,
   createRef,
   forwardRef,
   memo,
@@ -41,6 +40,7 @@ export {
   flushSync,
   act,
 } from './core.js'
+export { createPortal } from './portal.js'
 export { hydrateRoot } from './hydrate.js'
 export { ViewTransition, addTransitionType } from './transition.js'
 export { prefetchDNS, preconnect, preload, preloadModule, preinit, preinitModule } from './resource.js'

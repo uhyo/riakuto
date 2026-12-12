@@ -10,7 +10,6 @@ import type {
   FunctionComponent,
   JSX,
   JSXElementConstructor,
-  Key,
   LazyExoticComponent,
   MemoExoticComponent,
   NamedExoticComponent,
@@ -18,7 +17,6 @@ import type {
   PropsWithoutRef,
   ReactElement,
   ReactNode,
-  ReactPortal,
   RefAttributes,
   RefObject,
   SuspenseProps,
@@ -102,13 +100,6 @@ export function cloneElement(el: any, config?: any, ...children: any[]): any {
   if (DEV && process.env.NODE_ENV !== 'production') staticChildren(children)
   return jsx(el.type, props, key === null ? undefined : key)
 }
-
-export const createPortal = (children: ReactNode, container: Element | DocumentFragment, key?: Key | null): ReactPortal => (<any>{
-  $$typeof: PORTAL,
-  key: key == null ? null : '' + key,
-  children,
-  containerInfo: container,
-})
 
 export function createContext<T>(defaultValue: T): Context<T> {
   const ctx: any = { $$typeof: CONTEXT, _v: defaultValue }
