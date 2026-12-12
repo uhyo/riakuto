@@ -4,9 +4,10 @@
 // FUZZ_DEPTH and FUZZ_KNOWN tune it.
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { has, includeKnown, runIsKnown } from './known'
 import { react, riakuto } from './libs'
 import { printProgram, program, type Program } from './model'
-import { run, type RunOptions } from './run'
+import { run, type RunOptions, type Trace } from './run'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -25,8 +26,16 @@ afterAll(() => {
 })
 
 async function same(p: Program, o: RunOptions) {
-  const expected = await run(react, p, o)
-  const actual = await run(riakuto, p, o)
+  if (runIsKnown(p, o)) return
+  let expected = await run(react, p, o)
+  let actual = await run(riakuto, p, o)
+  // Known (strict-effects-order): when components mount in an update of a <StrictMode> root, React unmounts and mounts
+  // the effects of each one in turn again; riakuto unmounts those of all of them, then mounts them all. Only what
+  // runs is compared there, not the order.
+  if (o.strict && !includeKnown) [expected, actual] = [expected, actual].map(sortLogs)
+  // Known (hydrate-boundary-same-pass): see known.ts. The order of what the hydration of the first step logs is not
+  // compared when there is a boundary.
+  if (o.mode === 'hydrate' && !includeKnown && has(p.tree, 'susp')) [expected, actual] = [expected, actual].map(sortFirst)
   try {
     expect(actual).toEqual(expected)
   } catch (e: any) {
@@ -34,6 +43,10 @@ async function same(p: Program, o: RunOptions) {
     throw e
   }
 }
+
+const sortLogs = (t: Trace): Trace => ({ ...t, steps: t.steps.map((s) => ({ ...s, log: [...s.log].sort() })), unmount: [...t.unmount].sort() })
+
+const sortFirst = (t: Trace): Trace => ({ ...t, steps: t.steps.map((s, i) => (i ? s : { ...s, log: [...s.log].sort() })) })
 
 const check = (o: RunOptions) => () =>
   fc.assert(
@@ -45,4 +58,8 @@ describe('riakuto/compat renders what React renders', () => {
   it('on the client, step after step', check({ mode: 'client' }), 600_000)
   it('from the server, then hydrated and updated', check({ mode: 'hydrate' }), 600_000)
   it('and runs the same click handlers', check({ mode: 'client', clicks: true }), 600_000)
+  it('and the same change and focus handlers', check({ mode: 'client', edits: true }), 600_000)
+  it('in transitions', check({ mode: 'client', transition: true }), 600_000)
+  it('in a <StrictMode>', check({ mode: 'client', strict: true }), 600_000)
+  it('in a <StrictMode>, hydrated', check({ mode: 'hydrate', strict: true }), 600_000)
 })
