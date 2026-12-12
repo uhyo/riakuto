@@ -37,25 +37,25 @@ export const known: Known[] = [
     // An <input> whose type changes after mount between a box (checkbox, radio) and a text field: React keeps watching
     // the property of the first type (checked or value), so it does not see the edit, and neither puts the control back
     // nor calls onChange; riakuto does both. The generator keeps such an input a box or a text field in every step.
-    id: 'input-type-switch-checkable',
+    id: 'input-type-switch-checkable', // #46
     steps: (tag, props) => (tag === 'input' ? props.map((p) => (checkable(p.type) === checkable(props[0].type) ? p : { ...p, type: props[0].type })) : props),
   },
   {
     // A portal inside content that is hidden (a hidden <Activity>, or a <Suspense> boundary that shows its fallback
     // again after an update suspended): React hides what the portal renders too (elements get display: none, texts
     // are emptied), riakuto leaves it shown.
-    id: 'hidden-portal-shown',
+    id: 'hidden-portal-shown', // #59
     program: (p) => within(p.tree, 'activity', 'portal') || within(p.tree, 'susp', 'portal'),
   },
   {
     // In a <StrictMode>, React calls componentDidCatch once for an error, as without it; riakuto calls it twice.
-    id: 'strict-did-catch-twice',
+    id: 'strict-did-catch-twice', // #64
     run: (p, o) => !!o.strict && has(p.tree, 'boom'),
   },
   {
     // A <StrictMode> root made by hydrateRoot: React runs the effects and ref callbacks of what was hydrated twice
     // (mount, unmount, mount), as it does for a root that was rendered; riakuto runs them once.
-    id: 'strict-hydrate-effects-once',
+    id: 'strict-hydrate-effects-once', // #63
     run: (_, o) => !!o.strict && o.mode === 'hydrate',
   },
   {
@@ -63,7 +63,7 @@ export const known: Known[] = [
     // again on the client, caught by an error boundary outside: React removes the server's markup of the boundary
     // (its fallback included) and shows the error boundary's fallback; riakuto leaves the server's fallback in the DOM
     // in front of it, for good. (React also does not call onRecoverableError then; riakuto does.)
-    id: 'hydrate-error-leaves-server-fallback',
+    id: 'hydrate-error-leaves-server-fallback', // #60
     run: (p, o) => o.mode === 'hydrate' && within(p.tree, 'susp', 'boom'),
   },
   {
@@ -80,7 +80,7 @@ export const known: Known[] = [
     // promises of such siblings one round after another, where React starts them together (see sibling-prerender-rounds).
     // Inside a <Suspense> boundary it is the same on a first render: React shows the error, riakuto the fallback
     // until the data has come.
-    id: 'suspend-hides-sibling-error',
+    id: 'suspend-hides-sibling-error', // #61
     program: (p) => has(p.tree, 'boom') && has(p.tree, 'wait'),
   },
   {
@@ -101,14 +101,14 @@ export const known: Known[] = [
   {
     // A useDeferredValue in an <Activity> that is shown in the update that changes its value: React shows the new value
     // at once; riakuto commits the old one first, then the new one.
-    id: 'deferred-value-on-reveal',
+    id: 'deferred-value-on-reveal', // #65
     program: (p) => withinWhere(p.tree, 'activity', (s) => s.t === 'comp' && s.kind.includes('D')),
   },
   // hydrate-boundary-same-pass (diff.test.ts): React hydrates a <Suspense> boundary in a pass of its own, after the
   // effects of what is around it; riakuto hydrates it with the rest (listed in PR #49). Only the order differs.
-  // recoverable-error-twice (run.ts): onRecoverableError is told twice about a boundary that the server left to the
+  // recoverable-error-twice (run.ts, #62): onRecoverableError is told twice about a boundary that the server left to the
   // client when the client render of its content suspends first; React tells it once.
-  // setstate-callback-on-mount: the callback of a setState in componentDidMount is called by React once that update
+  // setstate-callback-on-mount (#58): the callback of a setState in componentDidMount is called by React once that update
   // is committed (after componentDidUpdate, with the new state), by riakuto before. model.ts leaves the callback out.
 ]
 
