@@ -47,17 +47,17 @@ const client = (compat) => `
 `
 
 // Gzip budgets in bytes. Raise one deliberately, in the same change that needs it.
-const core = await measure('riakuto', 16700, "export * from './dist/index'")
+const core = await measure('riakuto', 16620, "export * from './dist/index'")
 // Use real named exports so a regression in tree shaking will show up here.
 const names = core.filter((n) => !['hydrateRoot', 'ViewTransition', 'addTransitionType'].includes(n))
-await measure('riakuto, no hydrateRoot or ViewTransition', 12880, `export { ${names.join(', ')} } from './dist/index'`)
-await measure('riakuto/compat (all)', 18600, "export * from './scripts/compat-all'")
-await measure('Counter', 10620, client(false))
-await measure('Counter (compat)', 10960, client(true))
-await measure('Counter (compat, external classes)', 12420, `import 'riakuto/compat/external-classes'; ${client(true)}`)
+await measure('riakuto, no hydrateRoot or ViewTransition', 12870, `export { ${names.join(', ')} } from './dist/index'`)
+await measure('riakuto/compat (all)', 18500, "export * from './scripts/compat-all'")
+await measure('Counter', 9920, client(false))
+await measure('Counter (compat)', 10250, client(true))
+await measure('Counter (compat, external classes)', 11730, `import 'riakuto/compat/external-classes'; ${client(true)}`)
 
 // A looser guard against accidentally pulling the client renderer into server builds.
-await measure('Counter (compat SSR)', 9000, `
+await measure('Counter (compat SSR)', 8900, `
   import { useState } from './dist/compat/index'
   import { jsx } from './dist/compat/jsx-runtime'
   import { renderToString } from './dist/compat/server'
