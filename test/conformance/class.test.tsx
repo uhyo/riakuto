@@ -167,6 +167,26 @@ describe('class components', () => {
     expect(derives).toBeGreaterThanOrEqual(5)
   })
 
+  it('getDerivedStateFromProps is called once per update, with the state before it', async () => {
+    // react-select derives state like this: something that is set once, when a value turns on.
+    const calls: string[] = []
+    class D extends Component<{}, { on: boolean; picked: string | null; was: boolean }> {
+      state = { on: false, picked: null as string | null, was: false }
+      static getDerivedStateFromProps(_: {}, s: { on: boolean; picked: string | null; was: boolean }) {
+        calls.push(`${s.on} ${s.picked}`)
+        return { picked: s.on && !s.was ? 'first' : s.picked === 'first' ? null : s.picked, was: s.on }
+      }
+      render() {
+        return <button onClick={() => this.setState({ on: true })}>{String(this.state.picked)}</button>
+      }
+    }
+    const { c } = await mount(<D />)
+    calls.length = 0
+    await click(c.querySelector('button'))
+    expect(c.textContent).toBe('first')
+    expect(calls).toEqual(['true null'])
+  })
+
   it('getDerivedStateFromProps may return a fresh object every time', async () => {
     class D extends Component<{ items: number[] }, { doubled: number[] }> {
       state = { doubled: [] as number[] }
