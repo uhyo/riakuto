@@ -332,7 +332,7 @@ describe('hydration', () => {
     expect([...c.children]).toEqual([link])
   })
 
-  it('removes what the server wrote for the head and the client does not render', async () => {
+  it('leaves what the server wrote for the head and the client does not render, as React does', async () => {
     const c = serve(
       renderToString(
         <main>
@@ -353,7 +353,7 @@ describe('hydration', () => {
     expect(c.querySelector('p')).toBe(p)
     expect(document.title).toBe('client')
     expect(document.querySelectorAll('title').length).toBe(1)
-    expect(document.querySelector('meta')).toBe(null)
+    expect(c.querySelector('meta[name="server"]')).not.toBe(null)
   })
 
   it('takes over the title of a document with its text, and corrects that', async () => {

@@ -1,4 +1,4 @@
-// Differences from React that the differential fuzzer of test/fuzz found (#33 to #43, and more).
+// Differences from React that the differential fuzzer of test/fuzz found (#33 to #48, and more).
 import { useEffect } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
@@ -199,6 +199,44 @@ describe('server', () => {
     expect(c.innerHTML).toBe('<link rel="preload" as="image" imagesrcset="x.png 1x">')
     await act(async () => root.render(el(1)))
     expect(c.innerHTML).toBe('x<img srcset="x.png 1x">')
+    await act(async () => root.unmount())
+    c.remove()
+  })
+})
+
+describe('hydration', () => {
+  it('throws away the server markup of a root that does not match (#47)', async () => {
+    const el = (name: string) => (
+      <div className={name}>
+        <button style={{ float: 'left' }}>
+          <button />
+        </button>
+      </div>
+    )
+    const c = document.createElement('div')
+    document.body.append(c)
+    c.innerHTML = renderToString(el('server')) // the parser makes two sibling buttons of this
+    const server = c.firstChild
+    const errors: unknown[] = []
+    let root!: ReturnType<typeof hydrateRoot>
+    const restore = quiet()
+    await act(async () => void (root = hydrateRoot(c, el('client'), { onRecoverableError: (e) => errors.push(e) })))
+    restore()
+    expect(errors.length).toBe(1)
+    expect([c.firstChild === server, c.innerHTML]).toEqual([false, '<div class="client"><button style="float: left;"><button></button></button></div>'])
+    await act(async () => root.unmount())
+    c.remove()
+  })
+
+  it('leaves the muted attribute of a hydrated video (#48)', async () => {
+    const c = document.createElement('div')
+    document.body.append(c)
+    c.innerHTML = renderToString(<video muted />)
+    let root!: ReturnType<typeof hydrateRoot>
+    await act(async () => void (root = hydrateRoot(c, <video muted />)))
+    await act(async () => root.render(<video />))
+    const video = c.querySelector('video')!
+    expect([video.muted, video.hasAttribute('muted')]).toEqual([false, true])
     await act(async () => root.unmount())
     c.remove()
   })

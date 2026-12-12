@@ -58,7 +58,7 @@ const app = `
   el.querySelector('p').click()
   // Markup as the server writes it, taken over by the client.
   const served = document.createElement('div')
-  served.innerHTML = '<p><b>hi 2</b></p>'
+  served.innerHTML = '<p><b>hi 1</b></p>'
   const b = served.querySelector('b')
   flushSync(() => hydrateRoot(served, React.createElement(App)))
   flushSync(() => set(3))
