@@ -1,5 +1,6 @@
-// Differences from React that the differential fuzzer of test/fuzz found (#33 to #48, and more).
-import { useEffect } from 'react'
+// Differences from React that the differential fuzzer of test/fuzz found (#33 to #48, #58 to #65, and more).
+import { Activity, Component, type ReactNode, StrictMode, Suspense, use, useDeferredValue, useEffect, useLayoutEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -242,5 +243,254 @@ describe('hydration', () => {
     expect([video.muted, video.hasAttribute('muted')]).toEqual([false, true])
     await act(async () => root.unmount())
     c.remove()
+  })
+})
+
+// Found by the widened fuzzer (#58 to #65).
+class Boundary extends Component<{ children: ReactNode }, { error: boolean }> {
+  state = { error: false }
+  static getDerivedStateFromError() {
+    return { error: true }
+  }
+  render() {
+    return this.state.error ? <q>error</q> : this.props.children
+  }
+}
+
+describe('widened fuzzer', () => {
+  it('calls a setState callback from componentDidMount after the update, with the new state (#58)', async () => {
+    const log: string[] = []
+    class C extends Component<{}, { n: number }> {
+      state = { n: 0 }
+      componentDidMount() {
+        this.setState({ n: 1 }, () => log.push(`callback n=${this.state.n}`))
+      }
+      componentDidUpdate() {
+        log.push('didUpdate')
+      }
+      render() {
+        return this.state.n
+      }
+    }
+    await mount(<C />)
+    expect(log).toEqual(['didUpdate', 'callback n=1'])
+  })
+
+  it('hides what a portal renders in a hidden Activity (#59)', async () => {
+    const target = document.createElement('div')
+    document.body.append(target)
+    await mount(
+      <Activity mode="hidden">
+        {createPortal(<b>portal</b>, target)}
+      </Activity>,
+    )
+    expect(target.innerHTML).toBe('<b style="display: none !important;">portal</b>')
+    target.remove()
+  })
+
+  it('removes the server\'s markup of a boundary whose content throws on the client after the server gave up (#60)', async () => {
+    const restore = quiet()
+    let onServer = true
+    const Throws = () => {
+      if (onServer) throw new Error('server')
+      throw new Error('client')
+    }
+    const app = (
+      <Boundary>
+        <Suspense fallback={<em>loading</em>}>
+          <Throws />
+        </Suspense>
+      </Boundary>
+    )
+    const c = document.createElement('div')
+    c.innerHTML = renderToString(app)
+    onServer = false
+    const errors: unknown[] = []
+    await act(async () => void hydrateRoot(c, app, { onRecoverableError: (e) => void errors.push(e) }))
+    restore()
+    expect([c.innerHTML, errors.length]).toEqual(['<q>error</q>', 0])
+  })
+
+  it('removes all that the content of an error boundary took of the server markup when it catches (#60)', async () => {
+    const restore = quiet()
+    let onServer = true
+    const Throws = () => {
+      if (onServer) throw new Error('server')
+      throw new Error('client')
+    }
+    const app = (
+      <section>
+        <Boundary>
+          <p>before</p>
+          <div>
+            <Suspense fallback={<em>loading</em>}>
+              <Throws />
+            </Suspense>
+          </div>
+        </Boundary>
+        <p>after</p>
+      </section>
+    )
+    const c = document.createElement('div')
+    c.innerHTML = renderToString(app)
+    onServer = false
+    const errors: unknown[] = []
+    await act(async () => void hydrateRoot(c, app, { onRecoverableError: (e) => void errors.push(e) }))
+    restore()
+    expect([c.innerHTML, errors.length]).toEqual(['<section><q>error</q><p>after</p></section>', 0])
+  })
+
+  it('shows an error after a component that suspends (#61)', async () => {
+    const restore = quiet()
+    const never = new Promise(() => {})
+    const Wait = (): ReactNode => use(never) as never
+    const Throws = () => {
+      throw new Error('x')
+    }
+    const { c } = await mount(
+      <Boundary>
+        <Suspense fallback={<em>loading</em>}>
+          <Wait />
+          <Throws />
+        </Suspense>
+      </Boundary>,
+    )
+    restore()
+    expect(c.innerHTML).toBe('<q>error</q>')
+  })
+
+  it('shows an error after a component that suspends outside of a Suspense boundary (#61)', async () => {
+    const restore = quiet()
+    const never = new Promise(() => {})
+    const Wait = (): ReactNode => use(never) as never
+    const Throws = () => {
+      throw new Error('x')
+    }
+    const { c } = await mount(
+      <Boundary>
+        <Wait />
+        <Throws />
+      </Boundary>,
+    )
+    restore()
+    expect(c.innerHTML).toBe('<q>error</q>')
+  })
+
+  it('hides what a portal renders when a Suspense boundary shows its fallback again (#59)', async () => {
+    const target = document.createElement('div')
+    document.body.append(target)
+    const never = new Promise(() => {})
+    const Wait = ({ on }: { on: boolean }): ReactNode => (on ? (use(never) as never) : null)
+    const app = (on: boolean) => (
+      <Suspense fallback="loading">
+        {createPortal(<b>portal</b>, target)}
+        <Wait on={on} />
+      </Suspense>
+    )
+    const { render } = await mount(app(false))
+    await render(app(true))
+    expect(target.innerHTML).toBe('<b style="display: none !important;">portal</b>')
+    target.remove()
+  })
+
+  it('calls onRecoverableError once for a boundary that the server left to the client (#62)', async () => {
+    const never = new Promise(() => {})
+    const Wait = (): ReactNode => use(never) as never
+    const app = (
+      <Suspense fallback="loading">
+        <Wait />
+      </Suspense>
+    )
+    const c = document.createElement('div')
+    c.innerHTML = renderToString(app)
+    const errors: unknown[] = []
+    await act(async () => void hydrateRoot(c, app, { onRecoverableError: (e) => void errors.push(e) }))
+    expect(errors.length).toBe(1)
+  })
+
+  it('runs the effects and refs of a hydrated StrictMode root twice (#63)', async () => {
+    const log: string[] = []
+    function A() {
+      useEffect(() => {
+        log.push('effect')
+        return () => void log.push('cleanup')
+      }, [])
+      useLayoutEffect(() => {
+        log.push('layout')
+        return () => void log.push('layout cleanup')
+      }, [])
+      return <b ref={(el) => void log.push(el ? 'ref' : 'ref null')}>x</b>
+    }
+    const app = (
+      <StrictMode>
+        <A />
+      </StrictMode>
+    )
+    const c = document.createElement('div')
+    c.innerHTML = renderToString(app)
+    await act(async () => void hydrateRoot(c, app))
+    expect(log).toEqual(['ref', 'layout', 'effect', 'layout cleanup', 'ref null', 'cleanup', 'ref', 'layout', 'effect'])
+  })
+
+  it('runs the effects of a hydrated StrictMode that is not the root element once, as React does', async () => {
+    const log: string[] = []
+    function A() {
+      useEffect(() => {
+        log.push('effect')
+        return () => void log.push('cleanup')
+      }, [])
+      return <b>x</b>
+    }
+    const App = () => (
+      <StrictMode>
+        <A />
+      </StrictMode>
+    )
+    const c = document.createElement('div')
+    c.innerHTML = renderToString(<App />)
+    await act(async () => void hydrateRoot(c, <App />))
+    expect(log).toEqual(['effect'])
+  })
+
+  it('calls componentDidCatch once in StrictMode (#64)', async () => {
+    const restore = quiet()
+    const log: string[] = []
+    class B extends Boundary {
+      componentDidCatch() {
+        log.push('didCatch')
+      }
+    }
+    const Throws = () => {
+      throw new Error('x')
+    }
+    await mount(
+      <StrictMode>
+        <B>
+          <Throws />
+        </B>
+      </StrictMode>,
+    )
+    restore()
+    expect(log).toEqual(['didCatch'])
+  })
+
+  it('commits the new value of useDeferredValue in an Activity that is shown (#65)', async () => {
+    const log: unknown[] = []
+    function D({ value }: { value: number }) {
+      const d = useDeferredValue(value)
+      useEffect(() => void log.push(d), [d])
+      return d
+    }
+    const { render } = await mount(
+      <Activity mode="hidden">
+        <D value={0} />
+      </Activity>,
+    )
+    await render(
+      <Activity mode="visible">
+        <D value={1} />
+      </Activity>,
+    )
+    expect(log).toEqual([1])
   })
 })

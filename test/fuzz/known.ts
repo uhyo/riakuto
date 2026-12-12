@@ -41,30 +41,13 @@ export const known: Known[] = [
     steps: (tag, props) => (tag === 'input' ? props.map((p) => (checkable(p.type) === checkable(props[0].type) ? p : { ...p, type: props[0].type })) : props),
   },
   {
-    // A portal inside content that is hidden (a hidden <Activity>, or a <Suspense> boundary that shows its fallback
-    // again after an update suspended): React hides what the portal renders too (elements get display: none, texts
-    // are emptied), riakuto leaves it shown.
-    id: 'hidden-portal-shown', // #59
-    program: (p) => within(p.tree, 'activity', 'portal') || within(p.tree, 'susp', 'portal'),
-  },
-  {
-    // In a <StrictMode>, React calls componentDidCatch once for an error, as without it; riakuto calls it twice.
-    id: 'strict-did-catch-twice', // #64
-    run: (p, o) => !!o.strict && has(p.tree, 'boom'),
-  },
-  {
-    // A <StrictMode> root made by hydrateRoot: React runs the effects and ref callbacks of what was hydrated twice
-    // (mount, unmount, mount), as it does for a root that was rendered; riakuto runs them once.
-    id: 'strict-hydrate-effects-once', // #63
-    run: (_, o) => !!o.strict && o.mode === 'hydrate',
-  },
-  {
-    // Hydration of a Suspense boundary whose content threw on the server (so the server sent its fallback) and throws
-    // again on the client, caught by an error boundary outside: React removes the server's markup of the boundary
-    // (its fallback included) and shows the error boundary's fallback; riakuto leaves the server's fallback in the DOM
-    // in front of it, for good. (React also does not call onRecoverableError then; riakuto does.)
-    id: 'hydrate-error-leaves-server-fallback', // #60
-    run: (p, o) => o.mode === 'hydrate' && within(p.tree, 'susp', 'boom'),
+    // Something in a <Suspense> boundary suspends, and something after it throws: React commits the fallback first,
+    // then renders what comes after in a render of its own and finds the error; riakuto renders what comes after
+    // before the commit, finds the error then, and never commits the fallback. Both end with the error boundary's
+    // fallback. When the server left that boundary to the client, React also tells onRecoverableError about it, as
+    // it committed the fallback; riakuto does not.
+    id: 'suspend-then-error-commits-fallback',
+    run: (p, o) => o.mode === 'hydrate' && within(p.tree, 'susp', 'wait') && within(p.tree, 'susp', 'boom'),
   },
   {
     // Not riakuto's: an element in content that is hidden (an <Activity>, or a <Suspense> boundary that shows its
@@ -72,16 +55,6 @@ export const known: Known[] = [
     // after hiding it); riakuto keeps it hidden.
     id: 'react-hide-and-style',
     program: (p) => ['activity', 'susp'].some((b) => withinWhere(p.tree, b, (s) => s.t === 'host' && s.props.some((x: any) => x.style && 'display' in x.style))),
-  },
-  {
-    // Something suspends, and a component after it throws: React goes on rendering
-    // past what suspended, finds the error and shows the error boundary at once; riakuto stops at what suspended, and
-    // shows the error only once the data has come (never, if it does not). The same stop is why riakuto starts the
-    // promises of such siblings one round after another, where React starts them together (see sibling-prerender-rounds).
-    // Inside a <Suspense> boundary it is the same on a first render: React shows the error, riakuto the fallback
-    // until the data has come.
-    id: 'suspend-hides-sibling-error', // #61
-    program: (p) => has(p.tree, 'boom') && has(p.tree, 'wait'),
   },
   {
     // What suspends or throws in a hidden <Activity> (the README's "what is thrown in hidden content stays there"):
@@ -98,18 +71,8 @@ export const known: Known[] = [
     id: 'radio-group-both-checked',
     program: (p) => count(p.tree, (s) => s.t === 'host' && s.tag === 'input' && s.props.some((x: any) => x.type === 'radio')) > 1,
   },
-  {
-    // A useDeferredValue in an <Activity> that is shown in the update that changes its value: React shows the new value
-    // at once; riakuto commits the old one first, then the new one.
-    id: 'deferred-value-on-reveal', // #65
-    program: (p) => withinWhere(p.tree, 'activity', (s) => s.t === 'comp' && s.kind.includes('D')),
-  },
   // hydrate-boundary-same-pass (diff.test.ts): React hydrates a <Suspense> boundary in a pass of its own, after the
   // effects of what is around it; riakuto hydrates it with the rest (listed in PR #49). Only the order differs.
-  // recoverable-error-twice (run.ts, #62): onRecoverableError is told twice about a boundary that the server left to the
-  // client when the client render of its content suspends first; React tells it once.
-  // setstate-callback-on-mount (#58): the callback of a setState in componentDidMount is called by React once that update
-  // is committed (after componentDidUpdate, with the new state), by riakuto before. model.ts leaves the callback out.
 ]
 
 export const includeKnown = !!process.env.FUZZ_KNOWN
