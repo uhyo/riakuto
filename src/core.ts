@@ -11,7 +11,7 @@
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
 import { S, acquire, adopt, createNode, hoist, isResource, report, toHead, updateProps } from './dom'
 import { DEV, queueTask, setImmediateNative, setTimeoutNative } from './env'
-import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, updateInRender } from './dev'
+import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, updateInRender } from './dev'
 import { Form } from './form'
 import type {
   ActionDispatch,
@@ -1511,6 +1511,26 @@ export function useImperativeHandle(ref: any, create: () => any, deps?: Dependen
 }
 
 export const useDebugValue = <T>(_value: T, _format?: (value: T) => any): void => {}
+
+/**
+ * Not in the `riakuto` entry point: what code compiled by React Compiler memoizes into, exported as
+ * `c` by `riakuto/compiler-runtime`. Each call gets an array of `size` slots, which hold React's
+ * sentinel until the compiled code writes them. A render writes into a copy of the committed array,
+ * as in React, so that what a render that is thrown away wrote is not found by the next one. The
+ * passes of one render (a re-render after an update in the render, the second call of a StrictMode)
+ * share their copy.
+ */
+export function useMemoCache(size: number): any[] {
+  if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useMemoCache')
+  const h = nextHook()
+  let cache: any[] = h.s
+  if (!last) cache = h.s = Array(size).fill(Symbol.for('react.memo_cache_sentinel'))
+  else {
+    if (!again) cache = h.s = cache.slice()
+    if (DEV && process.env.NODE_ENV !== 'production' && cache.length !== size) memoCacheSize(cache.length, size)
+  }
+  return cache
+}
 
 export function useEffectEvent<T extends Function>(callback: T): T
 export function useEffectEvent(fn: any): any {
