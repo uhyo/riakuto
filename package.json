@@ -89,6 +89,8 @@
     "test:browser": "node scripts/browser.mjs && node scripts/browser-stream.mjs",
     "test:chromium": "vitest run --config vitest.browser.config.ts",
     "test:fuzz": "vitest run --config vitest.fuzz.config.ts",
+    "bench": "npm run build && node scripts/bench.mjs",
+    "bench:check": "npm run build && node scripts/bench.mjs --check",
     "test:dist": "npm run build && node scripts/node.mjs && tsc -p test/types/node && vitest run --config vitest.dist.config.ts"
   },
   "devDependencies": {
