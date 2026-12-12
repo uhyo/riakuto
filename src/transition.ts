@@ -21,14 +21,17 @@ import type { ExoticComponent, ViewTransitionInstance, ViewTransitionProps } fro
 
 // What core.ts calls `T.Host`, `T.Off` (content that can be hidden: its `state` says that it is)
 // and the flags `F.Placement`, `F.Update`, `F.Deletion`, `F.Visibility` and `F.VT`.
-const HOST = 1
-const TEXT = 3
-const OFF = 7
-const UPDATE = 2
-const DELETION = 4
-const VISIBILITY = 64
-const CHANGE = 71
-const VT = 1024
+// A `const enum`, so that the minifier writes the numbers in place of the names.
+const enum K {
+  HOST = 1,
+  TEXT = 3,
+  OFF = 7,
+  UPDATE = 2,
+  DELETION = 4,
+  VISIBILITY = 64,
+  CHANGE = 71,
+  VT = 1024,
+}
 
 /**
  * Animates what changes inside of it, when the change is not urgent: `startTransition`,
@@ -70,12 +73,17 @@ const nameOf = (f: Fiber): string => (named(f.props) ? f.props.name : (f.node._a
  */
 interface Kept { f: Fiber; o: Fiber; up: Kept | null; c: any; m: any; h: any[]; r: DOMRect[]; a?: any; on?: any }
 
-const hiddenOff = (f: Fiber) => f.tag === OFF && f.state
+const hiddenOff = (f: Fiber) => f.tag === K.OFF && f.state
+/** Calls `fn` with each child of `f` that is not hidden content. */
+const each = (f: Fiber, fn: (c: Fiber) => any) => {
+  for (let c = f.child; c; c = c.sibling) if (!hiddenOff(c)) fn(c)
+}
+const rect = (n: any): DOMRect => n.getBoundingClientRect()
 
 /** The elements of `f`, except those of hidden content; `stop`: and those of a <ViewTransition> in it. */
 const hosts = (f: Fiber, stop?: any, out: any[] = []): any[] => {
   for (let c = f.child; c; c = c.sibling)
-    if (c.tag === HOST) {
+    if (c.tag === K.HOST) {
       if (!c.node._h) out.push(c.node)
     } else if (!hiddenOff(c) && !(stop && c.type === VIEW_TRANSITION)) hosts(c, stop, out)
   return out
@@ -98,7 +106,7 @@ const mutates = (f: Fiber): any => {
   for (let c = f.child; c; c = c.sibling)
     if (
       c.type !== VIEW_TRANSITION &&
-      (c.flags & (CHANGE & ~UPDATE) || (c.flags & UPDATE && (c.tag === TEXT || differs(c.alt!.props, c.props))) || (c.sub & CHANGE && !hiddenOff(c) && mutates(c)))
+      (c.flags & (K.CHANGE & ~K.UPDATE) || (c.flags & K.UPDATE && (c.tag === K.TEXT || differs(c.alt!.props, c.props))) || (c.sub & K.CHANGE && !hiddenOff(c) && mutates(c)))
     )
       return 1
 }
@@ -148,9 +156,13 @@ S.vt = (container, finished: Fiber, commit) => {
     n._d = 0
     touched.delete(n)
   }
-  /** Names elements, and returns whether one of them is where it can be seen. If none is, they are not named. */
+  /**
+   * Names elements, and returns whether one of them is where it can be seen. If none is, they are
+   * not named. With the class `none`, nothing is.
+   */
   const apply = (nodes: any[], name: string, cls: any) => {
     let view: any
+    if (cls === 'none') return
     nodes.forEach((n, i) => {
       const s = n.style
       touched.add(n)
@@ -161,7 +173,7 @@ S.vt = (container, finished: Fiber, commit) => {
         s.display = 'inline-block'
         n._d = 1
       }
-      view ||= inView(n.getBoundingClientRect())
+      view ||= inView(rect(n))
     })
     if (!view) nodes.forEach(restore)
     return view
@@ -180,7 +192,7 @@ S.vt = (container, finished: Fiber, commit) => {
    */
   const find = (f: Fiber, up: Kept | null, same: any) => {
     const cur = same ? f : f.alt
-    if (f.tag === OFF) {
+    if (f.tag === K.OFF) {
       if (f.state) {
         if (cur && !cur.state) gone.push(cur)
         return
@@ -192,43 +204,40 @@ S.vt = (container, finished: Fiber, commit) => {
     let kept: Kept | undefined
     if (f.type === VIEW_TRANSITION) {
       const c = classOf(f.props, 'update')
-      if (c !== 'none') kept = { f, o: cur, up, c, m: !same && (f.flags & DELETION || mutates(f)), h: [], r: [] }
+      if (c !== 'none') kept = { f, o: cur, up, c, m: !same && (f.flags & K.DELETION || mutates(f)), h: [], r: [] }
       // In what was not rendered, only the outermost can have moved.
       if (same) return kept && list.push(kept)
     }
     const shared = same || cur.child === f.child
-    for (let c = f.child; c; c = c.sibling) if (shared ? c.sub & VT : (c.flags | c.sub) & (VT | DELETION | VISIBILITY)) find(c, kept || up, shared)
+    for (let c = f.child; c; c = c.sibling) if (shared ? c.sub & K.VT : (c.flags | c.sub) & (K.VT | K.DELETION | K.VISIBILITY)) find(c, kept || up, shared)
     if (kept) list.push(kept)
   }
   /** The <ViewTransition>s with a name in new content. */
   const note = (f: Fiber) => {
     if (f.type === VIEW_TRANSITION && named(f.props)) appearing.set(f.props.name, f)
-    if (f.sub & VT) for (let c = f.child; c; c = c.sibling) if (!hiddenOff(c)) note(c)
+    if (f.sub & K.VT) each(f, note)
   }
   /** Content goes: a <ViewTransition> in it whose name is that of a new one is shared with it. */
   const share = (f: Fiber) => {
-    if (appearing.size && f.sub & VT)
-      for (let c = f.child; c; c = c.sibling)
-        if (!hiddenOff(c)) {
-          const pair = c.type === VIEW_TRANSITION && named(c.props) && appearing.get(c.props.name)
-          if (pair) {
-            const cls = classOf(c.props, 'share')
-            if (cls !== 'none' && apply(hosts(c), c.props.name, cls)) {
-              paired.add(pair)
-              event(c, 'onShare')
-            }
-            appearing.delete(c.props.name)
+    if (appearing.size && f.sub & K.VT)
+      each(f, (c) => {
+        const pair = c.type === VIEW_TRANSITION && named(c.props) && appearing.get(c.props.name)
+        if (pair) {
+          if (apply(hosts(c), c.props.name, classOf(c.props, 'share'))) {
+            paired.add(pair)
+            event(c, 'onShare')
           }
-          share(c)
+          appearing.delete(c.props.name)
         }
+        share(c)
+      })
   }
   /** Content goes: the outermost <ViewTransition>s of it, which no element is around, exit. */
   const leave = (f: Fiber) => {
     if (f.type === VIEW_TRANSITION) {
       const name = nameOf(f)
       const pair = named(f.props) && appearing.get(name)
-      const cls = classOf(f.props, pair ? 'share' : 'exit')
-      if (cls !== 'none' && apply(hosts(f), name, cls)) {
+      if (apply(hosts(f), name, classOf(f.props, pair ? 'share' : 'exit'))) {
         if (pair) {
           paired.add(pair)
           appearing.delete(name)
@@ -236,17 +245,15 @@ S.vt = (container, finished: Fiber, commit) => {
         event(f, pair ? 'onShare' : 'onExit')
       }
       share(f)
-    } else if (f.tag !== HOST && f.sub & VT) {
-      for (let c = f.child; c; c = c.sibling) if (!hiddenOff(c)) leave(c)
-    } else share(f)
+    } else if (f.tag !== K.HOST && f.sub & K.VT) each(f, leave)
+    else share(f)
   }
   /** Content is new: the outermost <ViewTransition>s of it, which no element is around, enter. */
   const enter = (f: Fiber) => {
     if (f.type === VIEW_TRANSITION) {
       const pair = paired.delete(f)
-      const cls = classOf(f.props, pair ? 'share' : 'enter')
-      if (cls !== 'none' && apply(hosts(f), nameOf(f), cls) && !pair) event(f, 'onEnter')
-    } else if (f.tag !== HOST && f.sub & VT) for (let c = f.child; c; c = c.sibling) if (!hiddenOff(c)) enter(c)
+      if (apply(hosts(f), nameOf(f), classOf(f.props, pair ? 'share' : 'enter')) && !pair) event(f, 'onEnter')
+    } else if (f.tag !== K.HOST && f.sub & K.VT) each(f, enter)
   }
 
   const after = () => {
@@ -258,7 +265,7 @@ S.vt = (container, finished: Fiber, commit) => {
         let moved: any = now.length !== was.length
         let resized = moved
         let view: any
-        const rects = now.map((n) => n.getBoundingClientRect())
+        const rects = now.map(rect)
         rects.forEach((b, i) => {
           const a = was[i]
           if (a) {
@@ -276,10 +283,7 @@ S.vt = (container, finished: Fiber, commit) => {
       }
     }
     // One with a name that is deeper in new content: it has the elements of what it replaces.
-    for (const f of paired) {
-      const cls = classOf(f.props, 'share')
-      if (cls !== 'none') apply(hosts(f), f.props.name, cls)
-    }
+    for (const f of paired) apply(hosts(f), f.props.name, classOf(f.props, 'share'))
     // What is not animated, and is not inside of something that is, is left as it is.
     for (let i = list.length; i--; ) {
       const x = list[i]
@@ -316,7 +320,7 @@ S.vt = (container, finished: Fiber, commit) => {
       for (const x of list)
         if ('tag' in x) note(x)
         else {
-          x.r = (x.h = hosts(x.o, 1)).map((n) => n.getBoundingClientRect())
+          x.r = (x.h = hosts(x.o, 1)).map(rect)
           apply(x.h, nameOf(x.o), x.c)
         }
       gone.forEach(leave)
@@ -338,7 +342,7 @@ S.vt = (container, finished: Fiber, commit) => {
   }
   if (doc.startViewTransition) find(finished, null, 0)
   // Nothing to animate: the commit has no <ViewTransition> in what it adds, removes or keeps.
-  if (![...list, ...gone].some((x: any) => !x.tag || x.sub & VT)) run()
+  if (![...list, ...gone].some((x: any) => !x.tag || x.sub & K.VT)) run()
   else if (running) running.then(start)
   else start()
   if (!done)
