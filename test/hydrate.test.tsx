@@ -127,7 +127,7 @@ const comments = (root: Node) => {
 }
 
 describe('markup that differs', () => {
-  it('keeps what matches, corrects texts, builds what is missing and removes the rest', async () => {
+  it('renders it all again on the client, as React does', async () => {
     const c = serve('\n  <ul class="server" title="kept"><li>one</li> <li>2</li><li>gone</li></ul><p>stale</p>\n')
     const [one, two] = c.querySelectorAll('li')
     const ul = c.querySelector('ul')
@@ -145,12 +145,24 @@ describe('markup that differs', () => {
         <footer>added</footer>
       </>,
     )
-    expect(c.innerHTML).toBe('<ul class="server" title="kept"><li>one</li><li>two</li><li><b>new</b></li></ul><footer>added</footer>')
-    expect(c.querySelector('ul')).toBe(ul)
-    expect([...c.querySelectorAll('li')].slice(0, 2)).toEqual([one, two])
-    // The third one had no element where the client renders one: it is built, not patched.
+    // A text that differs stops the hydration: nothing of what the server sent is kept.
+    expect(c.innerHTML).toBe('<ul class="client"><li>one</li><li>two</li><li><b>new</b></li></ul><footer>added</footer>')
+    expect(c.querySelector('ul')).not.toBe(ul)
+    expect([...c.querySelectorAll('li')].slice(0, 2)).not.toContain(one)
+    expect([...c.querySelectorAll('li')].slice(0, 2)).not.toContain(two)
     await click(c.querySelector('b'))
     expect(clicks).toEqual(['ul'])
+  })
+
+  it('leaves the scripts, styles and stylesheets of a body that it renders again', async () => {
+    const body = document.createElement('body')
+    body.innerHTML = '<script>1</script><p>server</p><style>p{}</style><link rel="stylesheet" href="a.css"><i>other</i>'
+    const errors: unknown[] = []
+    const { root } = await hydrateIn(body, <p>client</p>, { onRecoverableError: (e) => errors.push(e) })
+    expect(errors.length).toBe(1)
+    expect(body.innerHTML).toBe('<script>1</script><style>p{}</style><link rel="stylesheet" href="a.css"><p>client</p>')
+    roots.splice(roots.indexOf(root), 1)
+    root.unmount()
   })
 
   it('puts a new node where it belongs among the ones that stay', async () => {
@@ -319,8 +331,10 @@ describe('a boundary that suspends when it is hydrated', () => {
     expect(c.querySelector('b')).toBe(b)
     expect(c.textContent).toBe('extradata 12')
     expect(c.querySelector('u')!.nextSibling!.nodeType).toBe(8)
+    // Its text is not the server's any more, so the client renders it again (React has already
+    // done that on the update, behind the fallback).
     await act(() => gate.resolve('data'))
-    expect(c.querySelector('b')).toBe(b)
+    expect(c.querySelector('b')).not.toBe(b)
     expect(c.textContent).toBe('extradata 22')
     expect(comments(c)).toBe(0)
   })
@@ -804,7 +818,7 @@ describe('in a development build', () => {
     expect(diff(errors[0])).toEqual(['+ "client 1"', '- "server 1"'])
   })
 
-  it('warns about an element that it builds, and about what it removes', async () => {
+  it('warns about the first element that differs, and renders it all again', async () => {
     const { c } = await hydrate(
       <div>
         <span>a</span>
@@ -814,11 +828,8 @@ describe('in a development build', () => {
       </div>,
     )
     expect(c.innerHTML).toBe('<div><span>a</span></div>')
-    expect(errors.map((e) => [e.split('.')[0], ...diff(e)])).toEqual([
-      ["Hydration failed because the server rendered HTML didn't match the client", '+ <span>'],
-      ["Hydration failed because the server rendered HTML didn't match the client", '- <b>'],
-      ["Hydration failed because the server rendered HTML didn't match the client", '- "text"'],
-    ])
+    // As in React, the first difference stops the hydration, and the client renders it all again.
+    expect(errors.map((e) => [e.split('.')[0], ...diff(e)])).toEqual([["Hydration failed because the server rendered HTML didn't match the client", '+ <span>']])
   })
 
   it('warns about attributes that differ, which stay as they are', async () => {

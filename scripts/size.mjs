@@ -5,12 +5,12 @@ import { gzipSync, brotliCompressSync } from 'node:zlib'
 
 /** Gzip budgets in bytes. Raise one deliberately, in the same change that needs it. */
 const entries = [
-  { name: 'riakuto', file: 'src/index.ts', budget: 16330 },
+  { name: 'riakuto', file: 'src/index.ts', budget: 16780 },
   // What an application gets that does not call hydrateRoot and has no <ViewTransition>: a bundler
   // leaves src/hydrate.ts and src/transition.ts out.
-  { name: 'riakuto, no hydrateRoot or ViewTransition', file: 'src/index.ts', budget: 12850, without: /[\\/]src[\\/](hydrate|transition)\.ts$/ },
+  { name: 'riakuto, no hydrateRoot or ViewTransition', file: 'src/index.ts', budget: 12950, without: /[\\/]src[\\/](hydrate|transition)\.ts$/ },
   // Everything an app aliased to riakuto/compat loads: react + react-dom + react-dom/client + jsx-runtime.
-  { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 18390 },
+  { name: 'riakuto/compat (all)', file: 'scripts/compat-all.ts', budget: 18850 },
 ]
 
 /** Leaves a module out, as tree shaking does when nothing of it is used. */

@@ -350,6 +350,32 @@ function handleThrow(e: any) {
   rendering = null
   const thenable = e && typeof e.then === 'function'
   let b = wip
+  if (H && (e === H || (H.on && !thenable))) {
+    // The markup is not what the client renders (`miss` threw), or what is hydrated failed. As
+    // in React, the client renders the boundary whose content is being hydrated again, or else the
+    // whole root, whose container is cleared in the commit. An error boundary does not catch what
+    // is thrown while hydrating: it may catch it then.
+    const s = subLanes
+    for (; b && !H.hydrating(b); b = b.parent) if (b.tag === T.Off) subLanes = b.pl
+    if (H.fail(b, e)) {
+      if (b) {
+        H.restore(b)
+        b.flags &= F.Placement
+        b.lanes |= subLanes // not to be passed over
+        b.del = null
+        wip = b
+      } else {
+        wipRoot!.d = 1
+        subLanes = rootLanes
+        delayed = false
+        wip = clone(wipRoot!.cur, null)
+      }
+      return
+    }
+    // In a document, the root cannot be rendered again: the error is handled as any other.
+    subLanes = s
+    b = wip
+  }
   for (; b; b = b.parent) {
     if (b.tag === T.Off) {
       subLanes = b.pl
@@ -370,11 +396,15 @@ function handleThrow(e: any) {
     // A non-urgent render never hides content that is already visible; it waits instead.
     // The rest of the tree keeps rendering so that sibling data requests start early.
     if (b.tag === T.Susp && !(rootLanes & L.Urgent) && b.alt && b.alt.child && !b.alt.state) delayed = true
-  } else if (!b) {
-    fatal = [e, infoOf(wip!)]
-    wip = null
-    return
-  } else if (b.tag === T.Err) {
+  } else {
+    if (H) H.drop()
+    if (!b) {
+      fatal = [e, infoOf(wip!)]
+      wip = null
+      return
+    }
+  }
+  if (b.tag === T.Err) {
     const info = infoOf(wip!)
     b.state = { error: e, info }
     tell(wipRoot, 1, e, info)
@@ -666,7 +696,7 @@ function begin(f: Fiber): Fiber | null {
   switch (f.tag) {
     case T.Root:
       kids = f.node.el
-      if (H) H.root(f.node.c, kids == null)
+      if (H) H.root(f.node.c)
       break
     case T.Host:
       if (!f.node) {
@@ -835,13 +865,26 @@ export interface Hydration {
   readonly on: boolean
   /** A render starts. */
   reset(): void
-  /** The root is rendered: its first render hydrates what is in `container`. `empty`: it renders nothing, so what is there just goes. */
-  root(container: any, empty: boolean): void
+  /** The root is rendered: its first render hydrates what is in `container`. */
+  root(container: any): void
   /**
    * The markup is not what the client renders, which has `client` there, a text, or an element
-   * of `type`, and the markup `server`, a node. Any of them may be missing.
+   * of `type`, and the markup `server`, a node. Any of them may be missing. Throws this hydration
+   * (see `handleThrow`), except in a document, which the client goes on to correct.
    */
   miss(client?: any, server?: any, type?: string): void
+  /** Whether the content of this boundary is being hydrated. */
+  hydrating(f: Fiber): any
+  /**
+   * What `miss` threw, or `e`, an error thrown while hydrating, is caught: the client renders the
+   * boundary `f` from the start, without its markup, or with none, the root, which no longer
+   * hydrates. Returns nothing for the root of a document, which cannot be rendered again.
+   */
+  fail(f: Fiber | null, e: any): any
+  /** Empties the container, as React does: in an <html>, a <head> or a <body>, scripts, styles and stylesheets stay. */
+  clear(c: any): void
+  /** An error boundary caught an error, or nothing did: the errors that hydrating recovered from are not told, as in React. */
+  drop(): void
   /** A boundary is begun: remembers where hydration is, for `restore`. */
   save(f: Fiber): void
   /** A boundary caught what was thrown inside of it: goes back to where it was begun. */
@@ -1214,7 +1257,7 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
     working = true
     // As React: a commit after one that left the root empty (or the first, when not hydrating)
     // first clears the container.
-    if (!root.cur.child && (!root.h || root.d)) root.c.textContent = ''
+    if (!root.cur.child && (!root.h || root.d)) root.h ? root.h.clear(root.c) : (root.c.textContent = '')
     root.d = 1
     snapshot(finished)
     mutate(finished)

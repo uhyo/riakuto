@@ -224,14 +224,18 @@ when the server renders the whole page.
   and is hydrated when the parser has put the content in place. What has still not arrived when the document has
   loaded is rendered by the client: a stream that was aborted, or a browser without Declarative Partial Updates.
   A `<script type="module">` runs when the document has loaded; add `async` to hydrate earlier.
-- **Markup that is not what the client renders is corrected.** A text that differs is replaced, an element that
-  is missing is built with everything in it, and what the client does not render is removed. (React renders the
-  whole boundary again on the client; riakuto only what differs.) An element that is there keeps the attributes it
-  has, as in React. Whitespace around the server's markup does no harm. A development build
-  [warns](#warnings) about each of these, attributes included. `suppressHydrationWarning` on an element turns
-  that off for its attributes and its text, and as in React the text of the server then stays.
-- **`onRecoverableError`**, an option of `hydrateRoot` as in React, is told once in a commit that the markup was
-  not what the client renders (not about attributes), and about each boundary that the server left to the client.
+- **Markup that is not what the client renders is rendered again on the client**, as in React: from the Suspense
+  boundary that is being hydrated, or else the whole root, whose container is emptied (an `<html>`, `<head>` or
+  `<body>` keeps its scripts, styles and stylesheets). So is what was hydrated when an error is thrown in it. An
+  element that is there keeps the attributes it has, as in React. In the container itself, elements that the client
+  does not render are left there, and so is what comes after the root's last node. Whitespace around the server's
+  markup does no harm. In a `Document`, which cannot be rendered again, a text that differs is replaced, an element
+  that is missing is built, and what the client does not render is removed. A development build [warns](#warnings)
+  about what differs, attributes included. `suppressHydrationWarning` on an element turns that off for its
+  attributes and its text, and as in React the text of the server then stays.
+- **`onRecoverableError`**, an option of `hydrateRoot` as in React, is told each time that the client renders
+  markup again because it was not what the client renders (not about attributes), and about each boundary that the
+  server left to the client.
   With it, there is no warning. Without it, a production build says nothing (React reports an error there).
   `onCaughtError`, `onUncaughtError` and `identifierPrefix` are options as for `createRoot`.
 - **What a form control holds is left alone**, so text that was typed before the script arrived survives. (A

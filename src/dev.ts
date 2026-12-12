@@ -241,7 +241,7 @@ const show = (n: any) => (typeof n === 'string' ? JSON.stringify(n) : n.nodeType
  */
 export const hydrationMismatch = (client?: any, server?: any) =>
   `Hydration failed because the server rendered ${typeof client === 'string' && client[0] !== '<' && server != null ? 'text' : 'HTML'} didn't match the client. ` +
-  'As a result what differs is corrected on the client. ' +
+  'As a result this tree will be regenerated on the client. ' +
   MISMATCH +
   (client == null ? '' : `+ ${client[0] === '<' ? client : show(client)}\n`) +
   (server == null ? '' : `- ${show(server)}\n`)

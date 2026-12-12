@@ -447,8 +447,9 @@ function setProp(node: any, key: string, value: any, old: any) {
     } else if (key in node && !AS_ATTRIBUTE.test(key)) {
       try {
         node[key] = value == null ? '' : value
-        // Clearing a property can leave an empty attribute behind (`id=""`, `value=""`).
-        if (value == null) node.removeAttribute(key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key)
+        // Clearing a property can leave an empty attribute behind (`id=""`, `value=""`). As in
+        // React, `muted` is only a property: an attribute that the server wrote stays.
+        if (value == null && key !== 'muted') node.removeAttribute(key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key)
         return
       } catch {}
     }
