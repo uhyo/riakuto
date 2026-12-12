@@ -89,7 +89,7 @@
     "test:browser": "node scripts/browser.mjs && node scripts/browser-stream.mjs",
     "test:chromium": "vitest run --config vitest.browser.config.ts",
     "test:fuzz": "vitest run --config vitest.fuzz.config.ts",
-    "test:dist": "npm run build && vitest run --config vitest.dist.config.ts"
+    "test:dist": "npm run build && node scripts/node.mjs && tsc -p test/types/node && vitest run --config vitest.dist.config.ts"
   },
   "devDependencies": {
     "@babel/core": "^8.1.7",

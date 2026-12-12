@@ -1,7 +1,7 @@
 // `riakuto/compat/static`: alias `react-dom/static` to this module.
-import './setup'
-import { prerender as pre, resumeAndPrerender as again, type PostponedState, type PrerenderOptions, type ResumeOptions } from '../server'
-import { version } from './react'
+import './setup.js'
+import { prerender as pre, resumeAndPrerender as again, type PostponedState, type PrerenderOptions, type ResumeOptions } from '../server.js'
+import { version } from './react.js'
 
 export { version }
 

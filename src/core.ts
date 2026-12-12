@@ -8,11 +8,11 @@
 //   hidden <Activity> has in it).
 //   Only non-urgent lanes are time-sliced.
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
-import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
-import { S, acquire, adopt, createNode, hoist, isResource, report, toHead, updateProps } from './dom'
-import { DEV, queueTask, setImmediateNative, setTimeoutNative } from './env'
-import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender } from './dev'
-import { Form } from './form'
+import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY } from './element.js'
+import { S, acquire, adopt, createNode, hoist, isResource, report, toHead, updateProps } from './dom.js'
+import { DEV, queueTask, setImmediateNative, setTimeoutNative } from './env.js'
+import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender } from './dev.js'
+import { Form } from './form.js'
 import type {
   ActionDispatch,
   AnyActionArg,
@@ -31,7 +31,7 @@ import type {
   TransitionFunction,
   TransitionStartFunction,
   Usable,
-} from './types'
+} from './types.js'
 
 // Root, Host and Portal come first: `tag < 3` means "owns a DOM container".
 // transition.ts knows the numbers of Host, Text and Off, and of the flags.

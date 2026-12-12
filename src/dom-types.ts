@@ -8,7 +8,7 @@
 //   MIT License. Copyright (c) Microsoft Corporation.
 //   https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react
 // test/types/react-parity.ts checks them against the installed `@types/react`.
-import type { ReactNode, RefAttributes } from './types'
+import type { ReactNode, RefAttributes } from './types.js'
 
 type NativeEvent = globalThis.Event
 type NativeAnimationEvent = globalThis.AnimationEvent

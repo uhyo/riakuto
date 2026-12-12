@@ -3,7 +3,7 @@
 // in a production bundle: `npm run size:check` fails if a byte of it is.
 //
 // The wording follows React's, so that a search for a message finds what has been written about it.
-import { ELEMENT, MEMO, PORTAL, Suspense, Activity, VIEW_TRANSITION } from './element'
+import { ELEMENT, MEMO, PORTAL, Suspense, Activity, VIEW_TRANSITION } from './element.js'
 
 const seen = new Set<string>()
 /** Each message is written once, with `console.error` as in React. */

@@ -1,7 +1,7 @@
 // Public types of the core API. Names follow `@types/react`, so code written against React's
 // types compiles against riakuto after changing the import. What is missing is what riakuto does
 // not have: class components and everything that only exists for them.
-import type { IntrinsicElements as DOMIntrinsicElements } from './dom-types'
+import type { IntrinsicElements as DOMIntrinsicElements } from './dom-types.js'
 
 // ---------------------------------------------------------------------------------------------
 // Elements and nodes

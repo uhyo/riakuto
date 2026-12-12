@@ -14,10 +14,10 @@
 //    so has the rest of the page, which then stays live below the animations.
 // 4. When the animations are ready to start, the events (`onEnter` and the like) are called.
 //    When they have finished, the elements lose their names.
-import { VIEW_TRANSITION } from './element'
-import { S } from './dom'
-import type { Fiber } from './core'
-import type { ExoticComponent, ViewTransitionInstance, ViewTransitionProps } from './types'
+import { VIEW_TRANSITION } from './element.js'
+import { S } from './dom.js'
+import type { Fiber } from './core.js'
+import type { ExoticComponent, ViewTransitionInstance, ViewTransitionProps } from './types.js'
 
 // What core.ts calls `T.Host`, `T.Off` (content that can be hidden: its `state_` says that it is)
 // and the flags `F.Placement`, `F.Update`, `F.Deletion`, `F.Visibility` and `F.VT`.

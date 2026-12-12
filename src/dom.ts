@@ -1,7 +1,7 @@
 // DOM host: element creation, prop diffing and events.
 // Events use native listeners attached directly to the node (no synthetic event system). The one
 // place where React's event path leaves the DOM tree, a portal, is handled by `down` and `up`.
-import { queueTask } from './env'
+import { queueTask } from './env.js'
 
 /**
  * Shared with the reconciler: `ev` is the lane forced while a DOM event handler runs. What is

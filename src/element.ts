@@ -23,7 +23,7 @@ import type {
   RefObject,
   SuspenseProps,
   ActivityProps,
-} from './types'
+} from './types.js'
 
 export const ELEMENT = Symbol.for('react.transitional.element')
 export const PORTAL = Symbol.for('react.portal')
@@ -46,8 +46,8 @@ export const Profiler: ExoticComponent<ProfilerProps> = <any> Symbol.for('react.
  */
 export const ErrorBoundary: ExoticComponent<ErrorBoundaryProps> = <any> Symbol.for('riakuto.error_boundary')
 
-import { DEV } from './env'
-import { staticChildren } from './dev'
+import { DEV } from './env.js'
+import { staticChildren } from './dev.js'
 
 export const jsx = (type: any, props: any, key?: any): ReactElement<any, any> => (<any>{
   $$typeof: ELEMENT,

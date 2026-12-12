@@ -2,7 +2,7 @@
 // anything is rendered that needs it. In a browser the document gets a `<link>` for it, or the
 // stylesheet or script itself; on the server it is written into the `<head>`. One of each, however
 // often it is asked for.
-import { S, acquire } from './dom'
+import { S, acquire } from './dom.js'
 
 export type CrossOrigin = 'anonymous' | 'use-credentials' | '' | undefined
 

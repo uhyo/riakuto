@@ -15,7 +15,7 @@ export {
   forwardRef,
   memo,
   lazy,
-} from './element'
+} from './element.js'
 export {
   use,
   useActionState,
@@ -40,12 +40,12 @@ export {
   createRoot,
   flushSync,
   act,
-} from './core'
-export { hydrateRoot } from './hydrate'
-export { ViewTransition, addTransitionType } from './transition'
-export { prefetchDNS, preconnect, preload, preloadModule, preinit, preinitModule } from './resource'
-export type { PreconnectOptions, PreloadOptions, PreloadModuleOptions, PreinitOptions, PreinitModuleOptions } from './resource'
-export { useFormStatus } from './form'
-export type { FormStatus } from './form'
-export type * from './types'
-export type * from './dom-types'
+} from './core.js'
+export { hydrateRoot } from './hydrate.js'
+export { ViewTransition, addTransitionType } from './transition.js'
+export { prefetchDNS, preconnect, preload, preloadModule, preinit, preinitModule } from './resource.js'
+export type { PreconnectOptions, PreloadOptions, PreloadModuleOptions, PreinitOptions, PreinitModuleOptions } from './resource.js'
+export { useFormStatus } from './form.js'
+export type { FormStatus } from './form.js'
+export type * from './types.js'
+export type * from './dom-types.js'

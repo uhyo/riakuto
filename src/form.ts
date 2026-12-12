@@ -1,7 +1,7 @@
 // <form action={fn}> / <button formAction={fn}> and useFormStatus.
 // Every <form> is rendered through this component so descendants can read its status.
-import { createContext, jsx } from './element'
-import { startTransition, useContext, useOptimistic } from './core'
+import { createContext, jsx } from './element.js'
+import { startTransition, useContext, useOptimistic } from './core.js'
 
 export interface FormStatus {
   pending: boolean

@@ -1,5 +1,5 @@
 // `riakuto/compat/server`: alias `react-dom/server` to this module.
-import './setup'
+import './setup.js'
 import {
   renderToString as render,
   renderToStaticMarkup as renderStatic,
@@ -10,8 +10,8 @@ import {
   type RenderToStringOptions,
   type ResumeOptions,
   type RiakutoReadableStream,
-} from '../server'
-import { version } from './react'
+} from '../server.js'
+import { version } from './react.js'
 
 export { version }
 
