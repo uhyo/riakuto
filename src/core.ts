@@ -11,7 +11,7 @@
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY } from './element'
 import { S, acquire, adopt, createNode, hoist, isResource, report, toHead, updateProps } from './dom'
 import { DEV, queueTask, setImmediateNative, setTimeoutNative } from './env'
-import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, updateInRender } from './dev'
+import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender } from './dev'
 import { Form } from './form'
 import type {
   ActionDispatch,
@@ -734,6 +734,7 @@ function begin(f: Fiber): Fiber | null {
       else if (typeof fn === 'string') fn = Resource
       else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : readLazy(fn)
       // A class of compat calls what StrictMode calls twice itself, in the order of React.
+      if (DEV && process.env.NODE_ENV !== 'production' && !S.w) noClassSupport(fn)
       const w = S.w ? S.w(fn) : fn
       kids = renderWithHooks(f, w, props, w !== fn)
       if (cur && cur.props === props && !changed) {
@@ -1856,6 +1857,7 @@ export function serverRender(type: any, props: any, parent: Fiber | null, id: st
   else if (f.tag_ === T.Func) {
     let fn = type
     while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : readLazy(fn)
+    if (DEV && process.env.NODE_ENV !== 'production' && !S.w) noClassSupport(fn)
     kids = renderWithHooks(f, S.w ? S.w(fn) : fn, props)
   }
   return [kids, parent]
