@@ -35,7 +35,15 @@ const projects = (base.test!.projects as TestProjectInlineConfiguration[])
     const aliases = (p.resolve?.alias ?? []) as { find: RegExp; replacement: string }[]
     return {
       ...p,
-      optimizeDeps: aliases.length ? { rolldownOptions: { plugins: [keepAliasesOut(aliases)] } } : undefined,
+      optimizeDeps: {
+        rolldownOptions: {
+          plugins: aliases.length ? [keepAliasesOut(aliases)] : [],
+          // Vitest leaves `process.env.NODE_ENV` to run time here. React's CommonJS entries pick
+          // a build by it, and the bundler then took what the production build exports for the
+          // development one: emotion got `jsxDEV` from `react/jsx-dev-runtime` as undefined.
+          transform: { define: { 'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV || 'test') } },
+        },
+      },
       test: {
         ...p.test,
         name: `${p.test!.name}-browser`,

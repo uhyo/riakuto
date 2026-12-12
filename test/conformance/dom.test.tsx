@@ -97,6 +97,26 @@ describe('host props', () => {
     expect(c.querySelector('.html')!.namespaceURI).toBe('http://www.w3.org/1999/xhtml')
   })
 
+  it('writes nonce as an attribute, which the nonce property of a browser does not', async () => {
+    // A browser keeps the value of the `nonce` property to itself and leaves the attribute alone.
+    // jsdom's property writes the attribute, so here it does what a browser's does.
+    const proto = HTMLElement.prototype as any
+    const original = Object.getOwnPropertyDescriptor(proto, 'nonce')
+    const values = new WeakMap<object, string>()
+    Object.defineProperty(proto, 'nonce', { configurable: true, get() { return values.get(this) ?? '' }, set(v) { values.set(this, String(v)) } })
+    try {
+      const { c, render } = await mount(<script nonce="n" />)
+      expect(c.innerHTML).toBe('<script nonce="n"></script>')
+      await render(<script nonce="m" />)
+      expect(c.innerHTML).toBe('<script nonce="m"></script>')
+      await render(<script />)
+      expect(c.innerHTML).toBe('<script></script>')
+    } finally {
+      if (original) Object.defineProperty(proto, 'nonce', original)
+      else delete proto.nonce
+    }
+  })
+
   it('supports dangerouslySetInnerHTML', async () => {
     const { c, render } = await mount(<div dangerouslySetInnerHTML={{ __html: '<b>a</b>' }} />)
     expect(c.innerHTML).toBe('<div><b>a</b></div>')
