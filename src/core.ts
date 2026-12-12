@@ -124,6 +124,12 @@ let subLanes = 0
 let delayed = false
 let pinged = false
 let fatal: any[] | null = null
+/**
+ * The boundaries that something in them suspended, whose fallback is rendered once the rest of what
+ * is in them is: as in React, what comes after what suspended is rendered too, so that its data is
+ * asked for, and what it throws is found.
+ */
+let pend = new Map<Fiber, Fiber[]>()
 let working = false
 /** Updates dispatched while a render is in progress; they join the queues once it finishes. */
 let interleaved: any[] = []
@@ -271,6 +277,7 @@ function renderRoot(root: Root, lanes: number, sync: boolean): boolean {
     wipRoot = root
     rootLanes = subLanes = lanes
     delayed = pinged = false
+    pend.clear()
     if ((H = root.h)) H.reset()
     flushInterleaved()
     wip = clone(root.cur, null)
@@ -388,16 +395,34 @@ function handleThrow(e: any) {
   }
   if (thenable) {
     attachPing(e, wipRoot!, b)
+    // A render that keeps what is on screen (a transition) waits for the data, whatever else it finds.
+    if (b ? waits(b) : !(rootLanes & L.Urgent)) delayed = true
+    // As in React, what comes after it is rendered too (not while hydrating), so that its data is asked for, and
+    // what it throws is found.
+    const f = wip!
+    if (!(H && H.on) && f !== b) {
+      let k = f
+      if (b) k = b
+      else while (k.parent_) k = k.parent_
+      ;(pend.get(k) || pend.set(k, []).get(k)!).push(f)
+      f.child_ = null
+      completeUnit(f)
+      return
+    }
     if (!b) {
-      // No boundary: wait for the data without committing anything.
       delayed = true
       wip = null
       return
     }
-    // A non-urgent render never hides content that is already visible; it waits instead.
-    // The rest of the tree keeps rendering so that sibling data requests start early.
-    if (b.tag_ === T.Susp && !(rootLanes & L.Urgent) && b.alt_ && b.alt_.child_ && !b.alt_.state_) delayed = true
   } else {
+    // What an error boundary throws away is not waited for.
+    pend.forEach((l, k) => {
+      l = l.filter((x) => {
+        for (; x; x = x.parent_!) if (x === b) return
+        return 1
+      })
+      l.length ? pend.set(k, l) : pend.delete(k)
+    })
     if (H) H.drop()
     if (!b) {
       fatal = [e, infoOf(wip!)]
@@ -411,7 +436,14 @@ function handleThrow(e: any) {
     tell(wipRoot, 1, e, info)
     if (b.props.onError) b.props.onError(e, info)
   }
-  if (H && b.tag_ !== T.Off) H.restore(b)
+  unwind(b)
+}
+
+/** No boundary, or a non-urgent render, which never hides content that is already visible: it waits for the data without committing anything. */
+const waits = (b: Fiber | null) => !b || (b.tag_ === T.Susp && !(rootLanes & L.Urgent) && b.alt_ && b.alt_.child_ && !b.alt_.state_)
+
+const unwind = (b: Fiber) => {
+  if (H && b.tag_ !== T.Off) b.tag_ === T.Err ? H.caught(b) : H.restore(b)
   b.flags_ = (b.flags_ & F.Placement) | F.Capture
   b.del_ = null
   wip = b
@@ -659,8 +691,15 @@ function beginSuspense(f: Fiber): Fiber | null {
 function begin(f: Fiber): Fiber | null {
   const cur = f.alt_
   const type = f.type
-  // The top of what is mounted in a StrictMode: see `strictEffects`. As in React, not what is hydrated.
-  if (DEV && process.env.NODE_ENV !== 'production' && !cur && !(H && H.on) && (type === StrictMode || f.parent_!.alt_) && isStrict(f)) f.flags_ |= F.Strict
+  // The top of what is mounted in a StrictMode: see `strictEffects`. As in React, of what is hydrated only a
+  // <StrictMode> that is the root's element.
+  if (
+    DEV &&
+    process.env.NODE_ENV !== 'production' &&
+    !cur &&
+    (H && H.on ? type === StrictMode && f.parent_!.tag_ === T.Root : (type === StrictMode || f.parent_!.alt_) && isStrict(f))
+  )
+    f.flags_ |= F.Strict
   // The content of a Suspense boundary has no type. A hidden <Activity> is rendered last, when
   // nothing else is left to do: until then it keeps what it has, and the lanes that it was not
   // rendered in.
@@ -843,6 +882,12 @@ function complete(f: Fiber) {
 
 const completeUnit = (f: Fiber) => {
   for (;;) {
+    if (pend.delete(f)) {
+      if (f.tag_ !== T.Root) return unwind(f)
+      delayed = true
+      wip = null
+      return
+    }
     wip = f
     complete(f)
     if (f.sibling_) {
@@ -894,6 +939,8 @@ export interface Hydration {
   save(f: Fiber): void
   /** A boundary caught what was thrown inside of it: goes back to where it was begun. */
   restore(f: Fiber): void
+  /** An error boundary caught an error: it renders its fallback where its content was, which was not hydrated. */
+  caught(f: Fiber): void
   /**
    * There is no markup for `f` where the render is: turns hydration off until `back(f)`, and
    * returns whether it was on. Or the markup is elsewhere, in `node`: goes there until `back(f)`.
@@ -1066,13 +1113,13 @@ const toggle = (f: Fiber, hide: boolean, inner?: any) => {
         if (c.alt_) c.alt_.node_ = null
         scheduleUpdate(c, L.Retry)
       }
-    } else if (c.tag_ !== T.Portal && !(c.tag_ === T.Off && c.state_)) toggle(c, hide, inner)
+    } else if (!(c.tag_ === T.Off && c.state_)) toggle(c, hide, c.tag_ !== T.Portal && inner)
   }
 }
 
 /** Whether `f` is in content that is hidden, up to the element that it is in. */
 const hidden = (f: Fiber | null) => {
-  for (; f && f.tag_ > 2; f = f.parent_) if (f.tag_ === T.Off && f.state_) return true
+  for (; f && f.tag_ > 1; f = f.parent_) if (f.tag_ === T.Off && f.state_) return true
   return false
 }
 
@@ -1600,14 +1647,19 @@ export function useDeferredValue<T>(value: T, initialValue?: T): T {
   if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useDeferredValue')
   const h = nextHook()
   const f = rendering!
-  if (!last || (again && !f.alt_)) {
+  let fresh = !last || (again && !f.alt_)
+  if (!fresh) {
+    if (is(value, h.s)) return value
+    // As in React, content that is hidden on screen and shown now takes the value as it would on its first render.
+    for (let x = f.alt_; x && !fresh; x = x.parent_) fresh = x.tag_ === T.Off && !!x.state_
+  }
+  if (fresh) {
     if (initialValue !== undefined && !(rootLanes & L.Deferred)) {
       f.lanes_ |= L.Deferred
       return (h.s = initialValue)
     }
     return (h.s = value)
   }
-  if (is(value, h.s)) return value
   if (rootLanes & L.Urgent) {
     // Urgent render: keep showing the old value and catch up in the background.
     f.lanes_ |= L.Deferred
