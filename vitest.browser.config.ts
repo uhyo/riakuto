@@ -48,7 +48,7 @@ const projects = (base.test!.projects as TestProjectInlineConfiguration[])
         ...p.test,
         name: `${p.test!.name}-browser`,
         exclude: serverOnly,
-        setupFiles: (p.test!.setupFiles as string[]).map((f) => f.replace(/guard\.ts$/, 'guard-browser.ts')),
+        setupFiles: [...((p.test!.setupFiles as string[] | undefined) ?? []).map((f) => f.replace(/guard\.ts$/, 'guard-browser.ts')), 'test/conformance/pointer-browser.ts'],
         server: undefined,
         browser: browser(),
       },
