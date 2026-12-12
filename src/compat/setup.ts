@@ -1,5 +1,5 @@
 // Side effects of the compat layer: make native events look enough like React's synthetic ones.
-import { S } from '../dom'
+import { S } from '../dom.js'
 
 const noop = () => {}
 function isDefaultPrevented(this: Event) {

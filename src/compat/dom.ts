@@ -1,8 +1,8 @@
 // `riakuto/compat/dom`: alias `react-dom` to this module.
-import './setup'
-import { createPortal, flushSync, preconnect, prefetchDNS, preinit, preinitModule, preload, preloadModule, useActionState, useFormStatus } from '../index'
-import { version } from './react'
-import * as ReactDOM from './dom'
+import './setup.js'
+import { createPortal, flushSync, preconnect, prefetchDNS, preinit, preinitModule, preload, preloadModule, useActionState, useFormStatus } from '../index.js'
+import { version } from './react.js'
+import * as ReactDOM from './dom.js'
 
 export { createPortal, flushSync, useFormStatus, version }
 export const useFormState = useActionState
@@ -11,4 +11,4 @@ export const unstable_batchedUpdates = <R>(fn: (...args: any[]) => R, ...args: a
 export const requestFormReset = (form: HTMLFormElement) => form.reset()
 
 /** The module itself, as with `react` (index.ts). */
-export default ReactDOM as Omit<typeof import('./dom'), 'default'>
+export default ReactDOM as Omit<typeof import('./dom.js'), 'default'>

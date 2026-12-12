@@ -7,11 +7,11 @@
 // The markup is React's: `<!-- -->` keeps apart two texts that the HTML parser would merge, a
 // Suspense boundary is `<!--$-->content<!--/$-->`, and one whose content could not be rendered is
 // `<!--$!--><template></template>fallback<!--/$-->`, which tells the client to render the content.
-import { ELEMENT, PORTAL, Fragment, Suspense, Activity } from './element'
-import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps } from './dom'
-import { readThenable, serverRender, serverScope, type Fiber } from './core'
-import { DEV } from './env'
-import { componentStack } from './dev'
+import { ELEMENT, PORTAL, Fragment, Suspense, Activity } from './element.js'
+import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps } from './dom.js'
+import { readThenable, serverRender, serverScope, type Fiber } from './core.js'
+import { DEV } from './env.js'
+import { componentStack } from './dev.js'
 //
 // `renderToReadableStream` waits for data. What suspends becomes a task that is run again when its
 // promise settles, writing into a segment of its own (an `Out` inside an `Out`). Everything outside
@@ -20,7 +20,7 @@ import { componentStack } from './dev'
 // `<?start name="B:0">fallback<?end>`, and its content follows later in the same response as
 // `<template for="B:0"><!--$-->content<!--/$--></template>`. The HTML parser of the browser puts
 // that in place of the fallback (Declarative Partial Updates), so no script is involved.
-import type { ErrorInfo, ReactNode } from './types'
+import type { ErrorInfo, ReactNode } from './types.js'
 
 /**
  * The HTML written so far: `p`, then `h`. `p` alternates a string and what was not ready when the

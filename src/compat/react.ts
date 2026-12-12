@@ -1,11 +1,11 @@
 // The `react` module surface, on top of riakuto.
-import './setup'
-import { createElement } from '../index'
+import './setup.js'
+import { createElement } from '../index.js'
 
 // What `react` has, and no more: what is of `react-dom` (`createRoot`, `hydrateRoot`, `createPortal`,
 // the preloads), and riakuto's own `ErrorBoundary`, would be kept in a bundle by an application's
 // `import React from 'react'`, which takes all of this module.
-export type * from '../index'
+export type * from '../index.js'
 export {
   Fragment,
   Suspense,
@@ -44,8 +44,8 @@ export {
   act,
   ViewTransition,
   addTransitionType,
-} from '../index'
-export { Component, PureComponent } from './component'
+} from '../index.js'
+export { Component, PureComponent } from './component.js'
 
 /** Libraries feature-detect on this; riakuto implements the React 19 API. */
 export const version = '19.2.0'

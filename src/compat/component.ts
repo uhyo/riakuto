@@ -1,5 +1,5 @@
 // Retaining either base class also installs the class renderer.
-import './external-classes'
+import './external-classes.js'
 
 export const Component: any = function (this: any, props: any, context: any) {
   this.props = props

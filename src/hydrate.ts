@@ -24,11 +24,11 @@
 //   will arrive, and it is rendered like `$!`.
 // The comments around an `<Activity>` (`&` and `/&`) are passed over, like any other comment.
 // Until a boundary is hydrated, nothing in the render phase changes the DOM between its markers.
-import { makeRoot, type Fiber, type Hydration } from './core'
-import { hydrateProps, updateProps } from './dom'
-import { DEV } from './env'
-import { checkAttributes, hydrationMismatch, warn } from './dev'
-import type { Container, HydrateRootOptions, ReactNode, Root } from './types'
+import { makeRoot, type Fiber, type Hydration } from './core.js'
+import { hydrateProps, updateProps } from './dom.js'
+import { DEV } from './env.js'
+import { checkAttributes, hydrationMismatch, warn } from './dev.js'
+import type { Container, HydrateRootOptions, ReactNode, Root } from './types.js'
 
 /** What `onRecoverableError` is told about a boundary whose content the server left to the client. */
 const GAVE_UP = 'The server could not finish this Suspense boundary. Switched to client rendering.'

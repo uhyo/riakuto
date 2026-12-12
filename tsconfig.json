@@ -39,6 +39,7 @@
     "test/conformance",
     "test/ecosystem",
     "test/browser",
-    "test/types/portable"
+    "test/types/portable",
+    "test/types/node"
   ]
 }

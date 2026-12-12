@@ -10,8 +10,8 @@
 // to the instance, and the legacy componentWillMount / componentWillReceiveProps /
 // componentWillUpdate, with or without the UNSAFE_ prefix.
 // Not supported, as in React 19: legacy context, string refs.
-import { ErrorBoundary, jsx, jsxs } from '../element'
-import { withSync, strict, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useSnapshotEffect } from '../core'
+import { ErrorBoundary, jsx, jsxs } from '../element.js'
+import { withSync, strict, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useSnapshotEffect } from '../core.js'
 
 const is = Object.is
 const shallowEqual = (a: any, b: any) => {

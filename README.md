@@ -656,7 +656,7 @@ npm run typecheck   # also runs the type tests (see below)
 npm run build       # emits dist/
 npm run size:check  # builds dist/ and checks gzip budgets
 npm run smoke       # bundles an app against dist/ with react aliased to riakuto/compat
-npm run test:dist   # builds dist/ and runs the compat suites on it
+npm run test:dist   # builds dist/, loads it in Node and runs the compat suites on it
 npm run test:browser  # real clicks, typing and a streamed page in Chromium (once: npx playwright install chromium)
 ```
 
@@ -670,6 +670,12 @@ The package build uses `scripts/mangle.mjs` to shorten private Fiber fields mark
 underscore. Keep the mapping consistent across all modules that read them. Public properties and
 application code are outside this transformation. `npm run test:dist` runs the compat suites on the
 built package, so a field that the mapping misses or makes collide shows up there.
+
+`dist/` is plain ES modules that Node loads as they are, with no bundler. For that, relative imports in `src/`
+name the file they import with a `.js` extension (`from './core.js'`), which TypeScript and Vite resolve to the
+`.ts` file and leave as written in `dist/`. `npm run test:dist` first checks this: `scripts/node.mjs` imports every
+entry of `exports` in Node and renders with the server entries, and `test/types/node` is checked with
+`"module": "nodenext"`, as an application that Node resolves sees the declarations.
 
 ### Tests
 
