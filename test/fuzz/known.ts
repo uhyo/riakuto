@@ -27,23 +27,11 @@ const fixed = (name: string) => (props: Record<string, unknown>[]) =>
     return name in props[0] ? { ...rest, [name]: props[0][name] } : rest
   })
 
-const LENGTHS = new Set(['width', 'marginTop'])
-
 export const known: Known[] = [
-  {
-    // Being fixed in another branch: React writes `0`, riakuto `0px`.
-    id: 'style-zero',
-    prop: (_t, n, v) => n === 'style' && !!v && Object.entries(v as object).some(([k, x]) => x === 0 && (LENGTHS.has(k) || k.startsWith('--'))),
-  },
   {
     // React leaves out an attribute that is not one it knows when its value is a boolean (and warns).
     id: 'unknown-attr-boolean', // #41
     prop: (_t, n, v) => n === 'custom-attr' && typeof v === 'boolean',
-  },
-  {
-    // A style value that becomes a boolean: React removes the property, riakuto keeps the old value.
-    id: 'style-boolean-kept', // #34
-    prop: (_t, n, v) => n === 'style' && !!v && Object.values(v as object).some((x) => typeof x === 'boolean'),
   },
   {
     // defaultChecked that changes after mount: React leaves the checked state (and on removal the attribute) as they were,
