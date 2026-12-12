@@ -590,6 +590,46 @@ describe('a stream', () => {
     expect(c.innerHTML).toBe('<main><h1>shell 1</h1><b>A</b><div><b>B</b></div><footer>end</footer></main>')
   })
 
+  it('takes over a boundary that resume finishes from what the prerender had of it', async () => {
+    const { server, client, clicks, App } = setup()
+    const ctrl = new AbortController()
+    const done = prerender(<App gates={server} />, { signal: ctrl.signal, onError() {} })
+    await new Promise((r) => setTimeout(r))
+    ctrl.abort()
+    const { prelude, postponed } = await done
+    const decoder = new TextDecoder()
+    let html = ''
+    for await (const chunk of prelude as unknown as AsyncIterable<Uint8Array>) html += decoder.decode(chunk)
+    expect(html).toBe('<main><h1>shell <!-- -->0</h1><?start name="B:0"><i>wait a</i><?end><footer>end</footer></main>')
+    const c = serve(html)
+    instructions(c)
+    loading(true)
+    const h1 = c.querySelector('h1')!
+    client.open.a('A')
+    client.open.b('B')
+    await hydrateIn(c, <App gates={client} />)
+    await click(h1)
+    expect(h1.textContent).toBe('shell 1')
+
+    // What the prerender rendered of the boundary comes back with resume, around the parts that
+    // were not ready, so they are all that resume renders.
+    server.open.a('A')
+    server.open.b('B')
+    const stream = await resume(<App gates={server} />, JSON.parse(JSON.stringify(postponed)))
+    let rest = ''
+    for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) rest += decoder.decode(chunk)
+    const sent = templates(rest)
+    expect(sent).toEqual([
+      ['B:0', '<!--$--><b>A</b><div><?start name="B:1"><i>wait b</i><?end></div><!--/$-->'],
+      ['B:1', '<!--$--><b>B</b><!--/$-->'],
+    ])
+    for (const t of sent) await act(() => patch(c, ...(t as [string, string])))
+    await click(c.querySelector('main div b'))
+    await click(c.querySelector('main > b'))
+    expect(clicks).toEqual(['b', 'a'])
+    expect(c.innerHTML).toBe('<main><h1>shell 1</h1><b>A</b><div><b>B</b></div><footer>end</footer></main>')
+  })
+
   it('keeps the order when something is rendered in front of a boundary that waits', async () => {
     const { server, client } = setup()
     const Shell = ({ gates, extra }: { gates: { a: Promise<string>; b: Promise<string> }; extra?: boolean }) => (

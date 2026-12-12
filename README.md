@@ -146,7 +146,8 @@ So a streamed page works with JavaScript turned off, and needs no `nonce` for a 
   [where it was thrown](#component-stacks); the boundary keeps its fallback, for the client to render the content.
   An error in the shell rejects the promise.
 - **`signal`** ends the render: what is still waiting keeps its fallback and the stream is closed (the promise is
-  rejected when the shell is not ready yet).
+  rejected when the shell is not ready yet). As in React, `onError` is told the reason once for each boundary that is
+  left to the client (for each thing that the shell waits for, when it is not ready), with where it waited.
 - **`identifierPrefix`** starts the names of the boundaries (`B:0`, `B:1`, …), which have to be unique in the
   document. Use it when one document gets more than one stream.
 - **`bootstrapScripts`, `bootstrapModules` and `bootstrapScriptContent`** are the scripts that start the client.
@@ -179,23 +180,28 @@ const rest = postponed && (await resume(<App />, postponed))
 `allReady`, and resolves to the `prelude`, a stream that is that page. `postponed` is null.
 
 **When `signal` aborts it**, the prelude has what is ready by then, and each boundary that is not is sent as a stream
-sends it, as its fallback between `<?start>` and `<?end>`; the closing `</body></html>` is kept back. `postponed` is
-then JSON that `resume` takes, which can be kept with the prelude. `onError` is told the reason. When the shell itself
-was not ready, the prelude is empty.
+sends it, as its fallback between `<?start>` and `<?end>`. The prelude is a whole document, with its closing
+`</body></html>`: the templates of `resume` come after it, and a browser parses them into the `<body>`. `postponed` is
+then JSON that `resume` takes, which can be kept with the prelude; it has what was rendered of each boundary that was
+not ready, around the places that were still waiting. `onError` is told the reason once for each thing that was
+still waiting, with where it waited. When the shell itself was not ready, the prelude is empty.
 
 **`resume`** sends the rest of the response that starts with the prelude: the content of each of those boundaries, in
-a `<template for>` as a stream sends it, and then the end of the document. It is a stream of
-`renderToReadableStream` in every other way: `allReady`, `onError`, `signal`, a content that fails is left to the
-client. It renders what it is given (which has to be what was prerendered) again, but only the components that lead
-to a postponed boundary: what the prelude has is not rendered. When the prelude was empty, it sends the whole page.
+a `<template for>` as a stream sends it. It is a stream of `renderToReadableStream` in every other way: `allReady`,
+`onError`, `signal`, a content that fails is left to the client. It renders what it is given (which has to be what
+was prerendered) again, but only the components that lead to a place that was still waiting: what the prelude has,
+and what `postponed` has of a boundary, are not rendered again. When a place is not where `postponed` says, or
+something else is rendered there, the boundary is left to the client, and `onError` is told. When the prelude was
+empty, it sends the whole page.
 
 **`resumeAndPrerender`** is `resume` that waits, for a page that is built in steps: it resolves to what `resume`
 would send once it is all ready, and, when it is aborted too, to a `postponed` for what is still left.
 
 - **Across versions.** `postponed` is read only by the version of riakuto that wrote it.
-- **What it differs in from React.** React sends what was ready of a postponed boundary with the prelude, and moves
-  it into place with a script; riakuto sends the content of a postponed boundary all with `resume`. React's
-  `resumeAndPrerender` throws when it is aborted a second time (19.3); riakuto's postpones again.
+- **What it differs in from React.** React sends what was ready of a postponed boundary hidden in the prelude, and
+  moves it into place with a script; riakuto keeps it in `postponed` and sends it with `resume`, in the boundary's
+  template, so that the page needs no script. What is rendered, and when, is the same. React 19.3's
+  `resumeAndPrerender` throws when it is aborted a second time (its canary postpones again, as riakuto does).
 
 ### Hydration
 

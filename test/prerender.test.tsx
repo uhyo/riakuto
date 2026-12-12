@@ -67,7 +67,7 @@ describe('prerender', () => {
       </html>,
     )
     expect(html).toBe('<!DOCTYPE html><html><body><h1>Title</h1><?start name="B:0"><i>wait</i><?end></body></html>')
-    expect(postponed).toEqual({ o: { identifierPrefix: '', namespaceURI: '' }, b: [['R_2x1x', 0, 0, [['', ''], [['R_2x1x', 2, 0, 0]]]]], n: 1, k: [] })
+    expect(postponed).toEqual({ o: { identifierPrefix: '', namespaceURI: '' }, b: [['R_2x1x', 0, 0, [['', ''], [['R_2x1x', 2, 0, 0, 'Show#null']]]]], n: 1, k: [] })
     expect(errors).toEqual(['timeout'])
   })
 
@@ -286,6 +286,81 @@ describe('resume', () => {
     setTimeout(() => ctrl.abort('enough'))
     expect(await text(stream)).toBe('')
     expect(errors).toEqual(['enough'])
+  })
+})
+
+describe('what the prerender had of a postponed boundary', () => {
+  const W = ({ children }: { children: ReactNode }) => <>{children}</>
+  /** What the browser has once each template has replaced the fallback of its boundary. */
+  function patched(html: string) {
+    for (let m; (m = /<template for="([^"]+)">(.*?)<\/template>/s.exec(html)); )
+      html = html.replace(m[0], '').replace(new RegExp(`<\\?start name="${m[1]}">.*?<\\?end>`, 's'), m[2])
+    return html
+  }
+  type Data = Record<string, Promise<ReactNode>>
+  it.each<[string, (d: Data) => ReactNode]>([
+    ['between texts', (d) => <p>a<Show of={d.x} />b</p>],
+    ['next to another place', (d) => <p><Show of={d.x} /><Show of={d.y} />c</p>],
+    ['inside of a component', (d) => <p>{'t'}<W><Show of={d.x} /></W>{'u'}</p>],
+    ['at the end of what is ready', (d) => <p>s<W><b>k</b><Show of={d.x} /></W>e</p>],
+    ['inside of an SVG element', (d) => <svg><g><Show of={d.x} /></g></svg>],
+    ['next to a boundary that waits too', (d) => <p>a<Show of={d.x} /><Suspense fallback="f">i<Show of={d.y} /></Suspense>z</p>],
+  ])('is the page that is rendered at once, with a place %s', async (_, content) => {
+    const App = ({ d }: { d: Data }) => <div><Suspense fallback="wait">{content(d)}</Suspense></div>
+    const ready = { x: Promise.resolve('X'), y: Promise.resolve('Y') }
+    const whole = await text((await prerender(<App d={ready} />)).prelude)
+    const { html, postponed } = await aborted(<App d={{ x: never, y: never }} />)
+    expect(postponed!.b![0][3]).not.toBe(null)
+    const rest = await text(await resume(<App d={ready} />, kept(postponed)))
+    expect(patched(html + rest)).toBe(whole)
+  })
+
+  it('keeps it through a resumeAndPrerender that is aborted too', async () => {
+    const rendered: string[] = []
+    const Log = ({ name, children }: { name: string; children?: ReactNode }) => (rendered.push(name), <>{children}</>)
+    let data: Data = { a: never, b: never }
+    const App = () => (
+      <div>
+        <Suspense fallback="wait">
+          <Log name="ready">r</Log>
+          <Log name="a">
+            <Show of={data.a} />
+          </Log>
+          <Log name="b">
+            <Show of={data.b} />
+          </Log>
+        </Suspense>
+      </div>
+    )
+    const first = await aborted(<App />)
+    data = { a: Promise.resolve('A'), b: never }
+    rendered.length = 0
+    const second = await aborted(<App />, {}, (children, options) => resumeAndPrerender(children, kept(first.postponed), options))
+    expect(second.html).toBe('')
+    expect([...new Set(rendered)]).toEqual(['a', 'b'])
+    data = { a: never, b: Promise.resolve('B') }
+    rendered.length = 0
+    expect(await text(await resume(<App />, kept(second.postponed)))).toBe('<template for="B:0"><!--$-->r<!-- -->A<!-- -->B<!--/$--></template>')
+    expect([...new Set(rendered)]).toEqual(['b'])
+  })
+
+  it('leaves the boundary to the client when resume does not get to a place in it', async () => {
+    let data: Data = { a: never }
+    let other = false
+    const App = () => (
+      <div>
+        <Suspense fallback="wait">
+          <p>{other ? <i>other</i> : <b><Show of={data.a} /></b>}</p>
+        </Suspense>
+      </div>
+    )
+    const { postponed } = await aborted(<App />)
+    other = true
+    const errors: string[] = []
+    // The element at the place is not what was there: as in React, it is not got to, and nothing is sent.
+    const rest = await text(await resume(<App />, kept(postponed), { onError: (e) => void errors.push((e as Error).message) }))
+    expect(rest).toBe('')
+    expect(errors).toEqual(["Couldn't find all resumable slots by key/index during replaying. The tree doesn't match so the client renders this boundary."])
   })
 })
 

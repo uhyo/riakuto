@@ -32,7 +32,7 @@ const client = await build({
   jsxImportSource: 'riakuto',
   alias,
 })
-const { render, makeGates } = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
+const { render, makeGates, prerendered, resumed } = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
 const values = { profile: 'Ada', posts: 'one,two', rows: 'r1,r2', meta: 'done' }
 /** The gates of the page that is being streamed. */
@@ -48,7 +48,21 @@ const server = createServer(async (req, res) => {
   const hydrated = req.url.startsWith('/hydrate') ? '/client.js' : undefined
   res.setHeader('content-type', 'text/html; charset=utf-8')
   res.write('<!doctype html>')
-  if (req.url.endsWith('ready')) {
+  if (req.url === '/prerendered') {
+    // The prelude of a prerender that was aborted before anything was ready, then what resume sends
+    // in another request once everything is: the prelude is a whole document, so its templates come
+    // after `</html>`, and the profile is finished from what the prerender had of it.
+    const ctrl = new AbortController()
+    const done = prerendered(makeGates(), ctrl.signal)
+    setTimeout(() => ctrl.abort())
+    const { prelude, postponed } = await done
+    let html = ''
+    for await (const chunk of prelude) html += new TextDecoder().decode(chunk)
+    const g = makeGates()
+    for (const k in g) g[k].open(values[k])
+    res.write(html)
+    Readable.fromWeb(await resumed(g, JSON.parse(JSON.stringify(postponed)))).pipe(res)
+  } else if (req.url.endsWith('ready')) {
     // The same page with nothing left to wait for: one chunk, no fallbacks, nothing to patch.
     const g = makeGates()
     for (const k in g) g[k].open(values[k])
@@ -112,6 +126,14 @@ try {
   strictEqual(ready.html.includes('<!--$--><b>Ada</b><div id="posts"><!--$--><p>one</p><p>two</p><!--/$--></div><!--/$-->'), true)
   deepStrictEqual(errors, [])
   console.log('browser stream test passed')
+
+  // --- Prerender and resume ----------------------------------------------------------------------
+  await page.goto(origin + '/prerendered')
+  const resumedDom = await page.evaluate(dom)
+  deepStrictEqual({ ...resumedDom, html: '' }, { html: '', instructions: 0, templates: 0, scripts: 0 })
+  strictEqual(resumedDom.html, ready.html)
+  deepStrictEqual(errors, [])
+  console.log('browser prerender test passed')
 
   // --- Hydration ---------------------------------------------------------------------------------
   // Every node that a script makes is recorded: hydration makes none (but a comment, to keep its place).

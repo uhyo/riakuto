@@ -42,7 +42,7 @@ interface Out {
    * For `resume`: a place in the content of a postponed boundary that the prerender had not got to,
    * which is all that is rendered of that content now. `[id, z]`, and whether it is rendered.
    */
-  y?: [id: string, z: number, done?: boolean]
+  y?: [id: string, z: number, kind: string, done?: boolean]
 }
 /** A Suspense boundary that is streamed. `s`: 0 waiting, 1 content ready, 2 failed. `n`: tasks left. */
 interface Boundary {
@@ -113,7 +113,10 @@ type Postponed = [id: string, z: number, n: number, s?: Skeleton | null]
  * What a prerender had of the content of a boundary that it postponed: HTML, with a place between
  * each two strings that it had not got to, `[id, z, a text is before it, a text follows it]`.
  */
-type Skeleton = [h: string[], w: [id: string, z: number, t: number, sep: number][]]
+type Skeleton = [h: string[], w: [id: string, z: number, t: number, sep: number, kind: string][]]
+/** What is at a place, which has to be the same when `resume` gets to it: the type and the key of an element. */
+const kindOf = (c: any): string =>
+  c && c.$$typeof === ELEMENT ? (typeof c.type === 'string' ? c.type : c.type?.displayName || c.type?.name || '?') + '#' + c.key : c && typeof c.then === 'function' ? 'then' : typeof c
 /** The stream that is rendering now. */
 let req: Request | null = null
 
@@ -476,9 +479,9 @@ function skeleton(r: Request, o: Out, was: Postponed, [hs, ws]: Skeleton, props:
   const b: Boundary = { id: was[2], s: 0, n: ws.length, sent: true, f: out(o.b), o: null!, k: [id, z] }
   b.o = out(b)
   let prev: Out | null = null
-  ws.forEach(([wid, wz, t, sep], i) => {
+  ws.forEach(([wid, wz, t, sep, kind], i) => {
     const x = out(b, !!t)
-    x.y = [wid, wz]
+    x.y = [wid, wz, kind]
     x.sep = !!sep
     if (!hs[i] && prev) x.a = prev
     b.o.p.push(hs[i], x)
@@ -493,9 +496,9 @@ function skeleton(r: Request, o: Out, was: Postponed, [hs, ws]: Skeleton, props:
   // Once the content is rendered again, each place should have been got to: when the tree is not
   // what was prerendered, the client renders the content.
   d.m = () => {
-    if (b.s || !b.o.p.some((x) => typeof x !== 'string' && 'p' in x && !x.y![2])) return
+    if (b.s || !b.o.p.some((x) => typeof x !== 'string' && 'p' in x && !x.y![3])) return
     b.s = 2
-    r.onError(Error('The tree that resume renders is not the one that was prerendered: the client renders this boundary.'), { componentStack: '' })
+    r.onError(Error("Couldn't find all resumable slots by key/index during replaying. The tree doesn't match so the client renders this boundary."), { componentStack: '' })
   }
   const up = trail
   const savedHead = head
@@ -571,8 +574,8 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
   const r = req
   if (r && replayed(r, o)) {
     const w = r.ry!.get(id + ',' + z)
-    if (w && !w.o.y![2]) {
-      w.o.y![2] = true
+    if (w && !w.o.y![3] && w.o.y![2] === kindOf(c)) {
+      w.o.y![3] = true
       if (w.b.s) return
       const savedHead = head
       const up = trail
@@ -759,7 +762,8 @@ function html(r: Request, o: Out): string {
 
 /**
  * The boundaries that the client gets as their fallback and whose content is not ready: those of a
- * prerender that `resume` sends. Once `html` has written `o`, as `[id, z, number]`.
+ * prerender that `resume` sends. Once `html` has written `o`, as `[id, z, number, what is ready of
+ * the content]`; that is null when a boundary in the content has a fallback that is not ready.
  */
 function postponed(r: Request, o: Out, found: Postponed[] = []): Postponed[] {
   for (const x of o.p)
@@ -778,7 +782,7 @@ function postponed(r: Request, o: Out, found: Postponed[] = []): Postponed[] {
 }
 
 /** Whether `x` is a place that is not rendered yet: a task that waits, or one that `resume` has not got to. */
-const notYet = (r: Request, x: Out) => (x.w && r.waits.has(x.w)) || (x.y && !x.y[2])
+const notYet = (r: Request, x: Out) => (x.w && r.waits.has(x.w)) || (x.y && !x.y[3])
 
 /**
  * Writes into `k` what is ready of `o`, and the places in it that are not. A boundary in it that is
@@ -791,8 +795,10 @@ function skel(r: Request, o: Out, k: Skeleton): boolean {
     if (typeof x === 'string') add(x)
     else if ('p' in x) {
       if (notYet(r, x)) {
-        const [id, z] = x.w ? [x.w.id, x.w.z] : x.y!
-        w.push([id, z, +x.t, +!!x.sep])
+        const [id, z, kind] = x.w ? [x.w.id, x.w.z, kindOf(x.w.c)] : x.y!
+        // A text right in front of it: a segment before it that is ready, and ends with a text.
+        const t = x.t || (!!h[h.length - 1] && !!x.a && !notYet(r, x.a) && endsWithText(x.a))
+        w.push([id, z, +t, +!!x.sep, kind])
         h.push('')
         continue
       }
@@ -1037,7 +1043,10 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     const tell = () => {
       for (const task of r.waits) {
         const b = task.o.b
-        if (!pre && b && (told.has(b) || (told.add(b), false))) continue
+        if (!pre && b) {
+          if (told.has(b)) continue
+          told.add(b)
+        }
         const c = task.c
         const at = c && c.$$typeof === ELEMENT ? { tag: +(typeof c.type === 'string'), type: c.type, parent: task.t } : task.t
         onError(reason, { componentStack: DEV && process.env.NODE_ENV !== 'production' ? componentStack(at, 1) : '' })
@@ -1088,8 +1097,11 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
 export interface PostponedState {
   /** The options of the prerender that `resume` renders with again. */
   o: Pick<RenderToReadableStreamOptions, 'identifierPrefix' | 'namespaceURI' | 'bootstrapScriptContent' | 'bootstrapScripts' | 'bootstrapModules' | 'importMap'>
-  /** The boundaries that were sent as their fallback, `[id, z, number, what was ready of the content]`. null: nothing was sent, not even the shell. */
-  b: Postponed[] | null
+  /**
+   * The boundaries that were sent as their fallback, `[id, z, number, what was ready of the content]`.
+   * null: nothing was sent, not even the shell.
+   */
+  b: [id: string, z: number, n: number, s?: [h: string[], w: [id: string, z: number, t: number, sep: number, kind: string][]] | null][] | null
   /** The number of the next boundary. */
   n: number
   /** The keys of what was sent for the head. */
