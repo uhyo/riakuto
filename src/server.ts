@@ -259,7 +259,7 @@ const VOID = /^(?:area|base|br|col|embed|hr|img|input|keygen|link|meta|param|sou
 const TAG = /^[a-zA-Z][\w:.-]*$/
 /** A name that cannot be written as an attribute. */
 const BAD_NAME = /[\s"'<>/=\0-\x1f\x7f]|^$/
-const SKIP = /^(?:children|key|ref|\$f|dangerouslySetInnerHTML|innerHTML|defaultValue|defaultChecked|suppress\w+Warning)$/
+const SKIP = /^(?:children|key|ref|dangerouslySetInnerHTML|innerHTML|defaultValue|defaultChecked|suppress\w+Warning)$/
 /** Attributes for which `true` and `false` are written out. `aria-*` and `data-*` are too. */
 const STRINGY = /^(?:contentEditable|draggable|spellCheck|value|autoReverse|externalResourcesRequired|focusable|preserveAlpha)$/
 // Names are written as given, which an HTML parser reads without regard to case. These are the
@@ -388,8 +388,7 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
     const raw = RAW[type] || 0
     const math = h.math || type === 'math'
     const pic = !!h.pic || type === 'picture' || type === 'noscript'
-    // On the client, a form is inside of two more fibers: the component that runs its action, and a context.
-    list(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw && math === h.math && pic === !!h.pic ? h : { svg: inSvg, sel, raw, math, pic }, id, type === 'form' ? z + 2 : z)
+    list(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw && math === h.math && pic === !!h.pic ? h : { svg: inSvg, sel, raw, math, pic }, id, z)
   }
   // An HTML parser drops a newline at the very start of these elements.
   if (/^(?:pre|listing|textarea)$/.test(type)) {

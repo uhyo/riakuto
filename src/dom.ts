@@ -10,6 +10,10 @@ import { queueTask } from './env.js'
  * `w`, when set (by the compat layer), turns a component type into the function to render.
  * `busy` tells whether a DOM event still has handlers to run, and `fl` (set by the reconciler)
  * renders synchronous updates in a microtask: see `fire`.
+ * `fa` (set by the reconciler) is what every `<form>` runs for a submit, after its own `onSubmit`.
+ * `fs` is set by form.ts, which is only in a bundle that uses `useFormStatus`, when that is first
+ * called. It is told each action that a form runs: the form, the data it sends, the action, and
+ * what the action returned.
  * `rs` (set by the server renderer) takes what a document needs once, see `acquire`, and returns
  * true, while the server is rendering. `api`: it is asked for by `preload` or the like, not rendered.
  * `pt` is set by portal.ts, which is only in a bundle that uses `createPortal`, when the first
@@ -31,6 +35,8 @@ export const S: {
   vt?: (container: any, finished: any, commit: () => void) => (() => void) | void
   busy: () => boolean
   fl?: () => void
+  fa?: (e: any) => void
+  fs?: (form: any, data: FormData, action: any, result: any) => void
 } = {
   busy: () => (open = open.filter(([e, k]) => e[k] && e.eventPhase)).length > 0,
 }
@@ -175,6 +181,7 @@ export function updateProps(node: any, old: any, next: any) {
   for (const k in old) if (!(k in next) && !LATE.includes(k)) setProp(node, k, null, old[k])
   for (const k in next) if (old[k] !== next[k] && !LATE.includes(k)) setProp(node, k, next[k], old[k])
   node._p = next
+  if (mount) submits(node)
   // Values go last, whatever the prop order: they depend on `type`, `min`, `max` and `multiple`.
   if (CONTROL.test(node.localName)) control(node, old, next, mount)
   else for (const k of LATE) if (old[k] !== next[k]) setProp(node, k, next[k], old[k])
@@ -236,6 +243,7 @@ export function hydrateProps(node: any, props: any) {
     if (typeof v === 'function' || (custom && v && typeof v === 'object' && k !== 'style' && !('__html' in v))) setProp(node, k, v, undefined)
   }
   node._p = props
+  submits(node)
   // As React does, it takes the checked state, and the text of a textarea that has one, as set,
   // so that a default that changes later does not change them. (What the user typed is kept.)
   if (node.localName === 'input') node.checked = node.checked
@@ -331,6 +339,18 @@ function proxyCapture(this: any, e: Event) {
   fire(this, e, e.type + '!', '_c')
 }
 
+/**
+ * A form that is new here listens for a submit, to run an action that is a function: its own, or
+ * that of the button that submits it. That goes after its `onSubmit`, which can prevent it, so it is
+ * in the slot that runs second (see `onChange` in `setProp`).
+ */
+const submits = (node: any) => {
+  if (node.localName === 'form') {
+    ;(node._l ||= {})['submit@'] = S.fa
+    node.addEventListener('submit', proxy)
+  }
+}
+
 /** The events that have had a handler: once there is a portal, portal.ts listens for each of them. */
 export const types = new Set<string>()
 /** Whether `n` has a handler for the event of this `id`. */
@@ -342,7 +362,7 @@ export const has = (n: any, id: string) => {
 function setProp(node: any, key: string, value: any, old: any) {
   const custom = node.localName.includes('-')
   // autoFocus is not written, as in React: the element is focused when it is mounted.
-  if (/^(children|key|ref|\$f|is|autoFocus)$|^suppress/.test(key)) return
+  if (/^(children|key|ref|is|autoFocus)$|^suppress/.test(key)) return
   if (key === 'style') {
     const s = node.style
     if (typeof value === 'string') s.cssText = value
@@ -378,7 +398,13 @@ function setProp(node: any, key: string, value: any, old: any) {
       types.add(name)
       S.pt?.(name)
     }
-  } else if (typeof value !== 'function' || custom) {
+  } else {
+    // A function is not written, as in React, apart from on a custom element, which gets it as a
+    // property: so the action of a form is not. The address that it takes the place of goes.
+    if (typeof value === 'function' && !custom) {
+      if (typeof old !== 'string') return
+      value = null
+    }
     const svg = node.ownerSVGElement !== undefined
     if (svg) {
       if (key === 'className') key = 'class'

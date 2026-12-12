@@ -12,7 +12,6 @@ import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, Er
 import { S, acquire, createNode, hoist, isResource, report, toHead, updateProps } from './dom.js'
 import { DEV_, queueTask, setImmediateNative, setTimeoutNative } from './env.js'
 import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender } from './dev.js'
-import { Form } from './form.js'
 import type {
   ActionDispatch,
   AnyActionArg,
@@ -473,7 +472,7 @@ const htmlAround = (f: Fiber) => {
 
 const tagOf = (type: any, props: any): number => {
   const t =
-    typeof type === 'string' ? ((type === 'form' && !props.$f) || isResource(type, props) ? T.Func : T.Host)
+    typeof type === 'string' ? (isResource(type, props) ? T.Func : T.Host)
     : typeof type === 'function' ? T.Func
     : type === Fragment || type === StrictMode || type === Profiler || type === VIEW_TRANSITION ? T.Frag
     : type === Suspense ? T.Susp
@@ -757,8 +756,7 @@ function begin(f: Fiber): Fiber | null {
       return null
     case T.Func: {
       let fn = type
-      if (fn === 'form') fn = Form
-      else if (typeof fn === 'string') fn = Resource
+      if (typeof fn === 'string') fn = Resource
       else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : fn._i(fn)
       // A class of compat calls what StrictMode calls twice itself, in the order of React.
       if (DEV && process.env.NODE_ENV !== 'production' && !S.w) noClassSupport(fn)
@@ -1736,6 +1734,32 @@ export function startTransition(fn: () => any) {
   }
 }
 
+/**
+ * What a `<form>` runs for a submit, after its own `onSubmit` (the DOM host has every form do so):
+ * the action that is a function, of the button that submits it or else its own. It is an action as
+ * `startTransition` takes one. Where `useFormStatus` is used, form.ts is told about it (`S.fs`).
+ */
+const submit = (e: any) => {
+  const form = e.currentTarget
+  const by = e.submitter
+  let action = by?._p?.formAction
+  if (typeof action !== 'function') action = form._p.action
+  if (e.defaultPrevented || typeof action !== 'function') return
+  e.preventDefault()
+  const data = new FormData(form, by)
+  startTransition(async () => {
+    const r = action(data)
+    if (S.fs) S.fs(form, data, action, r)
+    await r
+    form.reset()
+  })
+}
+
+/** For `useFormStatus`: the DOM node of the closest `<form>` above the component that is rendered. */
+export const formOf = () => {
+  for (let p = rendering!.parent_; p; p = p.parent_) if (p.type_ === 'form') return p.node_
+}
+
 export function useTransition(): [boolean, TransitionStartFunction] {
   if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useTransition', 3)
   // isPending is an optimistic update: true right away, reverted when the transition commits.
@@ -1803,6 +1827,7 @@ export function useActionState(action: any, initial: any, _permalink?: string): 
 export const makeRoot = (container: any, o: RootOptions = {}, h?: Hydration): PublicRoot => {
   // Only client roots need to schedule work. Keep the renderer out of server bundles.
   S.fl = micro
+  S.fa = submit
   const cur = mk(T.Root, null, null)
   const root: Root = { c: container, cur_: cur, el_: null, pending_: 0, suspended_: 0, pinged_: 0, h, o }
   cur.node_ = root

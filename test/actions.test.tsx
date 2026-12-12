@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { act, ErrorBoundary, startTransition, useActionState, useFormStatus, useOptimistic, useState, useTransition } from 'riakuto'
-import { deferred, mount, tick } from './util'
+import { click, deferred, mount, tick } from './util'
 
 test('async transition: isPending stays true and state is held until the action finishes', async () => {
   const d = deferred()
@@ -109,6 +109,62 @@ test('form actions, useFormStatus and formAction', async () => {
   await act(() => d.resolve())
   expect(c.querySelector('span')!.textContent).toBe('idle')
   expect(input.value).toBe('x')
+})
+
+test('a form is idle again when its action fails, and runs the next one', async () => {
+  const reported: string[] = []
+  const onError = (e: ErrorEvent) => {
+    reported.push(e.message)
+    e.preventDefault()
+  }
+  window.addEventListener('error', onError)
+  const error = vi.spyOn(console, 'error').mockImplementation((e) => void reported.push(String(e)))
+  try {
+    const gates = [deferred(), deferred()]
+    let calls = 0
+    function Status() {
+      return <span>{useFormStatus().pending ? 'pending' : 'idle'}</span>
+    }
+    const { c } = await mount(
+      <form action={() => gates[calls++].promise}>
+        <Status />
+        <button>go</button>
+      </form>,
+    )
+    await click(c.querySelector('button'))
+    expect(c.querySelector('span')!.textContent).toBe('pending')
+    await act(() => gates[0].reject(new Error('failed')))
+    expect(c.querySelector('span')!.textContent).toBe('idle')
+    expect(reported.join()).toContain('failed')
+    await click(c.querySelector('button'))
+    expect(c.querySelector('span')!.textContent).toBe('pending')
+    await act(() => gates[1].resolve())
+    expect(c.querySelector('span')!.textContent).toBe('idle')
+    expect(calls).toBe(2)
+  } finally {
+    window.removeEventListener('error', onError)
+    error.mockRestore()
+  }
+})
+
+test('a form outside of which useFormStatus is called tells nothing, and one without a function runs none', async () => {
+  const sent: string[] = []
+  function Status() {
+    return <span>{useFormStatus().pending ? 'pending' : 'idle'}</span>
+  }
+  const { c } = await mount(
+    <div>
+      <Status />
+      <form action="/go" onSubmit={(e) => { sent.push('submit'); e.preventDefault() }}>
+        <Status />
+        <button>go</button>
+      </form>
+    </div>,
+  )
+  await click(c.querySelector('button'))
+  expect(sent).toEqual(['submit'])
+  expect([...c.querySelectorAll('span')].map((s) => s.textContent)).toEqual(['idle', 'idle'])
+  expect(c.querySelector('form')!.getAttribute('action')).toBe('/go')
 })
 
 test('useActionState as a form action', async () => {
