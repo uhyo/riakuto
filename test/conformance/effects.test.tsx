@@ -186,6 +186,44 @@ describe('effect timing', () => {
     expect(seen).toEqual([1, 2])
   })
 
+  it('runs no effects after a render whose state ends up the same', async () => {
+    const seen: string[] = []
+    let set!: (n: number) => void
+    function App() {
+      const [n, s] = useState(0)
+      set = s
+      seen.push('render')
+      useEffect(() => {
+        seen.push('effect')
+        return () => void seen.push('effect cleanup')
+      })
+      useLayoutEffect(() => {
+        seen.push('layout')
+        return () => void seen.push('layout cleanup')
+      })
+      useInsertionEffect(() => {
+        seen.push('insertion')
+        return () => void seen.push('insertion cleanup')
+      })
+      return <p>{n}</p>
+    }
+    const { c, root } = await mount(<App />)
+    seen.length = 0
+    await act(async () => {
+      set(1)
+      set(0)
+    })
+    expect(seen).toEqual(['render'])
+    expect(c.textContent).toBe('0')
+    seen.length = 0
+    // The effects of the committed render are still the ones that are cleaned up.
+    await act(async () => set(2))
+    expect(seen).toEqual(['render', 'insertion cleanup', 'insertion', 'layout cleanup', 'layout', 'effect cleanup', 'effect'])
+    seen.length = 0
+    await act(async () => root.unmount())
+    expect(seen.sort()).toEqual(['effect cleanup', 'insertion cleanup', 'layout cleanup'])
+  })
+
   it('click handlers see effects of the previous click', async () => {
     const seen: number[] = []
     function App() {

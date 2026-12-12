@@ -736,8 +736,11 @@ function begin(f: Fiber): Fiber | null {
       const w = S.w ? S.w(fn) : fn
       kids = renderWithHooks(f, w, props, w !== fn)
       if (cur && cur.props === props && !changed) {
-        // Nothing this component depends on changed: keep its children as they are.
+        // Nothing this component depends on changed: keep its children as they are, and its
+        // effects (as in React, none of them runs).
         cur.lanes &= ~subLanes
+        f.fx = cur.fx
+        f.flags &= ~(F.Layout | F.Passive)
         cloneChildren(f)
         return f.child
       }
