@@ -761,3 +761,18 @@ asks it for the nodes of the server's markup, through the `Hydration` interface 
 (`<ViewTransition>`: it is given the commits that are not urgent, and makes them in a view transition), `src/types.ts` (public types of the
 core API), `src/dom-types.ts` (JSX elements, attributes and events), `src/compat/` (the React aliases
 and the class component shim).
+
+### Releasing
+
+`.github/workflows/release.yml` publishes to npm when a tag `v<version>` is pushed. To release:
+
+1. Rename the `## Unreleased` section of `CHANGELOG.md` to the version and its date (`## 0.1.0 - 2027-01-15`).
+2. Run `npm version 0.1.0`, which commits the version and tags it `v0.1.0`, then push the commit and the tag
+   (`git push --follow-tags`).
+
+The workflow checks that the tag, `package.json` and `CHANGELOG.md` agree (`scripts/release-check.mjs`), runs the
+checks that CI runs, publishes (a version like `0.1.0-beta.1` goes to npm's `next` tag) and makes a GitHub release
+with the version's changelog section. It publishes with provenance, by npm's trusted publishing: the package's
+settings on npmjs.com name this repository, `release.yml` and the environment `npm`, and no token is kept. npm can
+set that up only for a package that it already has, so the first version is published with an npm token in the
+repository's secret `NPM_TOKEN`; once it is out, set up trusted publishing and delete the secret.
