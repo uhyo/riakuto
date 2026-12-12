@@ -157,9 +157,6 @@ export async function run(lib: Lib, p: Program, { mode, clicks = false, edits = 
         }
         ;(step.settled ??= []).push({ dom: dom(), log: log.splice(0) })
       }
-      // Known (sibling-prerender-rounds): what was waited on can take riakuto more rounds than React (React starts the
-      // siblings of what suspends, so their promises are made in the same round). Only the end of it is compared.
-      if (step.settled && !includeKnown) step.settled = [{ dom: step.settled.at(-1)!.dom, log: step.settled.flatMap((x) => x.log) }]
       const all = () => [...c.querySelectorAll('*'), ...pc.querySelectorAll('*')]
       if (clicks && !step.error) {
         step.clicks = []
@@ -193,8 +190,7 @@ export async function run(lib: Lib, p: Program, { mode, clicks = false, edits = 
       trace.steps.push(step)
       if (step.error) break
     }
-    // Known (recoverable-error-twice): see known.ts. Only whether there was one is compared.
-    if (mode === 'hydrate') trace.recoverable = includeKnown ? recoverable : Math.min(recoverable, 1)
+    if (mode === 'hydrate') trace.recoverable = recoverable
     try {
       await lib.act(async () => root?.unmount())
     } catch (e) {

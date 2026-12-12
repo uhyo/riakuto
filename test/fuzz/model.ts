@@ -307,8 +307,7 @@ function componentsOf(lib: Lib) {
     componentDidMount() {
       const self = this as any
       log.push(`S${self.props.p} didMount ${self.state.n}:${self.state.d}`)
-      // Known (setstate-callback-on-mount): see known.ts.
-      if (self.state.n === 0) self.setState({ n: 1 }, includeKnown ? () => log.push(`S${self.props.p} mounted cb ${self.state.n}`) : undefined)
+      if (self.state.n === 0) self.setState({ n: 1 }, () => log.push(`S${self.props.p} mounted cb ${self.state.n}`))
     }
     componentDidUpdate(_: any, __: any, snap: string) {
       const self = this as any

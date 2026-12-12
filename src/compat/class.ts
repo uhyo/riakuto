@@ -27,7 +27,11 @@ const inc = (x: number) => x + 1
 const Caught = ({ i, e, r, C, s }: any) => {
   // The boundary was just asked to retry and its content failed again: let the error go up.
   if (i._rs) throw e
+  const seen = useRef<any>(Caught)
   useLayoutEffect(() => {
+    // Once for an error: not again when a StrictMode or an <Activity> runs the effect again.
+    if (seen.current === e) return
+    seen.current = e
     withSync(() => {
       i._r = r
       if (C.getDerivedStateFromError) i.setState(C.getDerivedStateFromError(e))
@@ -91,6 +95,8 @@ function make(C: any) {
     )
     inst._d = dispatch
     inst._f = force
+    // The callbacks of the updates that this render applies: those queued before it.
+    const queued = inst._cb.length
     let forced = false
     useMemo(() => {
       forced = true
@@ -193,9 +199,7 @@ function make(C: any) {
       }
     }, [])
     useLayoutEffect(() => {
-      const callbacks = inst._cb
-      inst._cb = []
-      for (const cb of callbacks) cb.call(inst)
+      for (const cb of inst._cb.splice(0, queued)) cb.call(inst)
     })
     useImperativeHandle(all.ref, () => inst, [])
     return out

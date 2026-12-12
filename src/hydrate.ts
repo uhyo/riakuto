@@ -113,7 +113,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
    * the client.
    */
   let errors: Error[] = []
-  let gaveUp = 0
+  let gaveUp = new Set<any>()
   /** The message about the markup that did not match, until the render that it threw away is rendered again. */
   let last: any
   /** The boundaries whose content the client renders, as its markup did not match. */
@@ -179,7 +179,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       resume = away = null
       stale = []
       errors = []
-      gaveUp = 0
+      gaveUp.clear()
     },
     miss,
     hydrating(f) {
@@ -225,6 +225,22 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
     },
     restore(f) {
       ;[on, at, stale.length, resume] = marks.get(f)!
+    },
+    caught(f) {
+      let end = at
+      self.restore(f)
+      if (!on) return
+      // An error boundary caught what its content threw, which is not what was hydrated: what the
+      // content took of the server's markup goes, with the boundaries that the server left to the
+      // client in there, and the boundary renders what it shows instead, as React does.
+      const p = at && at.parentNode
+      for (let n = end; n && n.parentNode !== p; n = n.parentNode) end = n.parentNode && n.parentNode.nextSibling
+      for (; at && at !== end; at = at.nextSibling) {
+        stale.push(at)
+        for (const s of gaveUp) if (at.contains(s)) gaveUp.delete(s)
+      }
+      on = false
+      resume = f
     },
     off(f, node) {
       if (node) {
@@ -297,7 +313,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       // markup, `miss` throws.)
       if (s) stale.push(...r)
       else miss(0, 0, 'Suspense')
-      if (k === '$!') gaveUp++
+      if (k === '$!') gaveUp.add(s)
       on = false
       if (m[0]) resume = f
       return 1
@@ -343,10 +359,10 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       if (tell) {
         const info = { componentStack: '' }
         for (const e of errors) tell(e, info)
-        while (gaveUp--) tell(Error(GAVE_UP), info)
+        gaveUp.forEach(() => tell(Error(GAVE_UP), info))
       } else if (DEV && process.env.NODE_ENV !== 'production') errors.forEach((e) => warn(e.message))
       errors = []
-      gaveUp = 0
+      gaveUp.clear()
     },
     // Where the component is in the tree, which is the same on the server whatever is rendered
     // first: the index of each fiber on the way down from the root. One that is not 0 is written
