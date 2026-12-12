@@ -654,6 +654,15 @@ Chromium over HTTP, one Suspense boundary at a time, and checks the document in 
 must be the one that the browser builds from the same page sent complete. Last, the page gets a script that
 hydrates it, while it is streaming and after it has loaded: the client has to take over every node, and build none.
 
+`npm run test:fuzz` runs the differential fuzzer of `test/fuzz`, outside `npm test`. It loads React and
+riakuto/compat side by side, generates random trees of elements with [fast-check](https://fast-check.dev/) (keyed
+lists that move, insert and remove items, components that change type, props and styles that change, effects,
+lifecycles, context, `memo`, form controls) and renders each one step after step on both. The DOM after each step,
+with the identity of every node, the order of effects, refs and lifecycles, the click handlers that run, and for
+server rendering the HTML and what hydration does with it must be the same. A difference is shrunk to a small
+program, printed as JSX. Differences that are already known are listed in `test/fuzz/known.ts`, and are not
+generated unless `FUZZ_KNOWN=1`; `FUZZ_RUNS`, `FUZZ_SEED`, `FUZZ_STEPS` and `FUZZ_DEPTH` tune a run.
+
 Types are tested by `npm run typecheck`, in `test/types`:
 
 - `api.tsx`, `jsx.tsx`, `custom-elements.tsx`: assertions about riakuto's own types, with `@ts-expect-error` for
