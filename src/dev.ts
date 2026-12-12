@@ -179,6 +179,18 @@ export const updateInRender = (target: FiberLike, rendering: FiberLike) => {
   )
 }
 
+/**
+ * Without compat's class support (`S.w` in dom.ts), a class cannot be called: say how to load it,
+ * instead of failing to call `fn`.
+ */
+export const noClassSupport = (fn: any) => {
+  if (fn.prototype && fn.prototype.isReactComponent)
+    throw Error(
+      `${fn.displayName || fn.name || 'A component'} is a class component, but class support is not loaded. ` +
+        "Extend Component or PureComponent from the same 'react' as the app, or import 'riakuto/compat/external-classes' once before rendering.",
+    )
+}
+
 // ---------------------------------------------------------------------------------------------
 // Props
 // ---------------------------------------------------------------------------------------------

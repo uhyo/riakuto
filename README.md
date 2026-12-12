@@ -603,7 +603,8 @@ import 'riakuto/compat/external-classes'
 ```
 
 This enables recognition of classes marked with `isReactComponent`. Classes that use another React
-copy's updater may still fail to apply `setState` or `forceUpdate`.
+copy's updater may still fail to apply `setState` or `forceUpdate`. A class that gets neither makes a
+development build throw an error that names the class and this module.
 
 ### Server rendering
 
@@ -655,6 +656,7 @@ npm run typecheck   # also runs the type tests (see below)
 npm run build       # emits dist/
 npm run size:check  # builds dist/ and checks gzip budgets
 npm run smoke       # bundles an app against dist/ with react aliased to riakuto/compat
+npm run test:dist   # builds dist/ and runs the compat suites on it
 npm run test:browser  # real clicks, typing and a streamed page in Chromium (once: npx playwright install chromium)
 ```
 
@@ -666,7 +668,8 @@ The server counter has a looser budget to catch accidental inclusion of the clie
 
 The package build uses `scripts/mangle.mjs` to shorten private Fiber fields marked with a trailing
 underscore. Keep the mapping consistent across all modules that read them. Public properties and
-application code are outside this transformation.
+application code are outside this transformation. `npm run test:dist` runs the compat suites on the
+built package, so a field that the mapping misses or makes collide shows up there.
 
 ### Tests
 

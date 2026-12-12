@@ -22,6 +22,7 @@ import {
   useSyncExternalStore,
   useTransition,
 } from 'riakuto'
+import { renderToString } from 'riakuto/server'
 import { mount } from './util'
 
 let errors: string[] = []
@@ -176,4 +177,26 @@ test('the same in a development build warns about all of it', async () => {
     'In HTML, <div> cannot be a descendant of',
     'riakuto has detected a change in the ord',
   ])
+})
+
+test('a class without the class support of compat says how to load it', async () => {
+  // As a class from outside the `react` alias would be: compat's Component was never imported.
+  const Outside: any = class Outside {
+    props: any
+    constructor(props: any) {
+      this.props = props
+    }
+    render() {
+      return null
+    }
+  }
+  Outside.prototype.isReactComponent = {}
+  const caught: string[] = []
+  const c = document.createElement('div')
+  const root = createRoot(c, { onUncaughtError: (e: any) => void caught.push(e.message) })
+  await act(() => root.render(<Outside />))
+  expect(caught).toEqual([
+    "Outside is a class component, but class support is not loaded. Extend Component or PureComponent from the same 'react' as the app, or import 'riakuto/compat/external-classes' once before rendering.",
+  ])
+  expect(() => renderToString(<Outside />)).toThrow('Outside is a class component, but class support is not loaded.')
 })
