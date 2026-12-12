@@ -660,6 +660,23 @@ npm run test:dist   # builds dist/, loads it in Node and runs the compat suites 
 npm run test:browser  # real clicks, typing and a streamed page in Chromium (once: npx playwright install chromium)
 ```
 
+### Documentation site
+
+`site/` is the documentation site and its playground, built with riakuto itself. Its pages are this README,
+split at its `##` headings (`site/scripts/pages.mjs` says which heading goes to which page, and the build fails on
+a heading that no page lists), rendered to HTML by riakuto's `renderToString` at build time. The playground's
+editor is a riakuto app that hydrates the page; it compiles the program in the browser with
+[Sucrase](https://github.com/alangpierce/sucrase) and runs it in a sandboxed iframe that loads `dist/` as it is,
+through an import map (`react` and `react-dom` go to `riakuto/compat`).
+
+```sh
+cd site
+npm ci
+npm run build     # builds dist/, then the site into site/out (SITE_BASE=/riakuto/ for a project page)
+npm run preview   # serves site/out
+npm test          # checks the links, then the playground in Chromium (SKIP_BROWSER=1 for the links only)
+```
+
 ### Bundle size
 
 `npm run size` builds the package and measures production ESM bundles with esbuild. Alongside the full

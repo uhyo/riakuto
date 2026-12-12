@@ -34,3 +34,8 @@ jobs:
       - run: npm run test:browser
       # The conformance and ecosystem suites again, in Chromium instead of jsdom, on both React and riakuto/compat.
       - run: npm run test:chromium
+      # The documentation site: built from this README and dist/, then its links and its playground checked in Chromium.
+      - run: npm ci
+        working-directory: site
+      - run: npm run typecheck && npm run build:site && npm test
+        working-directory: site
