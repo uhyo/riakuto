@@ -153,7 +153,7 @@ test('the server tells onError where an error was thrown, now or later', async (
   ])
 })
 
-test('the server tells where the error that fails the shell was thrown, and nothing for an abort', async () => {
+test('the server tells where the error that fails the shell was thrown, and where an abort found what was waiting', async () => {
   const stacks: (string | null | undefined)[] = []
   const onError = (_e: unknown, info: ErrorInfo) => void stacks.push(info.componentStack)
   await expect(renderToReadableStream(<ul><Throw msg="shell" /></ul>, { onError })).rejects.toThrow('shell')
@@ -165,7 +165,7 @@ test('the server tells where the error that fails the shell was thrown, and noth
   abort.abort(new Error('aborted'))
   await expect(promise).rejects.toThrow('aborted')
   await tick()
-  expect(stacks).toEqual(['\n    at Throw\n    at ul', '\n    at Throw\n    at q\n    at Outer', ''])
+  expect(stacks).toEqual(['\n    at Throw\n    at ul', '\n    at Throw\n    at q\n    at Outer', '\n    at Pass'])
 })
 
 test('a production build has no component stacks', async () => {

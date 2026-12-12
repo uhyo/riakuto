@@ -77,6 +77,8 @@ interface Request {
   prefix: string
   /** Tasks whose promise has settled. */
   pinged: Task[]
+  /** Tasks that have not been run yet: what an abort tells `onError` about. */
+  waits: Set<Task>
   /** Boundaries that became ready after their fallback was sent. */
   q: Boundary[]
   /** 0 rendering the shell, 1 streaming, 2 ended: finished, failed or aborted. */
@@ -393,6 +395,7 @@ function defer(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: num
   const task: Task = { f: node, c, parent, h, o: out(o.b, o.t), id, z, t: trail && c.$$typeof === ELEMENT ? trail.parent : trail }
   task.o.a = segmentBefore(o)
   hole(o, task.o)
+  r.waits.add(task)
   if (o.b) o.b.n++
   else r.n++
   const ping = () => {
@@ -818,6 +821,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     ids: 0,
     prefix: identifierPrefix + 'B:',
     pinged: [],
+    waits: new Set(),
     q: [],
     s: 0,
     c: newHead(),
@@ -835,6 +839,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
       const up = trail
       r.pinged = []
       for (const task of tasks) {
+        r.waits.delete(task)
         const b = task.o.b
         // Nothing waits for it when the boundary has failed, or when the render has ended.
         if (r.s > 1 || (b && b.s)) continue
@@ -884,17 +889,33 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
 
   const abort = () => {
     const reason = signal!.reason
-    // Nothing was thrown: there is no place to tell.
-    const info = { componentStack: '' }
+    // As in React, `onError` is told once for each task that is still waiting, with where it is:
+    // a prerender keeps each of them for `resume`; otherwise a boundary is left to the client
+    // once, whatever is still waiting in it.
+    const told = new Set<Boundary>()
+    const tell = () => {
+      for (const task of r.waits) {
+        const b = task.o.b
+        if (!pre && b && (told.has(b) || (told.add(b), false))) continue
+        const c = task.c
+        const at = c && c.$$typeof === ELEMENT ? { tag: +(typeof c.type === 'string'), type: c.type, parent: task.t } : task.t
+        onError(reason, { componentStack: DEV && process.env.NODE_ENV !== 'production' ? componentStack(at, 1) : '' })
+      }
+      r.waits.clear()
+    }
     // A prerender keeps everything that is not ready for `resume`, the shell too.
     if (!r.s && pre) {
       r.s = 2
-      onError(reason, info)
+      tell()
       finish(false)
-    } else if (!r.s) r.fatal(reason, info)
-    else if (r.s === 1) {
+    } else if (!r.s) {
+      tell()
       r.s = 2
-      onError(reason, info)
+      over = true
+      failed(reason)
+    } else if (r.s === 1) {
+      r.s = 2
+      tell()
       settle()
     }
   }
