@@ -1,7 +1,8 @@
 // The conformance and ecosystem suites of vitest.config.ts, run in Chromium with Vitest's browser
 // mode instead of jsdom: `npm run test:compat-browser`. Needs a browser: `npx playwright install chromium`.
-import { defineConfig, type TestProjectInlineConfiguration } from 'vitest/config'
+import { defineConfig, type Plugin, type TestProjectInlineConfiguration } from 'vitest/config'
 import { playwright } from '@vitest/browser-playwright'
+import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import base from './vitest.config.ts'
 
@@ -21,6 +22,25 @@ const keepAliasesOut = (aliases: { find: RegExp; replacement: string }[]) => ({
   },
 })
 
+// The stylesheets that the tests render, like `a.css` or `/s.css`, are not files, so each would fail
+// to load. React (react-dom) makes a promise for each stylesheet it puts into the head and rejects it
+// when the stylesheet fails to load, and nothing waits on that promise outside a commit that
+// suspends: the failure became an unhandled rejection, which fails the run. It came only when the
+// server's 404 arrived before the next test emptied the head (removing the link cancels the load),
+// hence a failure in a run now and then. Here each of them is an empty stylesheet, as it would be a
+// real one in an app, so none fails to load.
+const emptyStylesheets = (): Plugin => ({
+  name: 'empty-stylesheets',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      const path = (req.url ?? '').split('?')[0]
+      if (!/^\/[\w.-]+\.css$/.test(path) || existsSync(root + path.slice(1))) return next()
+      res.setHeader('Content-Type', 'text/css')
+      res.end('')
+    })
+  },
+})
+
 const browser = () => ({
   enabled: true,
   headless: true,
@@ -35,6 +55,7 @@ const projects = (base.test!.projects as TestProjectInlineConfiguration[])
     const aliases = (p.resolve?.alias ?? []) as { find: RegExp; replacement: string }[]
     return {
       ...p,
+      plugins: [...(p.plugins ?? []), emptyStylesheets()],
       optimizeDeps: {
         rolldownOptions: {
           plugins: aliases.length ? [keepAliasesOut(aliases)] : [],
