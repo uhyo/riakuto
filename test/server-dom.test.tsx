@@ -11,7 +11,8 @@ function describeNode(n: Node): unknown {
   const el = n as HTMLElement & { value?: unknown; checked?: boolean; selected?: boolean }
   // The client selects options and mutes media through the property, without an attribute. (A
   // browser takes the initial state of both from the attribute; jsdom does so for options only.)
-  const attrs = [...el.attributes].filter((a) => !/^(style|selected|muted)$/.test(a.name)).map((a) => `${a.name}=${a.value}`).sort()
+  // As in React, it does not write autofocus either: it focuses the element when it mounts it.
+  const attrs = [...el.attributes].filter((a) => !/^(style|selected|muted|autofocus)$/.test(a.name)).map((a) => `${a.name}=${a.value}`).sort()
   const kids: unknown[] = []
   for (const c of el.tagName === 'TEMPLATE' ? [] : el.childNodes) {
     if (c.nodeType === 8) continue

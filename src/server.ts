@@ -8,7 +8,7 @@
 // Suspense boundary is `<!--$-->content<!--/$-->`, and one whose content could not be rendered is
 // `<!--$!--><template></template>fallback<!--/$-->`, which tells the client to render the content.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity } from './element'
-import { NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps } from './dom'
+import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps } from './dom'
 import { readThenable, serverRender, serverScope, type Fiber } from './core'
 import { DEV } from './env'
 import { componentStack } from './dev'
@@ -144,12 +144,14 @@ interface Head {
   s: Map<string, { l: string; h: string[]; c: Out }>
   /** Where it is written, when a `<head>` is rendered. */
   o?: Out
+  /** How many images are preloaded with a high priority. */
+  i: number
 }
 /** What collects for the head now. */
 let head: Head | null = null
 /** How many fallbacks are being rendered, one inside the other: their titles, metas and links are not written. (Those of content that turns out not to be ready are, as in React.) */
 let fallbacks = 0
-const newHead = (): Head => ({ k: new Set(), b: ['', '', '', '', '', ''], s: new Map(), f: out(null), e: out(null) })
+const newHead = (): Head => ({ k: new Set(), b: ['', '', '', '', '', ''], s: new Map(), f: out(null), e: out(null), i: 0 })
 /** The HTML of what is collected, which is then collected anew. */
 const headHtml = (c: Head, r: Request | null) => {
   const sheets = [...c.s].map(([p, g]) => g.l + (g.h.length ? '<style data-precedence="' + escape(p) + '" data-href="' + escape(g.h.join(' ')) + '">' + g.c.h + '</style>' : ''))
@@ -163,8 +165,11 @@ const headHtml = (c: Head, r: Request | null) => {
 const LINK_ORDER = ['as', 'data-precedence', 'crossOrigin', 'integrity', 'nonce', 'type', 'fetchPriority', 'referrerPolicy', 'imageSrcSet', 'imageSizes', 'media']
 const SCRIPT_ORDER = ['crossOrigin', 'integrity', 'fetchPriority', 'nonce']
 
-/** A resource that is rendered, or with `api`, that `preload` and the like ask for. */
-const collect = (S.rs = (type: string, props: any, api?: any) => {
+/**
+ * A resource that is rendered, or with `api`, that `preload` and the like ask for. `img`: the
+ * preload of an image that is rendered, which has a high priority when it is one of the first ten.
+ */
+const collect = (S.rs = (type: string, props: any, api?: any, img?: any) => {
   const c = head
   const key = resourceKey(type, props)
   if (!c || c.k.has(key)) return !!c
@@ -188,7 +193,7 @@ const collect = (S.rs = (type: string, props: any, api?: any) => {
   }
   host(o, type, p, null, ROOT, '', 0)
   if (precedence != null) c.s.get(precedence)!.l = o.h
-  else c.b[type === 'script' ? 4 : /^(dns|preco)/.test(rel) ? 0 : as === 'font' ? 1 : as === 'image' && props.fetchPriority === 'high' ? 2 : 5] += o.h
+  else c.b[type === 'script' ? 4 : /^(dns|preco)/.test(rel) ? 0 : as === 'font' ? 1 : as === 'image' && (props.fetchPriority === 'high' || (img && c.i < 10)) ? (c.i++, 2) : 5] += o.h
   return true
 })
 /** Renders `fallback`, whose titles, metas and links are not for the head. */
@@ -227,6 +232,8 @@ interface Host {
   sel: string[] | null
   raw: number
   math: boolean
+  /** In a `<picture>` or a `<noscript>`, where an image is not preloaded. */
+  pic?: boolean
 }
 /**
  * Elements whose content is text only, so that a comment between two texts would be shown as text.
@@ -250,9 +257,6 @@ const TAG = /^[a-zA-Z][\w:.-]*$/
 /** A name that cannot be written as an attribute. */
 const BAD_NAME = /[\s"'<>/=\0-\x1f\x7f]|^$/
 const SKIP = /^(?:children|key|ref|\$f|dangerouslySetInnerHTML|innerHTML|defaultValue|defaultChecked|suppress\w+Warning)$/
-/** Present or absent, depending on whether the value is truthy. */
-const BOOLEAN =
-  /^(?:allowFullScreen|async|autoFocus|autoPlay|checked|controls|default|defer|disabled|disablePictureInPicture|disableRemotePlayback|formNoValidate|hidden|inert|itemScope|loop|multiple|muted|noModule|noValidate|open|playsInline|readOnly|required|reversed|scoped|seamless|selected)$/
 /** Attributes for which `true` and `false` are written out. `aria-*` and `data-*` are too. */
 const STRINGY = /^(?:contentEditable|draggable|spellCheck|value|autoReverse|externalResourcesRequired|focusable|preserveAlpha)$/
 // Names are written as given, which an HTML parser reads without regard to case. These are the
@@ -296,13 +300,24 @@ function attr(k: string, v: any, svg: boolean, custom: boolean): string {
     if (k !== 'hidden' || t !== 'string') v = '' // hidden="until-found"
   } else if (t === 'boolean') {
     if (STRINGY.test(k) || k[4] === '-') v = '' + v
-    else if (!v) return ''
+    // As in React, an attribute that it does not know as a boolean one is left out.
+    else if (!v || !(custom || /^(?:capture|download)$/.test(k))) return ''
     else v = ''
   } else if (custom && t === 'object') return '' // a property of the element, which the client sets
   const name =
     (!custom || k === 'className' ? ALIAS.get(k) : '') ||
     (svg ? (SVG_KEBAB.test(k) ? k.replace(/[A-Z0-9]/g, '-$&').toLowerCase() : k.replace(/^(xlink|xmlns|xml)([A-Z])/, (_, p, c) => p + ':' + c.toLowerCase())) : k)
   return ' ' + name + '="' + escape('' + v) + '"'
+}
+
+/** As React does, an image that is not lazy is preloaded from the head, unless its address is in it (`data:`) or it is of a low priority. */
+const preloadImage = ({ src, srcSet, sizes, loading, crossOrigin: x, integrity, type, fetchPriority, referrerPolicy }: any) => {
+  const ok = (a: any) => a == null || (typeof a === 'string' && !/^data:/i.test(a))
+  if (loading !== 'lazy' && (src || srcSet) && ok(src) && ok(srcSet) && fetchPriority !== 'low') {
+    const crossOrigin = typeof x === 'string' ? (x === 'use-credentials' ? x : '') : undefined
+    const imageSizes = typeof sizes === 'string' ? sizes : undefined
+    collect('link', { rel: 'preload', as: 'image', href: srcSet ? undefined : src, imageSrcSet: srcSet, imageSizes, crossOrigin, integrity, type, fetchPriority, referrerPolicy }, 0, 1)
+  }
 }
 
 /** The text that is the value of an option without a `value`. */
@@ -341,6 +356,7 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
     if (!(control && k === 'value') && !(input && k === 'checked') && !(option && k === 'selected') && !(acts && (type === 'form' ? FORM_HOW : SUBMIT_HOW).test(k)))
       html += attr(k, props[k], svg, custom)
   if (acts) html += attr(action, "javascript:throw new Error('React form unexpectedly submitted.')", false, false)
+  if (type === 'img' && !h.pic) preloadImage(props)
   if (input) {
     if (props.checked ?? props.defaultChecked) html += ' checked=""'
     html += attr('value', value, false, false)
@@ -368,8 +384,9 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
     const inSvg = svg && type !== 'foreignObject'
     const raw = RAW[type] || 0
     const math = h.math || type === 'math'
+    const pic = !!h.pic || type === 'picture' || type === 'noscript'
     // On the client, a form is inside of two more fibers: the component that runs its action, and a context.
-    list(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw && math === h.math ? h : { svg: inSvg, sel, raw, math }, id, type === 'form' ? z + 2 : z)
+    list(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw && math === h.math && pic === !!h.pic ? h : { svg: inSvg, sel, raw, math, pic }, id, type === 'form' ? z + 2 : z)
   }
   // An HTML parser drops a newline at the very start of these elements.
   if (/^(?:pre|listing|textarea)$/.test(type)) {

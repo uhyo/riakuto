@@ -118,7 +118,8 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
   const marks = new WeakMap<Fiber, any[]>()
 
   const drop = (n: any) => {
-    if (!foreign(n)) {
+    // The preloads that the server wrote for the head stay, as in React.
+    if (!foreign(n) && n.rel !== 'preload') {
       stale.push(n)
       // An element or a text that the client does not render. Not what may be for the head.
       if (n.nodeType === 1 ? !HEAD.test(n.localName) : n.nodeType === 3 && /\S/.test(n.data)) miss(undefined, n)
@@ -127,7 +128,8 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
   /**
    * Takes the next node that `ok` accepts. Text and comments in front of it are dropped. An element
    * that is in the way, or the marker of a boundary, means that the node is not there. Where there
-   * may be elements of others, those are passed over, unless `strict`.
+   * may be elements of others, those are passed over, unless `strict`. The server's preloads
+   * always are.
    */
   const claim = (ok: (n: any, mark: string) => any, strict?: any) => {
     for (let n = at; n; n = n.nextSibling) {
@@ -136,7 +138,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
         for (; at !== n; at = at.nextSibling) drop(at)
         return n
       }
-      if (/^([$?]|\/\$)/.test(k) || (n.nodeType === 1 && (strict || !(foreign(n) || HEAD.test(n.localName))))) return
+      if (/^([$?]|\/\$)/.test(k) || (n.nodeType === 1 && n.rel !== 'preload' && (strict || !(foreign(n) || HEAD.test(n.localName))))) return
     }
   }
   /** Drops what is left, up to `end`. */

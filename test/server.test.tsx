@@ -80,8 +80,8 @@ describe('renderToString', () => {
     expect(renderToString(<p style={'color: red' as any} />)).toBe('<p style="color: red"></p>')
   })
 
-  it('writes an attribute it does not know as the client sets it', () => {
-    expect(renderToString(<div {...({ foo: true, bar: false, hidden: 'until-found', is: 'x-y' } as object)} />)).toBe('<div foo="" hidden="until-found" is="x-y"></div>')
+  it('leaves out an attribute it does not know when its value is a boolean, as React and the client do', () => {
+    expect(renderToString(<div {...({ foo: true, bar: false, hidden: 'until-found', is: 'x-y' } as object)} />)).toBe('<div hidden="until-found" is="x-y"></div>')
   })
 
   it('renders inside the render of another renderToString', () => {
