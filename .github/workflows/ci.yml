@@ -39,3 +39,17 @@ jobs:
         working-directory: site
       - run: npm run typecheck && npm run build:site && npm test
         working-directory: site
+
+  # The js-framework-benchmark operations in Chromium, on riakuto, riakuto/compat and React; the table is in the run's summary,
+  # and the job fails when riakuto has got slower against React than bench/baseline.json allows.
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run bench:check

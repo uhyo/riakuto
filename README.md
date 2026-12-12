@@ -697,6 +697,22 @@ name the file they import with a `.js` extension (`from './core.js'`), which Typ
 entry of `exports` in Node and renders with the server entries, and `test/types/node` is checked with
 `"module": "nodenext"`, as an application that Node resolves sees the declarations.
 
+### Benchmarks
+
+`bench/keyed/riakuto` is an entry for [js-framework-benchmark](https://github.com/krausest/js-framework-benchmark)
+in that project's layout: the keyed table app, written against riakuto's own API, and the same program as its
+`react-hooks` entry. `npm run bench` builds it three times, on riakuto, on riakuto/compat and on React, and runs
+the benchmark's operations on each in Chromium (creating, replacing, updating, selecting, swapping, removing,
+appending and clearing rows), with the benchmark's warm-up clicks before each one. An operation is timed from
+the click until the DOM shows its result and the page has been laid out; painting is left out, so the times are
+lower than the benchmark's own. The median of `BENCH_RUNS` runs (10 by default) is printed for each, with
+riakuto's time divided by React's. CI runs it and puts the table in the run's summary.
+
+`npm run bench:check`, which CI runs, also fails when riakuto's time for an operation is more than React's times
+1.3 times the ratio in `bench/baseline.json`, plus 1 ms for operations that take only a few. Comparing with React
+measured in the same run keeps the check from depending on how fast the machine is. The baseline comes from CI;
+change it in the same change that moves it.
+
 ### Tests
 
 `npm test` runs three Vitest projects:
