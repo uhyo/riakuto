@@ -31,6 +31,11 @@ const groups = [
     },
     rest: [],
   },
+  {
+    // A FragmentInstance (fragment.ts).
+    fields: { l_: 'l', o_: 'o' },
+    rest: [],
+  },
 ]
 // A `Kept` of transition.ts is told from a fiber by having no `tag_` either.
 const kept = ['f', 'o', 'up', 'c', 'm', 'h', 'r', 'a', 'on']
@@ -47,7 +52,7 @@ for (const { fields, rest } of groups) {
 if (kept.includes(mangleCache.tag_)) throw Error('mangle: the short name of tag_ is a property of Kept')
 const mangleProps = new RegExp(`^(${Object.keys(mangleCache).join('|')})$`)
 
-for (const name of ['core', 'dev', 'hydrate', 'transition', 'server']) {
+for (const name of ['core', 'dev', 'hydrate', 'transition', 'fragment', 'server']) {
   const file = `dist/${name}.js`
   const { code } = await transform(await readFile(file, 'utf8'), { mangleProps, mangleCache, mangleQuoted: true })
   // A field that the mapping does not know would stay as it is written, and work: say so instead.

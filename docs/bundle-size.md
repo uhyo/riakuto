@@ -12,8 +12,8 @@ runtime), and each feature adds its own code when the application uses it:
 | a class component | 11.7 KiB |
 | `hydrateRoot` | 11.8 KiB |
 | `<ViewTransition>` | 12.0 KiB |
-| a `ref` on a `<Fragment>` | 12.4 KiB |
-| everything in `riakuto/compat` | 20.6 KiB |
+| a `ref` on a `<Fragment>` | 12.3 KiB |
+| everything in `riakuto/compat` | 20.4 KiB |
 
 What keeps it that way:
 
@@ -35,7 +35,7 @@ What keeps it that way:
 To keep a bundle small:
 
 - **Write `<>...</>` for a Fragment without a `key` or a `ref`.** `Fragment` imported by name brings what a `ref` on
-  it needs (2.3 KiB), since a bundler cannot tell that no `ref` is given.
+  it needs (2.2 KiB), since a bundler cannot tell that no `ref` is given.
 - **Use named imports** like `import { useState } from 'react'`, and the automatic JSX runtime. A default import
   (`import React from 'react'`) can keep the whole namespace in the bundle.
 - **A class that bypasses the alias**, for example because a dependency bundles its own React, is not seen by
