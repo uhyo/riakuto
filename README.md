@@ -780,3 +780,35 @@ asks it for the nodes of the server's markup, through the `Hydration` interface 
 (`<ViewTransition>`: it is given the commits that are not urgent, and makes them in a view transition), `src/types.ts` (public types of the
 core API), `src/dom-types.ts` (JSX elements, attributes and events), `src/compat/` (the React aliases
 and the class component shim).
+
+### Releasing
+
+`.github/workflows/release.yml` publishes to npm when a tag `v<version>` is pushed. It checks that the tag,
+`package.json` and `CHANGELOG.md` agree (`scripts/release-check.mjs`), runs the checks that CI runs, publishes (a
+version like `0.1.0-beta.1` goes to npm's `next` tag) and makes a GitHub release with the version's changelog
+section. It publishes by npm's trusted publishing, with provenance, so no npm token is kept. If npm already has the
+version, it skips publishing and still makes the GitHub release.
+
+To release a version:
+
+1. Rename the `## Unreleased` section of `CHANGELOG.md` to the version and its date (`## 0.2.0 - 2027-02-01`)
+   and commit it.
+2. Run `npm version 0.2.0`, which commits the version and tags it `v0.2.0`, then push the commit and the tag
+   (`git push --follow-tags`).
+
+The first version is published by hand, because npm can only set up trusted publishing for a package that it
+already has:
+
+1. Rename `## Unreleased` and commit it as above, and run `npm version 0.1.0`, but don't push yet.
+2. Run `node scripts/release-check.mjs v0.1.0` and the checks (`npm run typecheck && npm test && npm run size:check
+   && npm run test:dist`), then `npm publish` (signed in to npm; `prepack` builds `dist/`). A version published from
+   a computer has no provenance.
+3. Push the commit and the tag (`git push --follow-tags`). The workflow runs the checks, sees that npm has the
+   version and makes the GitHub release.
+
+Then set up trusted publishing for the next version. On npmjs.com, under the package's Settings, Trusted
+publishing, add GitHub Actions with the user `uhyo`, the repository `riakuto`, the workflow `release.yml` and the
+environment `npm`, and allow `npm publish`; a new setting allows only `npm stage publish` unless that is chosen. A
+new setting expires if it hasn't published within 2 days, so add it when the next version is ready to tag. Once
+the workflow has published, "Require two-factor authentication and disallow tokens" under Settings, Publishing
+access turns off publishing with tokens; trusted publishing keeps working.

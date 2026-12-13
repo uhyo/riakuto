@@ -3,6 +3,19 @@
   "version": "0.0.0",
   "description": "A small React alternative with first-class concurrent rendering",
   "license": "MIT",
+  "keywords": [
+    "react",
+    "ui",
+    "concurrent",
+    "suspense",
+    "jsx"
+  ],
+  "homepage": "https://uhyo.github.io/riakuto/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uhyo/riakuto.git"
+  },
+  "bugs": "https://github.com/uhyo/riakuto/issues",
   "type": "module",
   "sideEffects": [
     "./dist/compat/setup.js",
@@ -11,7 +24,8 @@
     "./src/compat/external-classes.ts"
   ],
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "exports": {
     ".": {
@@ -77,6 +91,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/mangle.mjs",
+    "prepack": "npm run build",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.compat-tests.json && npm run typecheck:portable",
     "typecheck:portable": "tsc -p test/types/portable/tsconfig.react.json && tsc -p test/types/portable/tsconfig.riakuto.json",
     "test": "vitest run",
