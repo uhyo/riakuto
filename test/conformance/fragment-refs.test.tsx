@@ -4,6 +4,10 @@ import { createPortal } from 'react-dom'
 import { describe, expect, it } from 'vitest'
 import { act, mount } from './util'
 
+// @types/react 19.3 leaves compareDocumentPosition out of FragmentInstance, though React has it.
+const pos_ = (i: FragmentInstance, n: Node): number =>
+  (i as FragmentInstance & { compareDocumentPosition(n: Node): number }).compareDocumentPosition(n)
+
 const clickOn = (el: Element | null) => el!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
 
 describe('Fragment refs', () => {
@@ -179,7 +183,7 @@ describe('Fragment refs', () => {
         <p id="after" />
       </div>,
     )
-    const pos = (id: string) => ref.current!.compareDocumentPosition(c.querySelector('#' + id)!)
+    const pos = (id: string) => pos_(ref.current!, c.querySelector('#' + id)!)
     expect(pos('before')).toBe(Node.DOCUMENT_POSITION_PRECEDING)
     expect(pos('after')).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(pos('in')).toBe(Node.DOCUMENT_POSITION_CONTAINED_BY)
@@ -212,6 +216,6 @@ describe('Fragment refs', () => {
     await act(async () => set(false))
     expect(ref.current).toBe(null)
     expect(i.getRootNode()).toBe(i)
-    expect(i.compareDocumentPosition(document.body)).toBe(Node.DOCUMENT_POSITION_DISCONNECTED)
+    expect(pos_(i, document.body)).toBe(Node.DOCUMENT_POSITION_DISCONNECTED)
   })
 })

@@ -1,7 +1,11 @@
 // What `react` and `react-dom/client` export besides the hooks and components that the other tests use.
 import * as React from 'react'
-import { cacheSignal, unstable_useCacheRefresh } from 'react'
-import { version } from 'react-dom/client'
+import { cacheSignal } from 'react'
+import * as ReactDOMClient from 'react-dom/client'
+
+// @types/react 19.3 has neither of these, though React exports both.
+const { unstable_useCacheRefresh } = React as unknown as { unstable_useCacheRefresh: () => () => void }
+const { version } = ReactDOMClient as unknown as { version: string }
 import { describe, expect, it } from 'vitest'
 import { mount } from './util'
 
