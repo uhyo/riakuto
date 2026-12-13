@@ -57,7 +57,7 @@ export const known: Known[] = [
     program: (p) => ['activity', 'susp'].some((b) => withinWhere(p.tree, b, (s) => s.t === 'host' && s.props.some((x: any) => x.style && 'display' in x.style))),
   },
   {
-    // What suspends or throws in a hidden <Activity> (the README's "what is thrown in hidden content stays there"):
+    // What suspends or throws in a hidden <Activity>:
     // React renders the fallback of a <Suspense> or <ErrorBoundary> inside of it, hidden; riakuto keeps the content it
     // had. Neither is visible while hidden, and riakuto renders it when it is shown again. The text nodes there may
     // also be new ones in React and the same in riakuto.
