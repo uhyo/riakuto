@@ -1,6 +1,6 @@
 // DOM host: element creation, prop diffing and events.
 // Events use native listeners attached directly to the node (no synthetic event system). The one
-// place where React's event path leaves the DOM tree, a portal, is handled by `down` and `up`.
+// place where React's event path leaves the DOM tree, a portal, is handled by portal.ts.
 import { queueTask } from './env.js'
 
 /**
@@ -10,8 +10,15 @@ import { queueTask } from './env.js'
  * `w`, when set (by the compat layer), turns a component type into the function to render.
  * `busy` tells whether a DOM event still has handlers to run, and `fl` (set by the reconciler)
  * renders synchronous updates in a microtask: see `fire`.
+ * `fa` (set by the reconciler) is what every `<form>` runs for a submit, after its own `onSubmit`.
+ * `fs` is set by form.ts, which is only in a bundle that uses `useFormStatus`, when that is first
+ * called. It is told each action that a form runs: the form, the data it sends, the action, and
+ * what the action returned.
  * `rs` (set by the server renderer) takes what a document needs once, see `acquire`, and returns
  * true, while the server is rendering. `api`: it is asked for by `preload` or the like, not rendered.
+ * `pt` is set by portal.ts, which is only in a bundle that uses `createPortal`, when the first
+ * portal is made. It is told each top-level node of a portal, with the DOM parent that it would
+ * have without the portal, and, without one, each event name that gets its first handler.
  * `vi` and `vt` are set by transition.ts, which is only in a bundle that uses `<ViewTransition>`.
  * `vi` makes what a `<ViewTransition>` with these props gives to its `ref` and its events. `vt` is
  * given a commit that is not urgent: the container of the root, the root fiber that is committed,
@@ -23,10 +30,13 @@ export const S: {
   on?: (e: Event) => void
   w?: (type: any) => any
   rs?: (type: string, props: any, api?: any) => boolean
+  pt?: (x: any, owner?: any) => void
   vi?: (props: any) => any
   vt?: (container: any, finished: any, commit: () => void) => (() => void) | void
   busy: () => boolean
   fl?: () => void
+  fa?: (e: any) => void
+  fs?: (form: any, data: FormData, action: any, result: any) => void
 } = {
   busy: () => (open = open.filter(([e, k]) => e[k] && e.eventPhase)).length > 0,
 }
@@ -171,6 +181,7 @@ export function updateProps(node: any, old: any, next: any) {
   for (const k in old) if (!(k in next) && !LATE.includes(k)) setProp(node, k, null, old[k])
   for (const k in next) if (old[k] !== next[k] && !LATE.includes(k)) setProp(node, k, next[k], old[k])
   node._p = next
+  if (mount) submits(node)
   // Values go last, whatever the prop order: they depend on `type`, `min`, `max` and `multiple`.
   if (CONTROL.test(node.localName)) control(node, old, next, mount)
   else for (const k of LATE) if (old[k] !== next[k]) setProp(node, k, next[k], old[k])
@@ -232,6 +243,7 @@ export function hydrateProps(node: any, props: any) {
     if (typeof v === 'function' || (custom && v && typeof v === 'object' && k !== 'style' && !('__html' in v))) setProp(node, k, v, undefined)
   }
   node._p = props
+  submits(node)
   // As React does, it takes the checked state, and the text of a textarea that has one, as set,
   // so that a default that changes later does not change them. (What the user typed is kept.)
   if (node.localName === 'input') node.checked = node.checked
@@ -291,7 +303,8 @@ const currentTarget = {
 // browser runs microtasks between the listeners of an event, so the microtask queued by the first
 // update would otherwise show a parent's handler the result of its child's.) The handlers on the
 // event's path are counted when the first one of a phase is called; `k` is where the count is kept.
-const fire = (node: any, e: any, id: string, k: string) => {
+// `e._x`: the nodes that are on the path only in React, which portal.ts finds.
+export const fire = (node: any, e: any, id: string, k: string) => {
   if (!Object.hasOwn(e, 'currentTarget')) Object.defineProperty(e, 'currentTarget', currentTarget)
   e._t = node
   const prev = S.ev
@@ -318,80 +331,38 @@ const fire = (node: any, e: any, id: string, k: string) => {
     if ((e.cancelBubble || (!e.composed && node.getRootNode().host)) && /^(input|change)$/.test(e.type)) restore(e)
   }
 }
-/** Whether `a` is `n` or inside of it, where what is in a portal is inside of the React parent of the portal. */
-const inside = (n: any, a: any) => {
-  for (; a; a = a._o || a.parentNode || a.host) if (a === n) return true
-}
-/** `mouseenter` and `mouseleave`: not for an element whose portal the pointer comes from or goes to. */
-const HOVER = /^mouse[el]/
 function proxy(this: any, e: any) {
-  if (!(HOVER.test(e.type) && inside(this, e.relatedTarget))) fire(this, e, e.type, '_n')
+  // `_i`: from portal.ts, for a `mouseenter` or `mouseleave` where there is a portal.
+  if (!e._i?.(this)) fire(this, e, e.type, '_n')
 }
 function proxyCapture(this: any, e: Event) {
   fire(this, e, e.type + '!', '_c')
 }
 
-// Portals. An event that starts inside a portal also visits the React ancestors of the portal,
-// which the DOM does not know about. Each top-level node of a portal points to the DOM parent it
-// would have without the portal (`_o`). Once a portal exists, a capture listener on the document
-// (`down`) sees every event first and finds the nodes that are on the React path only, `e._x`,
-// from the inside out. It calls their capture handlers itself and leaves `up` on the portal's
-// container, which calls the others when the event bubbles out of the portal. The DOM path is
-// served by the native listeners as always.
-// `mouseenter` and `mouseleave` are sent to each element that is entered or left, and neither
-// bubble nor have capture handlers in React. The one that is sent to a top-level node of a portal
-// is passed on to the React ancestors that the pointer enters or leaves with it: `down` calls
-// those that are entered, from the outside in, and `up`, here on the node itself, those that are
-// left, after the node's own.
-const types = new Set<string>()
-const docs = new Set<any>()
-export const adopt = (node: any, owner: any) => {
-  node._o = owner
-  docs.add((node = node.ownerDocument))
-  for (const t of types) node.addEventListener(t, down, true)
+/**
+ * A form that is new here listens for a submit, to run an action that is a function: its own, or
+ * that of the button that submits it. That goes after its `onSubmit`, which can prevent it, so it is
+ * in the slot that runs second (see `onChange` in `setProp`).
+ */
+const submits = (node: any) => {
+  if (node.localName === 'form') {
+    ;(node._l ||= {})['submit@'] = S.fa
+    node.addEventListener('submit', proxy)
+  }
 }
+
+/** The events that have had a handler: once there is a portal, portal.ts listens for each of them. */
+export const types = new Set<string>()
 /** Whether `n` has a handler for the event of this `id`. */
-const has = (n: any, id: string) => {
+export const has = (n: any, id: string) => {
   const l = n._l
   return l && (l[id] || l[id + '@'])
-}
-const pass = (n: any, e: any, id: string, k: string) => {
-  if (has(n, id) && !e.cancelBubble) {
-    try {
-      fire(n, e, id, k)
-    } catch (err) {
-      report(err)
-    }
-  }
-}
-const down = (e: any) => {
-  const path = e.composedPath()
-  const x: any[] = (e._x = [])
-  const type = e.type
-  const hover = HOVER.test(type)
-  const leave = type[5] === 'l'
-  path.forEach((n: any, i: number) => {
-    if (n._o && !(hover && i)) {
-      ;(hover ? n : path[i + 1]).addEventListener(type, up)
-      for (n = n._o; n && !path.includes(n); n = n._o || n.parentNode || n.host) if (!(hover && inside(n, e.relatedTarget))) x.push(n)
-    }
-  })
-  if (!(hover && leave)) {
-    for (let i = x.length; i--; ) pass(x[i], e, hover ? type : type + '!', hover ? '_n' : '_c')
-    // Nothing is left to call for an event that does not bubble.
-    if (!e.bubbles) e._x = []
-  }
-}
-// It stays on the container, so it can be called for any event, and by several containers for one.
-const up = (e: any) => {
-  for (const n of e._x || []) pass(n, e, e.type, '_n')
-  e._x = []
 }
 
 function setProp(node: any, key: string, value: any, old: any) {
   const custom = node.localName.includes('-')
   // autoFocus is not written, as in React: the element is focused when it is mounted.
-  if (/^(children|key|ref|\$f|is|autoFocus)$|^suppress/.test(key)) return
+  if (/^(children|key|ref|is|autoFocus)$|^suppress/.test(key)) return
   if (key === 'style') {
     const s = node.style
     if (typeof value === 'string') s.cssText = value
@@ -425,9 +396,15 @@ function setProp(node: any, key: string, value: any, old: any) {
       node[had ? 'removeEventListener' : 'addEventListener'](name, capture ? proxyCapture : proxy, capture)
     if (!types.has(name)) {
       types.add(name)
-      for (const d of docs) d.addEventListener(name, down, true)
+      S.pt?.(name)
     }
-  } else if (typeof value !== 'function' || custom) {
+  } else {
+    // A function is not written, as in React, apart from on a custom element, which gets it as a
+    // property: so the action of a form is not. The address that it takes the place of goes.
+    if (typeof value === 'function' && !custom) {
+      if (typeof old !== 'string') return
+      value = null
+    }
     const svg = node.ownerSVGElement !== undefined
     if (svg) {
       if (key === 'className') key = 'class'

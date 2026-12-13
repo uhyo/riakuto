@@ -10,7 +10,7 @@
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity } from './element.js'
 import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps } from './dom.js'
 import { readThenable, serverRender, serverScope, type Fiber } from './core.js'
-import { DEV } from './env.js'
+import { DEV_ } from './env.js'
 import { componentStack } from './dev.js'
 //
 // `renderToReadableStream` waits for data. What suspends becomes a task that is run again when its
@@ -21,6 +21,9 @@ import { componentStack } from './dev.js'
 // `<template for="B:0"><!--$-->content<!--/$--></template>`. The HTML parser of the browser puts
 // that in place of the fallback (Declarative Partial Updates), so no script is involved.
 import type { ErrorInfo, ReactNode } from './types.js'
+
+/** This module's own copy of the flag: see env.ts. */
+const DEV = DEV_
 
 /**
  * The HTML written so far: `p`, then `h`. `p` alternates a string and what was not ready when the
@@ -214,7 +217,7 @@ let plain = false
 interface Trail {
   /** 1 for a host element. */
   tag_: number
-  type: any
+  type_: any
   parent_: Trail | null
 }
 let trail: Trail | null = null
@@ -256,7 +259,7 @@ const VOID = /^(?:area|base|br|col|embed|hr|img|input|keygen|link|meta|param|sou
 const TAG = /^[a-zA-Z][\w:.-]*$/
 /** A name that cannot be written as an attribute. */
 const BAD_NAME = /[\s"'<>/=\0-\x1f\x7f]|^$/
-const SKIP = /^(?:children|key|ref|\$f|dangerouslySetInnerHTML|innerHTML|defaultValue|defaultChecked|suppress\w+Warning)$/
+const SKIP = /^(?:children|key|ref|dangerouslySetInnerHTML|innerHTML|defaultValue|defaultChecked|suppress\w+Warning)$/
 /** Attributes for which `true` and `false` are written out. `aria-*` and `data-*` are too. */
 const STRINGY = /^(?:contentEditable|draggable|spellCheck|value|autoReverse|externalResourcesRequired|focusable|preserveAlpha)$/
 // Names are written as given, which an HTML parser reads without regard to case. These are the
@@ -385,8 +388,7 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
     const raw = RAW[type] || 0
     const math = h.math || type === 'math'
     const pic = !!h.pic || type === 'picture' || type === 'noscript'
-    // On the client, a form is inside of two more fibers: the component that runs its action, and a context.
-    list(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw && math === h.math && pic === !!h.pic ? h : { svg: inSvg, sel, raw, math, pic }, id, type === 'form' ? z + 2 : z)
+    list(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw && math === h.math && pic === !!h.pic ? h : { svg: inSvg, sel, raw, math, pic }, id, z)
   }
   // An HTML parser drops a newline at the very start of these elements.
   if (/^(?:pre|listing|textarea)$/.test(type)) {
@@ -618,7 +620,7 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
     if (c.$$typeof === ELEMENT) {
       const { type, props } = c
       const up = trail
-      if (DEV && process.env.NODE_ENV !== 'production') trail = { tag_: +(typeof type === 'string'), type, parent_: up }
+      if (DEV && process.env.NODE_ENV !== 'production') trail = { tag_: +(typeof type === 'string'), type_: type, parent_: up }
       if (typeof type === 'string') {
         const c = !h.svg && !h.math && head
         if (c && isResource(type, props)) collect(type, props)
@@ -1065,7 +1067,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
           told.add(b)
         }
         const c = task.c
-        const at = c && c.$$typeof === ELEMENT ? { tag_: +(typeof c.type === 'string'), type: c.type, parent_: task.t } : task.t
+        const at = c && c.$$typeof === ELEMENT ? { tag_: +(typeof c.type === 'string'), type_: c.type, parent_: task.t } : task.t
         onError(reason, { componentStack: DEV && process.env.NODE_ENV !== 'production' ? componentStack(at, 1) : '' })
       }
     }

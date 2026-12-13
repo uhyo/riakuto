@@ -170,6 +170,31 @@ describe('hydrateRoot', () => {
     await act(async () => c.querySelector('button')!.click())
     expect(sent).toEqual(['typed early'])
   })
+
+  it('gives what is in a form the ids that the server gave it', async () => {
+    const seen: string[] = []
+    function Field({ client }: { client?: boolean }) {
+      const id = useId()
+      if (client) seen.push(id)
+      return <input id={id} />
+    }
+    const App = ({ client }: { client?: boolean }) => (
+      <main>
+        <form action={() => {}}>
+          <Field client={client} />
+          <p>
+            <Field client={client} />
+          </p>
+        </form>
+        <Field client={client} />
+      </main>
+    )
+    const c = serve(renderToString(<App />))
+    const ids = [...c.querySelectorAll('input')].map((i) => i.id)
+    expect(new Set(ids).size).toBe(3)
+    await hydrateIn(c, <App client />)
+    expect([...new Set(seen)]).toEqual(ids)
+  })
 })
 
 describe('markup that is not what the client renders', () => {

@@ -1,4 +1,4 @@
-import { startTransition, useActionState, useOptimistic, useState, useTransition } from 'react'
+import { Activity, startTransition, useActionState, useOptimistic, useState, useTransition } from 'react'
 import { useFormStatus } from 'react-dom'
 import { describe, expect, it } from 'vitest'
 import { act, click, deferred, mount } from './util'
@@ -215,5 +215,211 @@ describe('useActionState and forms', () => {
     expect(c.querySelector('p')!.textContent).toBe('none')
     await click(c.querySelector('#main'))
     expect(c.querySelector('p')!.textContent).toBe('hello world')
+  })
+
+  it('gives the status of a form to what is inside of it only, and runs no action for a submit that onSubmit prevents', async () => {
+    const d = deferred()
+    const ran: string[] = []
+    function Status({ id }: { id: string }) {
+      const { pending, method, action } = useFormStatus()
+      return <u id={id}>{pending ? `pending ${method} ${typeof action}` : 'idle'}</u>
+    }
+    const text = (c: Element) => [...c.querySelectorAll('u')].map((u) => u.textContent)
+    function App() {
+      return (
+        <div>
+          <Status id="out" />
+          <form
+            action={async () => {
+              ran.push('a')
+              await d.promise
+            }}
+          >
+            <p>
+              <Status id="in-a" />
+            </p>
+            <button id="a">a</button>
+          </form>
+          <form onSubmit={(e) => e.preventDefault()} action={() => void ran.push('b')}>
+            <Status id="in-b" />
+            <button id="b">b</button>
+          </form>
+          <form onSubmit={() => void ran.push('c: onSubmit')} action={() => void ran.push('c: action')}>
+            <button id="c">c</button>
+          </form>
+        </div>
+      )
+    }
+    const { c } = await mount(<App />)
+    expect(text(c)).toEqual(['idle', 'idle', 'idle'])
+    await click(c.querySelector('#a'))
+    expect(ran).toEqual(['a'])
+    expect(text(c)).toEqual(['idle', 'pending get function', 'idle'])
+    await click(c.querySelector('#b'))
+    expect(ran).toEqual(['a'])
+    await click(c.querySelector('#c'))
+    expect(ran).toEqual(['a', 'c: onSubmit', 'c: action'])
+    expect(text(c)).toEqual(['idle', 'pending get function', 'idle'])
+    await act(async () => d.resolve())
+    expect(text(c)).toEqual(['idle', 'idle', 'idle'])
+  })
+
+  it('tells the status to what is mounted while the action runs', async () => {
+    const d = deferred()
+    const log: string[] = []
+    function Status({ late }: { late?: boolean }) {
+      const state = useFormStatus().pending ? 'pending' : 'idle'
+      if (late) log.push(state)
+      return <u>{state}</u>
+    }
+    function App() {
+      const [more, setMore] = useState(false)
+      return (
+        <form action={() => d.promise}>
+          <Status />
+          {more && <Status late />}
+          <button id="send">send</button>
+          <button id="more" type="button" onClick={() => setMore(true)}>
+            more
+          </button>
+        </form>
+      )
+    }
+    const text = (c: Element) => [...c.querySelectorAll('u')].map((u) => u.textContent)
+    const { c } = await mount(<App />)
+    await click(c.querySelector('#send'))
+    expect(text(c)).toEqual(['pending'])
+    await click(c.querySelector('#more'))
+    expect(text(c)).toEqual(['pending', 'pending'])
+    // From its first render on.
+    expect(new Set(log)).toEqual(new Set(['pending']))
+    await act(async () => d.resolve())
+    expect(text(c)).toEqual(['idle', 'idle'])
+  })
+
+  it('tells the status to what was hidden when the action started', async () => {
+    const d = deferred()
+    function Status() {
+      return <u>{useFormStatus().pending ? 'pending' : 'idle'}</u>
+    }
+    function App() {
+      const [shown, setShown] = useState(false)
+      return (
+        <form action={() => d.promise}>
+          <Activity mode={shown ? 'visible' : 'hidden'}>
+            <Status />
+          </Activity>
+          <button id="send">send</button>
+          <button id="show" type="button" onClick={() => setShown(true)}>
+            show
+          </button>
+        </form>
+      )
+    }
+    const { c } = await mount(<App />)
+    await click(c.querySelector('#send'))
+    await click(c.querySelector('#show'))
+    expect(c.querySelector('u')!.textContent).toBe('pending')
+    await act(async () => d.resolve())
+    expect(c.querySelector('u')!.textContent).toBe('idle')
+  })
+
+  it('shows a form as pending right away when a transition submits it', async () => {
+    const d = deferred()
+    function Status() {
+      return <u>{useFormStatus().pending ? 'pending' : 'idle'}</u>
+    }
+    const { c } = await mount(
+      <form action={() => d.promise}>
+        <Status />
+      </form>,
+    )
+    await act(async () => startTransition(() => c.querySelector('form')!.requestSubmit()))
+    expect(c.querySelector('u')!.textContent).toBe('pending')
+    await act(async () => d.resolve())
+    expect(c.querySelector('u')!.textContent).toBe('idle')
+  })
+
+  it('shows the form as idle in the render that shows what its action did', async () => {
+    const d = deferred()
+    const log: string[] = []
+    function Row({ msg }: { msg: string }) {
+      const { pending } = useFormStatus()
+      log.push(msg + (pending ? ' pending' : ' idle'))
+      return (
+        <p>
+          {msg} {pending ? 'pending' : 'idle'}
+        </p>
+      )
+    }
+    function App() {
+      const [msg, action] = useActionState(async () => {
+        await d.promise
+        return 'done'
+      }, 'none')
+      return (
+        <form action={action}>
+          <Row msg={msg} />
+          <button>go</button>
+        </form>
+      )
+    }
+    const { c } = await mount(<App />)
+    await click(c.querySelector('button'))
+    expect(c.querySelector('p')!.textContent).toBe('none pending')
+    await act(async () => d.resolve())
+    expect(c.querySelector('p')!.textContent).toBe('done idle')
+    // Never what was before the action without it being pending again, nor its result while pending.
+    expect(new Set(log.slice(log.indexOf('none pending')))).toEqual(new Set(['none pending', 'done idle']))
+  })
+
+  it('keeps the status of the last submit until every action of the form is done', async () => {
+    const gates = [deferred(), deferred()]
+    let calls = 0
+    function Status() {
+      const { pending, data } = useFormStatus()
+      return <u>{pending ? 'sending ' + data!.get('name') : 'idle'}</u>
+    }
+    function App() {
+      return (
+        <form action={() => gates[calls++].promise}>
+          <input name="name" defaultValue="" />
+          <Status />
+          <button>send</button>
+        </form>
+      )
+    }
+    const { c } = await mount(<App />)
+    const input = c.querySelector('input')!
+    input.value = 'one'
+    await click(c.querySelector('button'))
+    expect(c.querySelector('u')!.textContent).toBe('sending one')
+    input.value = 'two'
+    await click(c.querySelector('button'))
+    expect(c.querySelector('u')!.textContent).toBe('sending two')
+    await act(async () => gates[0].resolve())
+    expect(c.querySelector('u')!.textContent).toBe('sending two')
+    await act(async () => gates[1].resolve())
+    expect(c.querySelector('u')!.textContent).toBe('idle')
+  })
+
+  it('takes an action that changes: from an address to a function and back', async () => {
+    const ran: string[] = []
+    const App = ({ fn }: { fn: boolean }) => (
+      <form action={fn ? () => void ran.push('ran') : '/somewhere'} onSubmit={(e) => fn || e.preventDefault()}>
+        <button>go</button>
+      </form>
+    )
+    const { c, render } = await mount(<App fn={false} />)
+    const form = c.querySelector('form')!
+    expect(form.getAttribute('action')).toBe('/somewhere')
+    await render(<App fn />)
+    expect(form.getAttribute('action')).not.toBe('/somewhere')
+    await click(c.querySelector('button'))
+    expect(ran).toEqual(['ran'])
+    await render(<App fn={false} />)
+    expect(form.getAttribute('action')).toBe('/somewhere')
+    await click(c.querySelector('button'))
+    expect(ran).toEqual(['ran'])
   })
 })
