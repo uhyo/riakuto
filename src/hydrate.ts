@@ -25,7 +25,7 @@
 // The comments around an `<Activity>` (`&` and `/&`) are passed over, like any other comment.
 // Until a boundary is hydrated, nothing in the render phase changes the DOM between its markers.
 import { makeRoot, type Fiber, type Hydration } from './core.js'
-import { hydrateProps, updateProps } from './dom.js'
+import { SINGLE, hydrateProps, updateProps } from './dom.js'
 import { DEV_ } from './env.js'
 import { checkAttributes, hydrationMismatch, warn } from './dev.js'
 import type { Container, HydrateRootOptions, ReactNode, Root } from './types.js'
@@ -106,6 +106,8 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
   /** The fiber whose markup is elsewhere, in the head, and where to go on after it. */
   let away: Fiber | null = null
   let ret: any
+  /** Where to go on after the `<head>`. */
+  let out: any
   /** Nodes of the server's markup that nothing took, to remove in the commit. */
   let stale: any[] = []
   /** The container of the root. */
@@ -136,10 +138,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       DEV && process.env.NODE_ENV !== 'production'
         ? hydrationMismatch(type ? `<${type}>` : client, server || undefined)
         : "Hydration failed because the server rendered HTML didn't match the client."
-    // A document cannot be rendered again without its <html>, <head> and <body>, which the client
-    // only renders by taking those of the server: the client corrects what it can, and goes on.
-    if (box.nodeType !== 9) throw self
-    if (!errors[0]) errors.push(Error(last))
+    throw self
   }
   /** For each boundary of this render: `[on, at, stale.length, resume]` when it was begun, then the marker that ends it. */
   const marks = new WeakMap<Fiber, any[]>()
@@ -190,7 +189,6 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       return m && m[4]
     },
     fail_(f, e) {
-      if (!f && box.nodeType === 9) return
       errors.push(
         e === self
           ? Error(last)
@@ -202,16 +200,6 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
         stale = []
         resume = away = null
       }
-      return 1
-    },
-    clear_(c) {
-      if (!/^(html|head|body)$/.test(c.localName)) c.textContent = ''
-      else
-        for (let n = c.firstChild, next; n; n = next) {
-          next = n.nextSibling
-          if (/^(head|body)$/.test(n.localName)) self.clear_(n)
-          else if (!/^(script|style)$/.test(n.localName) && !(n.localName === 'link' && /^stylesheet$/i.test(n.rel))) n.remove()
-        }
     },
     drop_() {
       errors = []
@@ -272,10 +260,24 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       if (n) at = n.firstChild
       return n
     },
+    single_(n) {
+      if (!on) return
+      // What is in an <html> or a <body> is hydrated where it is; the <head> is a place of its own.
+      if (n.localName === 'head') {
+        out = at
+        at = n.firstChild
+      }
+      return 1
+    },
     close_(node, kept) {
-      // As in React, what is left in a form (the inputs of an action) or a button is not looked at.
-      if (!kept && !/^(form|button)$/.test(node.localName)) sweep()
-      at = node.nextSibling
+      // As in React, what is left in a form (the inputs of an action) or a button is not looked
+      // at, nor what is left in a singleton, which is the document's.
+      if (SINGLE.test(node.localName)) {
+        if (node.localName === 'head') at = out
+      } else {
+        if (!kept && !/^(form|button)$/.test(node.localName)) sweep()
+        at = node.nextSibling
+      }
     },
     text_() {
       const n = on && claim((n) => n.nodeType === 3, 1)

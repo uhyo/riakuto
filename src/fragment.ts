@@ -21,13 +21,14 @@ const DEV = DEV_
 /** Groups elements without an element of its own. With a `ref`, it gets a FragmentInstance. */
 export const Fragment: ExoticComponent<FragmentProps> = <any> FRAGMENT
 
-// What core.ts calls `T.Root`, `T.Host`, `T.Portal`, `T.Text` and `T.Off`.
+// What core.ts calls `T.Root`, `T.Host`, `T.Portal`, `T.Text`, `T.Off` and `T.Single`.
 const enum K {
   ROOT = 0,
   HOST = 1,
   PORTAL = 2,
   TEXT = 3,
   OFF = 7,
+  SINGLE = 11,
 }
 
 // `P.*`.
@@ -40,7 +41,11 @@ const enum P {
   IMPLEMENTATION_SPECIFIC = 32,
 }
 
-const isNode = (f: Fiber) => f.tag_ === K.HOST || f.tag_ === K.TEXT
+/** An element (an `<html>`, a `<head>` and a `<body>` too, as in React), not the root or a portal. */
+const isElement = (f: Fiber) => f.tag_ === K.HOST || f.tag_ === K.SINGLE
+const isNode = (f: Fiber) => isElement(f) || f.tag_ === K.TEXT
+/** Not an element, the root or a portal. */
+const inner = (f: Fiber) => f.tag_ > K.HOST && f.tag_ !== K.SINGLE
 const isText = (f: Fiber) => f.tag_ === K.TEXT
 const same = (a: Fiber | null, b: Fiber | null) => !!a && (a === b || a.alt_ === b)
 
@@ -61,13 +66,13 @@ const all = (f: Fiber, deep?: any) => {
 }
 /** The element (or root) that `f` is in, past portals: null when `f` is unmounted. */
 const up = (f: Fiber | null) => {
-  while ((f = f && f.parent_) && f.tag_ > K.HOST);
+  while ((f = f && f.parent_) && inner(f));
   return f
 }
 const nodeOf = (f: Fiber) => (f.tag_ ? f.node_ : f.node_.c)
 /** The fragment instances of the Fragments that `f` is in, up to the element that it is in. */
 const around = (f: Fiber, fn: (i: FragmentInstance) => void) => {
-  while ((f = f.parent_!) && f.tag_ > K.HOST) if (f.type_ === FRAGMENT && f.node_) fn(f.node_)
+  while ((f = f.parent_!) && inner(f)) if (f.type_ === FRAGMENT && f.node_) fn(f.node_)
 }
 
 /** Listeners and observers that a Fragment has, on a node of it (`add`), or taken from it. */
@@ -326,7 +331,7 @@ class FragmentInstance implements Instance {
     if (!l.length) {
       // Where the Fragment would be: before the element that comes after it.
       let at = parent
-      for (let q = f.parent_; q && q.tag_ > K.HOST; q = q.parent_)
+      for (let q = f.parent_; q && inner(q); q = q.parent_)
         if (q.tag_ === K.PORTAL) {
           at = q.node_
           break
@@ -344,7 +349,7 @@ class FragmentInstance implements Instance {
     const first = l[0].node_
     const last = l[l.length - 1].node_
     let portaled = false
-    for (let q = f.parent_; q && q.tag_ > K.HOST; q = q.parent_) if (q.tag_ === K.PORTAL) portaled = true
+    for (let q = f.parent_; q && inner(q); q = q.parent_) if (q.tag_ === K.PORTAL) portaled = true
     const dom = portaled ? first.parentElement : parent
     if (!dom) return P.DISCONNECTED
     const inFirst = dom.compareDocumentPosition(first) & P.CONTAINED_BY
