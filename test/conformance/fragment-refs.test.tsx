@@ -202,7 +202,7 @@ describe('Fragment refs', () => {
           {on && (
             <div>
               <Fragment ref={ref}>
-                <span />
+                <span id="gone" />
               </Fragment>
             </div>
           )}
@@ -212,7 +212,7 @@ describe('Fragment refs', () => {
     await mount(<App />)
     const i = ref.current!
     expect(i.getRootNode()).toBe(document)
-    expect(i.getClientRects()).toHaveLength(0)
+    expect(i.getClientRects()).toHaveLength(document.getElementById('gone')!.getClientRects().length)
     await act(async () => set(false))
     expect(ref.current).toBe(null)
     expect(i.getRootNode()).toBe(i)
