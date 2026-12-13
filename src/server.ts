@@ -8,7 +8,7 @@
 // Suspense boundary is `<!--$-->content<!--/$-->`, and one whose content could not be rendered is
 // `<!--$!--><template></template>fallback<!--/$-->`, which tells the client to render the content.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity } from './element.js'
-import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps } from './dom.js'
+import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, URL_PROP, hoistable, isResource, resourceKey, resourceProps, safeUrl, toValue } from './dom.js'
 import { readThenable, serverRender, serverScope, type Fiber } from './core.js'
 import { DEV_ } from './env.js'
 import { componentStack } from './dev.js'
@@ -357,7 +357,7 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
   const acts = action && typeof props[action] === 'function'
   for (const k in props)
     if (!(control && k === 'value') && !(input && k === 'checked') && !(option && k === 'selected') && !(acts && (type === 'form' ? FORM_HOW : SUBMIT_HOW).test(k)))
-      html += attr(k, props[k], svg, custom)
+      html += attr(k, URL_PROP.test(k) && !custom ? safeUrl(props[k]) : props[k], svg, custom)
   if (acts) html += attr(action, "javascript:throw new Error('React form unexpectedly submitted.')", false, false)
   if (type === 'img' && !h.pic) preloadImage(props)
   if (input) {
@@ -365,7 +365,7 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
     html += attr('value', value, false, false)
   }
   // The value of the select decides, when it has one.
-  if (option && (h.sel ? h.sel.includes('' + (props.value ?? textOf(props.children))) : props.selected)) html += ' selected=""'
+  if (option && (h.sel ? h.sel.includes('' + toValue(props.value ?? textOf(props.children))) : props.selected)) html += ' selected=""'
 
   const inner = props.dangerouslySetInnerHTML
   const kids = inner ? null : props.children
@@ -380,10 +380,10 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
   if (type === 'head' && head && !head.o) hole(o, (head.o = out(o.b)))
   const start = o.h.length
   const parts = o.p.length
-  if (type === 'textarea') o.h += escape('' + (value ?? textOf(kids)))
+  if (type === 'textarea') o.h += escape('' + toValue(value ?? textOf(kids)))
   else if (inner) o.h += inner.__html ?? ''
   else {
-    const sel = type === 'select' ? (value == null ? null : (isArray(value) ? value : [value]).map(String)) : h.sel
+    const sel = type === 'select' ? (value == null ? null : (isArray(value) ? value : [value]).map((v) => '' + toValue(v))) : h.sel
     const inSvg = svg && type !== 'foreignObject'
     const raw = RAW[type] || 0
     const math = h.math || type === 'math'

@@ -15,7 +15,7 @@
 // left, after the node's own. Such an event is not for an element whose portal the pointer comes
 // from or goes to: `down` leaves on the event what tells the element's listener so (`_i`).
 import { PORTAL } from './element.js'
-import { S, fire, has, report, types } from './dom.js'
+import { S, fire, has, relay, report, types } from './dom.js'
 import type { Key, ReactNode, ReactPortal } from './types.js'
 
 /** Whether `a` is `n` or inside of it, where what is in a portal is inside of the React parent of the portal. */
@@ -50,8 +50,11 @@ const down = (e: any) => {
   })
   if (!(hover && leave)) {
     for (let i = x.length; i--; ) pass(x[i], e, hover ? type : type + '!', hover ? '_n' : '_c')
-    // Nothing is left to call for an event that does not bubble.
-    if (!e.bubbles) e._x = []
+    // Nothing is left to call for an event that does not bubble, unless React passes it on (see `relay`).
+    if (!e.bubbles) {
+      relay(e)
+      if (!e._rl) e._x = []
+    }
   }
 }
 // It stays on the container, so it can be called for any event, and by several containers for one.

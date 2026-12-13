@@ -3,6 +3,23 @@
 Notable changes to riakuto, newest first. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a
 minor version may change the API.
 
+## Unreleased
+
+### Fixed
+
+- An error thrown by a ref callback or its cleanup goes to the nearest error boundary, as in React, instead of
+  stopping every root on the page; a ref that is neither a function nor an object is an error of the render
+  ([#78](https://github.com/uhyo/riakuto/issues/78)).
+- `javascript:` addresses in `href`, `src`, `action`, `formAction` and `xlinkHref` are replaced with one that only
+  throws, as React does, on the client and on the server ([#79](https://github.com/uhyo/riakuto/issues/79)).
+- An infinite loop of updates in `componentDidUpdate` or a layout effect throws "Maximum update depth exceeded"
+  after 50 nested commits, as in React, instead of hanging ([#80](https://github.com/uhyo/riakuto/issues/80)).
+- A symbol as the value of an attribute leaves it out, and as the value of a form control is an empty string,
+  instead of throwing ([#81](https://github.com/uhyo/riakuto/issues/81)).
+- Events that do not bubble in the DOM (`invalid`, `toggle`, `close`, `cancel`, `load`, `error` and the media
+  events) reach the handlers of the parents, as in React; `scroll` still does not
+  ([#82](https://github.com/uhyo/riakuto/issues/82)).
+
 ## 0.1.0
 
 The first release.
