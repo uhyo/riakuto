@@ -231,7 +231,7 @@ describe('resume', () => {
     )
   })
 
-  it('sends nothing for a postponed boundary whose content fails, and leaves a boundary in it that fails to the client', async () => {
+  it('tells the client to render a postponed boundary whose content fails, and one in it that fails', async () => {
     let data: Record<string, Promise<ReactNode>> = { a: never, b: never }
     const App = () => (
       <div>
@@ -251,7 +251,8 @@ describe('resume', () => {
     data = { a: Promise.reject(Error('no a')), b: Promise.reject(Error('no b')) }
     const errors: string[] = []
     const rest = await text(await resume(<App />, kept(postponed), { onError: (e) => void errors.push((e as Error).message) }))
-    expect(rest).toBe('')
+    const client = (id: number) => `<template for="B:${id}"><!--$!--><template></template><!--/$--></template>`
+    expect(rest).toBe(client(0) + client(2) + client(1))
     expect(errors).toEqual(['no a', 'no b', 'no b'])
   })
 
@@ -269,7 +270,7 @@ describe('resume', () => {
     expect(await text(await resume(<App />, kept(postponed)))).toBe('<template for="pB:0"><!--$--><i id="_pR_1_"></i>x<!--/$--></template>')
   })
 
-  it('sends nothing more when it is aborted, and reports the reason', async () => {
+  it('tells the client to render what is left when it is aborted, and reports the reason', async () => {
     const App = () => (
       <html>
         <body>
@@ -284,7 +285,7 @@ describe('resume', () => {
     const errors: unknown[] = []
     const stream = await resume(<App />, kept(postponed), { signal: ctrl.signal, onError: (e) => void errors.push(e) })
     setTimeout(() => ctrl.abort('enough'))
-    expect(await text(stream)).toBe('')
+    expect(await text(stream)).toBe('<template for="B:0"><!--$!--><template></template><!--/$--></template>')
     expect(errors).toEqual(['enough'])
   })
 })
@@ -357,9 +358,9 @@ describe('what the prerender had of a postponed boundary', () => {
     const { postponed } = await aborted(<App />)
     other = true
     const errors: string[] = []
-    // The element at the place is not what was there: as in React, it is not got to, and nothing is sent.
+    // The element at the place is not what was there: as in React, it is not got to, and the client renders the boundary.
     const rest = await text(await resume(<App />, kept(postponed), { onError: (e) => void errors.push((e as Error).message) }))
-    expect(rest).toBe('')
+    expect(rest).toBe('<template for="B:0"><!--$!--><template></template><!--/$--></template>')
     expect(errors).toEqual(["Couldn't find all resumable slots by key/index during replaying. The tree doesn't match so the client renders this boundary."])
   })
 })

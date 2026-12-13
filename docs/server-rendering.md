@@ -7,7 +7,7 @@ sends scripts.
 - **`react-dom/server`** has `renderToString`, `renderToStaticMarkup`, `renderToReadableStream`,
   `renderToPipeableStream`, `resume`, `resumeToPipeableStream` and `version`. `renderToPipeableStream` loads no
   module of Node, so one alias serves every runtime (React has a different build of `react-dom/server` for each).
-  The options `progressiveChunkSize`, `onHeaders`, `onPostpone` and `formState` are ignored.
+  The options `progressiveChunkSize`, `onPostpone` and `formState` are ignored.
 - **`react-dom/static`** has `prerender`, `resumeAndPrerender`, `prerenderToNodeStream`,
   `resumeAndPrerenderToNodeStream` and `version`. The last two take `stream` from Node itself when they are called,
   so they need Node 20.16 or later, and the alias can still be bundled for any runtime.

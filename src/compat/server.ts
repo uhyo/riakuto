@@ -22,7 +22,9 @@ export const renderToStaticMarkup = (children: any, options?: RenderToStringOpti
 /** As in React, except that the content of a boundary arrives as a `<template for>` instead of a script. */
 export const renderToReadableStream = (children: any, options?: RenderToReadableStreamOptions) => stream(children, options)
 
-export interface RenderToPipeableStreamOptions extends Omit<RenderToReadableStreamOptions, 'signal'> {
+export interface RenderToPipeableStreamOptions extends Omit<RenderToReadableStreamOptions, 'signal' | 'onHeaders'> {
+  /** As in `renderToReadableStream`, with the headers as an object: `{ Link }`, or `{}`. */
+  onHeaders?: (headers: { Link?: string }) => void
   /** Everything outside of Suspense boundaries is rendered: the time to set the status and to call `pipe`. */
   onShellReady?: () => void
   /** The shell failed, so there is nothing to send. */
@@ -51,7 +53,8 @@ export interface PipeableStream {
  * loaded, so it can be bundled for any runtime.
  */
 export function renderToPipeableStream(children: any, options: RenderToPipeableStreamOptions = {}): PipeableStream {
-  return pipeable((signal, rest) => stream(children, { ...rest, signal }), options)
+  const { onHeaders: f } = options
+  return pipeable((signal, rest) => stream(children, { ...rest, signal, onHeaders: f && ((h) => f(h.has('link') ? { Link: h.get('link')! } : {})) }), options)
 }
 
 export interface ResumeToPipeableStreamOptions extends Omit<ResumeOptions, 'signal'>, Pick<RenderToPipeableStreamOptions, 'onShellReady' | 'onShellError' | 'onAllReady'> {}

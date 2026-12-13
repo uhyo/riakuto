@@ -129,6 +129,25 @@ export interface ViewTransitionPseudoElement {
   getAnimations(): Animation[]
   getComputedStyle(): CSSStyleDeclaration
 }
+/** What the `ref` of a `<Fragment>` is given: it does to the elements in the Fragment what an element does to itself. */
+export interface FragmentInstance {
+  blur(): void
+  focus(focusOptions?: FocusOptions | undefined): void
+  focusLast(focusOptions?: FocusOptions | undefined): void
+  observeUsing(observer: IntersectionObserver | ResizeObserver): void
+  unobserveUsing(observer: IntersectionObserver | ResizeObserver): void
+  getClientRects(): Array<DOMRect>
+  getRootNode(getRootNodeOptions?: GetRootNodeOptions | undefined): Node | FragmentInstance
+  compareDocumentPosition(otherNode: Node): number
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject, optionsOrUseCapture?: boolean | AddEventListenerOptions): void
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject, optionsOrUseCapture?: boolean | EventListenerOptions): void
+  dispatchEvent(event: Event): boolean
+  scrollIntoView(alignToTop?: boolean): void
+}
+export interface FragmentProps {
+  children?: ReactNode | undefined
+  ref?: Ref<FragmentInstance> | undefined
+}
 /** What the `ref` and the events of a `<ViewTransition>` are given. */
 export interface ViewTransitionInstance {
   /** The `view-transition-name` of its first element: the `name` it was given, or one of its own. */
@@ -234,6 +253,11 @@ export type DependencyList = readonly unknown[]
 export type EffectCallback = () => void | (() => void)
 
 export type Usable<T> = PromiseLike<T> | Context<T>
+declare const browserUsable: unique symbol
+/** What `browser()` returns: `use` of it renders the component in the browser only. */
+export interface BrowserUsable {
+  readonly [browserUsable]: never
+}
 
 export type TransitionFunction = () => void | Promise<void>
 export type TransitionStartFunction = (callback: TransitionFunction) => void

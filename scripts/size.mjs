@@ -22,14 +22,14 @@ async function measure(name, budget, contents) {
 }
 
 // Gzip budgets in bytes. Raise one deliberately, in the same change that needs it.
-const core = await measure('riakuto', 17200, "export * from './dist/index'")
+const core = await measure('riakuto', 19640, "export * from './dist/index'")
 // Use real named exports so a regression in tree shaking will show up here.
 const names = core.filter((n) => !['hydrateRoot', 'ViewTransition', 'addTransitionType'].includes(n))
-await measure('riakuto, no hydrateRoot or ViewTransition', 13460, `export { ${names.join(', ')} } from './dist/index'`)
-await measure('riakuto/compat (all)', 19060, compatAll)
-await measure('Counter', 10500, client(false))
-await measure('Counter (compat)', 10810, client(true))
-await measure('Counter (compat, external classes)', 12280, `import 'riakuto/compat/external-classes'; ${client(true)}`)
+await measure('riakuto, no hydrateRoot or ViewTransition', 15860, `export { ${names.join(', ')} } from './dist/index'`)
+await measure('riakuto/compat (all)', 21580, compatAll)
+await measure('Counter', 10640, client(false))
+await measure('Counter (compat)', 10940, client(true))
+await measure('Counter (compat, external classes)', 12410, `import 'riakuto/compat/external-classes'; ${client(true)}`)
 
 // A looser guard against accidentally pulling the client renderer into server builds.
 await measure('Counter (compat SSR)', 8900, `
@@ -56,15 +56,18 @@ await measure('Counter (compat) + Suspense and use', null, withFeature('Suspense
   globalThis.use = use
   createRoot(document.body).render(jsx(Suspense, { children: jsx(Counter, {}) }))
 `))
-await measure('Counter (compat) + createPortal', null, withFeature('Fragment', `
+await measure('Counter (compat) + createPortal', null, withFeature('', `
   createRoot(document.body).render(createPortal(jsx(Counter, {}), document.body))
 `))
 await measure('Counter (compat) + a class component', null, withFeature('Component', `
   class App extends Component { render() { return jsx(Counter, {}) } }
   createRoot(document.body).render(jsx(App, {}))
 `))
-await measure('Counter (compat) + hydrateRoot', null, withFeature('Fragment', `
+await measure('Counter (compat) + hydrateRoot', null, withFeature('', `
   hydrateRoot(document.body, jsx(Counter, {}))
+`))
+await measure('Counter (compat) + a ref on a Fragment', null, withFeature('Fragment', `
+  createRoot(document.body).render(jsx(Fragment, { ref: () => {}, children: jsx(Counter, {}) }))
 `))
 await measure('Counter (compat) + <ViewTransition>', null, withFeature('ViewTransition', `
   createRoot(document.body).render(jsx(ViewTransition, { children: jsx(Counter, {}) }))

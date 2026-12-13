@@ -9,7 +9,7 @@ import base from './vitest.config.ts'
 const root = fileURLToPath(new URL('./', import.meta.url))
 
 // Server rendering without a DOM, and Node streams: these stay in Node.
-const serverOnly = ['test/conformance/server.test.tsx', 'test/conformance/server-stream.test.tsx', 'test/conformance/prerender.test.tsx']
+const serverOnly = ['test/conformance/server.test.tsx', 'test/conformance/server-stream.test.tsx', 'test/conformance/prerender.test.tsx', 'test/conformance/server-options.test.tsx']
 
 // Vite pre-bundles the dependencies of the tests for the browser. Where a dependency imports
 // `react`, the alias would put a copy of riakuto inside that bundle, apart from the one the tests
