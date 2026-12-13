@@ -264,16 +264,16 @@ import `riakuto` itself, which is a little smaller (a counter is 9.7 KiB, everyt
 there only for React's sake:
 
 ```tsx
-import { createRoot, Suspense, use, useState, useTransition } from 'riakuto'
+import { createRoot, Suspense, useDeferredValue, useState } from 'riakuto'
 
 function App() {
   const [query, setQuery] = useState('')
-  const [isPending, startTransition] = useTransition()
+  const deferredQuery = useDeferredValue(query)
   return (
     <>
-      <input onChange={(e) => startTransition(() => setQuery(e.target.value))} />
+      <input value={query} onChange={(e) => setQuery(e.currentTarget.value)} />
       <Suspense fallback="Loading…">
-        <Results query={query} dim={isPending} />
+        <Results query={deferredQuery} dim={query !== deferredQuery} />
       </Suspense>
     </>
   )
@@ -286,7 +286,7 @@ createRoot(document.getElementById('root')!).render(<App />)
   which is `riakuto/server`. Use it with the automatic JSX runtime: `"jsx": "react-jsx", "jsxImportSource":
   "riakuto"`. Code compiled by React Compiler imports `react/compiler-runtime`; alias that to
   `riakuto/compiler-runtime`.
-- **No legacy.** No class components, no `defaultProps`, no string refs.
+- **No legacy.** No class components, no string refs.
 - **Error boundaries are a component**, since there are no classes:
   `<ErrorBoundary fallback={(error, reset, info) => …} onError={(error, info) => …}>`. `info.componentStack` says
   where the error was thrown.
