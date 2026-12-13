@@ -37,7 +37,7 @@ const kib = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`
 const percent = (n) => `${Math.round(n * 1000) / 10}%`
 const times = (group) => (group.react / group.riakuto).toFixed(1)
 
-/** The chart on the first page, in place of the table of sizes in the README. */
+/** The chart on the first page, in place of the table of sizes in docs/README.md. */
 export function sizeChartHtml({ react, groups }) {
   const max = Math.max(...groups.flatMap((g) => [g.react, g.riakuto]))
   const row = (kind, name, bytes, extra = '') => `<div class="size-row ${kind}">

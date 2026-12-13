@@ -7,7 +7,7 @@ name: Release
 # Publishing uses npm's trusted publishing (OIDC), so no npm token is kept anywhere: the package's settings on
 # npmjs.com name this repository, this workflow and the environment `npm`, and npm adds provenance by itself. A
 # version that npm already has, like the first one, which is published by hand, is not published again; the
-# workflow still runs the checks and makes the GitHub release. See "Releasing" in README.md.
+# workflow still runs the checks and makes the GitHub release. See "Releasing" in docs/contributing.md.
 on:
   push:
     tags: ['v*']

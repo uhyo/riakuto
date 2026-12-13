@@ -40,7 +40,7 @@ await measure('Counter (compat SSR)', 8900, `
   export const render = () => renderToString(jsx(Counter, {}))
 `)
 
-// For comparison, with no budget: React itself, and what each feature adds to the compat counter. The README
+// For comparison, with no budget: React itself, and what each feature adds to the compat counter. docs/bundle-size.md
 // quotes these ("Bundle size and tree shaking"); update them there when they move. The site measures its chart itself.
 await measure('React: Counter', null, reactCounter)
 await measure('React: react + react-dom (all)', null, reactAll)
