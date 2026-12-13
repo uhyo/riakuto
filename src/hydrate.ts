@@ -362,6 +362,13 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       // Without it, a development build says what differed.
       if (tell) {
         const info = { componentStack: '' }
+        if (DEV && process.env.NODE_ENV !== 'production')
+          Object.defineProperty(info, 'digest', {
+            get: () =>
+              console.error(
+                'You are accessing "digest" from the errorInfo object passed to onRecoverableError. This property is no longer provided as part of errorInfo but can be accessed as a property of the Error instance itself.',
+              ),
+          })
         for (const e of errors) tell(e, info)
         gaveUp.forEach((s) => {
           const e: any = Error(GAVE_UP)
