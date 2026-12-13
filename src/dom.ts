@@ -81,6 +81,12 @@ export const safeUrl = (v: any) =>
   typeof v !== 'function' && typeof v !== 'symbol' && JS_URL.test(v)
     ? "javascript:throw new Error('React has blocked a javascript: URL as a security precaution.')"
     : v
+/**
+ * As in React, an empty address is not written: a browser would load the page itself again from it.
+ * The `href` of an `<a>` is the exception (also on the server).
+ */
+export const noEmptyUrl = (type: string, k: string, v: any) =>
+  v === '' && (k === 'src' || k === 'href' || (k === 'data' && type === 'object')) && !(type === 'a' && k === 'href') ? null : v
 /** The value of a form control: as in React, a symbol or a function is an empty string. */
 export const toValue = (v: any) => (typeof v === 'symbol' || typeof v === 'function' ? '' : v)
 
@@ -88,8 +94,12 @@ export const toValue = (v: any) => (typeof v === 'symbol' || typeof v === 'funct
 const namespace = (type: string, parent: any): string =>
   type === 'svg' ? SVG : type === 'math' ? MATH : parent.localName === 'foreignObject' ? HTML : parent.namespaceURI || HTML
 
-export const createNode = (type: string, props: any, parent: any): Element =>
-  document.createElementNS(namespace(type, parent), type, props.is ? { is: props.is } : undefined)
+export const createNode = (type: string, props: any, parent: any): Element => {
+  const n: any = document.createElementNS(namespace(type, parent), type, props.is ? { is: props.is } : undefined)
+  // As in React, a list box is one before its options go in: a select that is not one selects the first option it gets.
+  if (type === 'select') props.multiple ? (n.multiple = true) : props.size && (n.size = props.size)
+  return n
+}
 
 // What is rendered anywhere and ends up in the <head>.
 //
@@ -449,8 +459,9 @@ function setProp(node: any, key: string, value: any, old: any) {
       S.pt?.(name)
     }
   } else {
-    if (typeof value === 'symbol') value = null
-    else if (URL_PROP.test(key) && !custom) value = safeUrl(value)
+    // As in React and on the server, a boolean className is not written (a development build warns).
+    if (typeof value === 'symbol' || (key === 'className' && value === !!value)) value = null
+    else if (!custom) value = noEmptyUrl(node.localName, key, URL_PROP.test(key) ? safeUrl(value) : value)
     // A function is not written, as in React, apart from on a custom element, which gets it as a
     // property: so the action of a form is not. The address that it takes the place of goes.
     if (typeof value === 'function' && !custom) {

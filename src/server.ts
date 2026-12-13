@@ -8,7 +8,7 @@
 // Suspense boundary is `<!--$-->content<!--/$-->`, and one whose content could not be rendered is
 // `<!--$!--><template></template>fallback<!--/$-->`, which tells the client to render the content.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, RECOVERABLE } from './element.js'
-import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, URL_PROP, hoistable, isResource, resourceKey, resourceProps, safeUrl, toValue } from './dom.js'
+import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, URL_PROP, hoistable, isResource, noEmptyUrl, resourceKey, resourceProps, safeUrl, toValue } from './dom.js'
 import { readThenable, serverRender, serverScope, type Fiber } from './core.js'
 import { DEV_ } from './env.js'
 import { componentStack } from './dev.js'
@@ -445,7 +445,7 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
   const acts = action && typeof props[action] === 'function'
   for (const k in props)
     if (!(control && k === 'value') && !(input && k === 'checked') && !(option && k === 'selected') && !(acts && (type === 'form' ? FORM_HOW : SUBMIT_HOW).test(k)))
-      html += attr(k, URL_PROP.test(k) && !custom ? safeUrl(props[k]) : props[k], svg, custom)
+      html += attr(k, custom ? props[k] : noEmptyUrl(type, k, URL_PROP.test(k) ? safeUrl(props[k]) : props[k]), svg, custom)
   if (acts) html += attr(action, "javascript:throw new Error('React form unexpectedly submitted.')", false, false)
   if (type === 'img' && !h.pic) preloadImage(props)
   if (input) {

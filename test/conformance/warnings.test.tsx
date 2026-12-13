@@ -264,3 +264,29 @@ describe('warnings: the memo cache of compiled code', () => {
     ])
   })
 })
+
+describe('warnings: props that are a mistake', () => {
+  it('warns about a boolean className, which is not written', async () => {
+    const { c } = await mount(<div className={true as any} />)
+    expect(matching(/Received `true` for a non-boolean attribute `className`/)).toHaveLength(1)
+    expect(c.innerHTML).toBe('<div></div>')
+  })
+
+  it('warns about children of a textarea', async () => {
+    await mount(<textarea>{'a'}</textarea>)
+    expect(matching(/Use the `defaultValue` or `value` props instead of setting children on <textarea>/)).toHaveLength(1)
+  })
+
+  it('warns about an empty src or href, which is not written', async () => {
+    const { c } = await mount(
+      <>
+        <img src="" />
+        <link href="" />
+        <a href="">a</a>
+      </>,
+    )
+    expect(c.innerHTML).toBe('<img><link><a href="">a</a>')
+    expect(matching(/An empty string \(""\) was passed to the src attribute/)).toHaveLength(1)
+    expect(matching(/An empty string \(""\) was passed to the href attribute/)).toHaveLength(1)
+  })
+})
