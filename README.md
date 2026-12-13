@@ -3,10 +3,14 @@
 React, in a fraction of the size. riakuto runs applications and libraries written for React 19, with React's
 concurrent rendering, from a package that a bundler cuts down to what the application uses.
 
+<!-- size-chart: the documentation site shows a chart of these, measured when it is built -->
+
 | min+gzip | React 19.3 | riakuto |
 | --- | --- | --- |
 | A counter (`createRoot`, `useState` and the JSX runtime) | 67.6 KiB | **10.0 KiB** |
 | Everything there is | 67.6 KiB | **18.0 KiB** |
+
+<!-- /size-chart -->
 
 - **Tree-shakeable.** An application gets all of React's `react-dom`, whatever it uses. riakuto is ES modules split
   by feature: hydration, view transitions, portals, class components and the rest stay out of a bundle that does not
@@ -341,7 +345,10 @@ split at its `##` headings (`site/scripts/pages.mjs` says which heading goes to 
 a heading that no page lists), rendered to HTML by riakuto's `renderToString` at build time. The playground's
 editor is a riakuto app that hydrates the page; it compiles the program in the browser with
 [Sucrase](https://github.com/alangpierce/sucrase) and runs it in a sandboxed iframe that loads `dist/` as it is,
-through an import map (`react` and `react-dom` go to `riakuto/compat`).
+through an import map (`react` and `react-dom` go to `riakuto/compat`). The chart of sizes on the first page,
+which takes the place of the table at the top of this README, and the picture that a link to the site is shown
+with (`og.png`, drawn by [resvg](https://github.com/thx/resvg-js)) are measured when the site is built, with the
+programs of `scripts/bundles.mjs` that `npm run size` measures too.
 
 ```sh
 cd site

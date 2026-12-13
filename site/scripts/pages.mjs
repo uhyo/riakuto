@@ -45,11 +45,16 @@ function headingIds(markdown) {
   return ids
 }
 
-/** @param {string} base The path the site is served under, ending in '/'. */
-export async function buildPages(base) {
+/**
+ * @param {string} base The path the site is served under, ending in '/'.
+ * @param {string} sizeChart HTML that takes the place of the README's table of sizes (between `<!-- size-chart` and
+ *   `<!-- /size-chart -->`).
+ */
+export async function buildPages(base, sizeChart) {
   const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8')
   const sections = splitSections(readme)
 
+  if (!/<!-- size-chart[\s\S]*?<!-- \/size-chart -->/.test(readme)) throw new Error('The README has no size-chart comments around its table of sizes')
   const unplaced = sections.filter((s) => !layout.some((p) => p.sections.includes(s.heading)))
   if (unplaced.length) throw new Error(`README sections on no page (see site/scripts/pages.mjs): ${unplaced.map((s) => s.heading).join(', ')}`)
 
@@ -101,7 +106,7 @@ export async function buildPages(base) {
         },
       },
     })
-    const html = marked.parse(page.markdown)
+    const html = marked.parse(page.markdown).replace(/<!-- size-chart[\s\S]*?<!-- \/size-chart -->\n?/, () => sizeChart)
     return { slug: page.slug, title: page.title, html, toc, href: href(page.slug) }
   })
 }

@@ -39,6 +39,13 @@ jobs:
         working-directory: site
       - run: npm run typecheck && npm run build:site && npm test
         working-directory: site
+      # Pictures of the chart of sizes on the first page, light, dark and narrow, to look at in a review.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: site-screenshots
+          path: site/screenshots/
+          if-no-files-found: ignore
 
   # The js-framework-benchmark operations in Chromium, on riakuto, riakuto/compat and React; the table is in the run's summary,
   # and the job fails when riakuto has got slower against React than bench/baseline.json allows.
