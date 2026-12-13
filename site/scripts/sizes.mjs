@@ -15,8 +15,20 @@ export async function measureSizes() {
   return {
     react: `React ${version.split('.').slice(0, 2).join('.')}`,
     groups: [
-      { title: 'A counter', detail: '<code>createRoot</code>, <code>useState</code> and the JSX runtime', react: await gzip(reactCounter), riakuto: await gzip(client(true)) },
-      { title: 'Everything there is', detail: 'all of <code>react</code>, <code>react-dom</code> and <code>react-dom/client</code>', react: await gzip(reactAll), riakuto: await gzip(compatAll) },
+      {
+        title: 'Everything included',
+        stat: 'with everything included',
+        detail: 'every export of <code>react</code>, <code>react-dom</code> and <code>react-dom/client</code>, so nothing is left out of either',
+        react: await gzip(reactAll),
+        riakuto: await gzip(compatAll),
+      },
+      {
+        title: 'A counter',
+        stat: 'for a counter',
+        detail: 'only <code>createRoot</code>, <code>useState</code> and the JSX runtime: riakuto leaves out what goes unused, React cannot',
+        react: await gzip(reactCounter),
+        riakuto: await gzip(client(true)),
+      },
     ],
   }
 }
@@ -34,7 +46,7 @@ export function sizeChartHtml({ react, groups }) {
 <span class="size-value">${kib(bytes)}${extra}</span>
 </div>`
   return `<figure class="size-chart">
-<figcaption><span class="size-headline">${times(groups[0])}× smaller than React</span> Bundle size, min+gzip</figcaption>
+<figcaption><span class="size-headline">${groups.map((g) => `<span class="size-stat"><strong>${times(g)}×</strong> smaller ${g.stat}</span>`).join('\n')}</span> <span>Bundle size compared with ${react}, min+gzip</span></figcaption>
 ${groups
   .map(
     (g) => `<div class="size-group">
@@ -53,24 +65,29 @@ const font = (weight) => siteRequire.resolve(`@expo-google-fonts/inter/${weight}
 
 /** The picture of a link to the site, 1200 × 630, as PNG. */
 export function ogImage({ react, groups }) {
-  const [g] = groups
   const left = 96
-  const width = 1008
-  const scale = width / g.react
-  const bar = (y, label, bytes, fill, valueFill) => `
-  <text x="${left}" y="${y - 18}" font-size="30" font-weight="600" fill="#9198a1">${label}</text>
-  <rect x="${left}" y="${y}" width="${width}" height="64" rx="12" fill="#151b23"/>
-  <rect x="${left}" y="${y}" width="${Math.max(bytes * scale, 24)}" height="64" rx="12" fill="${fill}"/>
-  <text x="${left + width}" y="${y - 18}" font-size="30" font-weight="700" text-anchor="end" fill="${valueFill}">${kib(bytes)}</text>`
+  const right = 1104
+  const trackLeft = 300
+  const trackWidth = 640
+  const max = Math.max(...groups.flatMap((g) => [g.react, g.riakuto]))
+  const bar = (y, name, bytes, fill, nameFill) => `
+  <text x="${left}" y="${y + 29}" font-size="28" font-weight="600" fill="${nameFill}">${name}</text>
+  <rect x="${trackLeft}" y="${y}" width="${trackWidth}" height="40" rx="8" fill="#151b23"/>
+  <rect x="${trackLeft}" y="${y}" width="${Math.max((bytes / max) * trackWidth, 16)}" height="40" rx="8" fill="${fill}"/>
+  <text x="${right}" y="${y + 29}" font-size="28" font-weight="700" text-anchor="end" fill="${nameFill}">${kib(bytes)}</text>`
+  const group = (y, g) => `
+  <text x="${left}" y="${y}" font-size="30" font-weight="700" fill="#e6edf3">${g.title}</text>
+  <text x="${right}" y="${y}" font-size="30" font-weight="700" text-anchor="end" fill="#4ac08f">${times(g)}× smaller</text>
+  ${bar(y + 22, react, g.react, '#3d444d', '#9198a1')}
+  ${bar(y + 74, 'riakuto', g.riakuto, '#4ac08f', '#4ac08f')}`
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <rect width="1200" height="630" fill="#0d1117"/>
   <rect width="1200" height="8" fill="#4ac08f"/>
-  <text x="${left}" y="150" font-size="96" font-weight="700" fill="#e6edf3">riakuto</text>
-  <text x="${left}" y="214" font-size="38" fill="#9198a1">React, in a fraction of the size.</text>
-  <text x="${left + width}" y="150" font-size="44" font-weight="700" text-anchor="end" fill="#4ac08f">${times(g)}× smaller</text>
-  ${bar(330, `A counter on ${react}`, g.react, '#3d444d', '#e6edf3')}
-  ${bar(480, 'The same counter on riakuto', g.riakuto, '#4ac08f', '#4ac08f')}
-  <text x="${left}" y="590" font-size="26" fill="#9198a1">min+gzip, production bundles</text>
+  <text x="${left}" y="128" font-size="88" font-weight="700" fill="#e6edf3">riakuto</text>
+  <text x="${left}" y="186" font-size="36" fill="#9198a1">React, in a fraction of the size.</text>
+  ${group(268, groups[0])}
+  ${group(440, groups[1])}
+  <text x="${left}" y="598" font-size="24" fill="#9198a1">Bundle size, min+gzip, production bundles</text>
 </svg>`
   return new Resvg(svg, {
     font: {

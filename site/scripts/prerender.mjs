@@ -21,7 +21,7 @@ const pages = await buildPages(base, sizeChartHtml(sizes))
 const nav = pages.map(({ slug, title, href }) => ({ slug, title, href }))
 
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
-const ogImageAlt = `A counter is ${(sizes.groups[0].react / 1024).toFixed(1)} KiB on ${sizes.react} and ${(sizes.groups[0].riakuto / 1024).toFixed(1)} KiB on riakuto, min+gzip.`
+const ogImageAlt = `Bundle sizes, min+gzip: ${sizes.groups.map((g) => `${g.title.toLowerCase()} is ${(g.react / 1024).toFixed(1)} KiB on ${sizes.react} and ${(g.riakuto / 1024).toFixed(1)} KiB on riakuto`).join('; ')}.`
 const documentOf = ({ path, title, description, body, head = '' }) => `<!doctype html>
 <html lang="en">
 <head>
