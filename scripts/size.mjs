@@ -7,6 +7,7 @@ const check = process.argv.includes('--check')
 const kb = (n) => (n / 1024).toFixed(2) + ' KiB'
 let failed = false
 
+// A budget of null measures without checking: for comparisons, which the docs quote.
 async function measure(name, budget, contents) {
   const out = await build({
     stdin: { contents, resolveDir: process.cwd() },
@@ -16,17 +17,19 @@ async function measure(name, budget, contents) {
     target: 'es2022',
     write: false,
     metafile: true,
+    // React reads it to choose its production build; riakuto's development code is removed either way.
+    define: { 'process.env.NODE_ENV': '"production"' },
   })
   const [output] = Object.values(out.metafile.outputs)
   const code = out.outputFiles[0].contents
   const gzip = gzipSync(code).length
-  const over = gzip > budget
+  const over = budget !== null && gzip > budget
   // Production bundles must contain no warnings or component stacks.
   const dev = output.inputs['dist/dev.js']?.bytesInOutput ?? 0
   failed ||= over || dev > 0
   console.log(
     `${name.padEnd(42)} min: ${kb(code.length)}  gzip: ${kb(gzip)}  brotli: ${kb(brotliCompressSync(code).length)}` +
-      (check ? `  budget: ${kb(budget)} ${over ? 'EXCEEDED' : 'ok'}` : '') +
+      (check && budget !== null ? `  budget: ${kb(budget)} ${over ? 'EXCEEDED' : 'ok'}` : '') +
       (dev ? `  ${dev} bytes of dist/dev.js are in it` : ''),
   )
   return output.exports
@@ -64,5 +67,47 @@ await measure('Counter (compat SSR)', 8900, `
   ${counter}
   export const render = () => renderToString(jsx(Counter, {}))
 `)
+
+// For comparison, with no budget: React itself, and what each feature adds to the compat counter. The docs quote
+// these (README.md, "Bundle size and tree shaking"); update them there when they move.
+const react = `
+  import { useState } from 'react'
+  import { jsx } from 'react/jsx-runtime'
+  import { createRoot } from 'react-dom/client'
+  ${counter}
+  createRoot(document.body).render(jsx(Counter, {}))
+`
+await measure('React: Counter', null, react)
+await measure('React: react + react-dom (all)', null, `
+  export * from 'react'
+  export * from 'react-dom'
+  export * from 'react-dom/client'
+  export * from 'react/jsx-runtime'
+`)
+const withFeature = (imports, render) => `
+  import { useState, ${imports} } from './dist/compat/index'
+  import { jsx } from './dist/compat/jsx-runtime'
+  import { createRoot, hydrateRoot } from './dist/compat/client'
+  import { createPortal } from './dist/compat/dom'
+  ${counter}
+  ${render}
+`
+await measure('Counter (compat) + Suspense and use', null, withFeature('Suspense, use', `
+  globalThis.use = use
+  createRoot(document.body).render(jsx(Suspense, { children: jsx(Counter, {}) }))
+`))
+await measure('Counter (compat) + createPortal', null, withFeature('Fragment', `
+  createRoot(document.body).render(createPortal(jsx(Counter, {}), document.body))
+`))
+await measure('Counter (compat) + a class component', null, withFeature('Component', `
+  class App extends Component { render() { return jsx(Counter, {}) } }
+  createRoot(document.body).render(jsx(App, {}))
+`))
+await measure('Counter (compat) + hydrateRoot', null, withFeature('Fragment', `
+  hydrateRoot(document.body, jsx(Counter, {}))
+`))
+await measure('Counter (compat) + <ViewTransition>', null, withFeature('ViewTransition', `
+  createRoot(document.body).render(jsx(ViewTransition, { children: jsx(Counter, {}) }))
+`))
 
 if (check && failed) process.exit(1)

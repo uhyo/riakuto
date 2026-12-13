@@ -61,7 +61,8 @@ if (!process.env.SKIP_BROWSER) {
       Transitions: () => preview.getByPlaceholder('Type here').waitFor(),
       'Suspense and use': () => preview.getByText('User #1').waitFor(),
       'Form actions': () => preview.getByPlaceholder('New todo').waitFor(),
-      'React code (compat)': () => preview.getByText(/^It is /).waitFor(),
+      'Class components': () => preview.getByText(/^It is /).waitFor(),
+      "riakuto's own API": () => preview.getByRole('button', { name: 'Break me' }).waitFor(),
     }
     for (const [name, shown] of Object.entries(expected)) {
       await page.getByLabel('Example').selectOption({ label: name })

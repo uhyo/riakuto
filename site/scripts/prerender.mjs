@@ -37,7 +37,7 @@ async function write(path, html) {
   await writeFile(new URL('index.html', dir), html)
 }
 
-const description = 'A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.'
+const description = 'React, in a fraction of the size: riakuto runs applications and libraries written for React 19, and a bundler cuts it down to what they use.'
 for (const page of pages) {
   await write(page.slug ? `${page.slug}/` : './', documentOf({
     title: page.slug ? `${page.title} · riakuto` : 'riakuto: a small React alternative',
