@@ -1,7 +1,9 @@
 // @vitest-environment node
 // Options of the streaming renderers that a page rarely needs: the nonce for scripts and for style
 // rules, given apart, and `onHeaders`, which is told of resources early enough for a `Link` header.
-import { renderToReadableStream } from 'react-dom/server'
+import { use } from 'react'
+import { preconnect, prefetchDNS, preload } from 'react-dom'
+import { renderToPipeableStream, renderToReadableStream } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
 const read = async (stream: Promise<ReadableStream>) => {
@@ -54,5 +56,82 @@ describe('nonce', () => {
     } finally {
       error.mockRestore()
     }
+  })
+})
+
+describe('onHeaders', () => {
+  const Page = () => {
+    prefetchDNS('https://dns.example')
+    preconnect('https://pre.example', { crossOrigin: 'use-credentials' })
+    preload('/font.woff2', { as: 'font' })
+    preload('/hero.png', { as: 'image', fetchPriority: 'high' })
+    preload('/low.png', { as: 'image' })
+    return (
+      <div>
+        <img src="/a;b.png" referrerPolicy="no-referrer" alt="" />
+        <img srcSet="/s.png 1x" alt="" />
+      </div>
+    )
+  }
+
+  it('is told of the connections, the fonts and the images of a high priority, which the HTML then leaves out', async () => {
+    let headers: Headers | undefined
+    const html = await read(renderToReadableStream(<Page />, { onHeaders: (h) => void (headers = h) }))
+    expect(headers).toBeInstanceOf(Headers)
+    expect(headers!.get('link')).toBe(
+      '<https://dns.example>; rel=dns-prefetch, <https://pre.example>; rel=preconnect; crossorigin="use-credentials", ' +
+        '</font.woff2>; rel=preload; as="font"; crossorigin="", </hero.png>; rel=preload; as="image"; fetchpriority="high", ' +
+        '</a;b.png>; rel=preload; as="image"; referrerpolicy="no-referrer"',
+    )
+    expect(html).toBe(
+      '<link rel="preload" as="image" imageSrcSet="/s.png 1x"/><link rel="preload" href="/low.png" as="image"/>' +
+        '<div><img src="/a;b.png" referrerPolicy="no-referrer" alt=""/><img srcSet="/s.png 1x" alt=""/></div>',
+    )
+  })
+
+  it('stops when the header would get longer than maxHeadersLength', async () => {
+    let headers: Headers | undefined
+    const html = await read(renderToReadableStream(<Page />, { onHeaders: (h) => void (headers = h), maxHeadersLength: 60 }))
+    expect(headers!.get('link')).toBe('<https://dns.example>; rel=dns-prefetch')
+    expect(html).toContain('<link rel="preconnect" href="https://pre.example" crossorigin="use-credentials"/>')
+  })
+
+  it('preloads the stylesheets in the header when the shell is not ready', async () => {
+    let headers: Headers | undefined
+    const never = new Promise<never>(() => {})
+    const Wait = () => use(never)
+    const ctrl = new AbortController()
+    const stream = renderToReadableStream(
+      <>
+        <link rel="stylesheet" href="/s.css" precedence="p" media="print" />
+        <Wait />
+      </>,
+      { onHeaders: (h) => void (headers = h), signal: ctrl.signal, onError: () => {} },
+    )
+    await new Promise((r) => setTimeout(r, 10))
+    expect(headers!.get('link')).toBe('</s.css>; rel=preload; as="style"; media="print"')
+    ctrl.abort()
+    await stream.catch(() => {})
+  })
+
+  it('reports an error that it throws, and goes on', async () => {
+    const errors: unknown[] = []
+    const html = await read(
+      renderToReadableStream(<Page />, {
+        onHeaders: () => {
+          throw Error('bad')
+        },
+        onError: (e) => void errors.push((e as Error).message),
+      }),
+    )
+    expect(errors).toEqual(['bad'])
+    expect(html).toContain('<div>')
+  })
+
+  it('is told with an object by renderToPipeableStream', async () => {
+    const got = await new Promise((res) => {
+      renderToPipeableStream(<Page />, { onHeaders: res, maxHeadersLength: 60 })
+    })
+    expect(got).toEqual({ Link: '<https://dns.example>; rel=dns-prefetch' })
   })
 })

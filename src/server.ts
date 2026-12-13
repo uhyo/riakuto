@@ -114,6 +114,13 @@ interface Request {
   x?: Head
   /** The `nonce` of styles. */
   st?: string
+  /**
+   * `onHeaders`, until it is called: the `Link` headers of the connections, the fonts and the images
+   * of a high priority (which are then not written into the HTML), and how much more fits.
+   */
+  hd?: { l: string[]; n: number } | null
+  /** The keys of what went into the headers. */
+  hk: string[]
 }
 /** A boundary that was sent as its fallback, and waits for its content: where it is in the tree, and its number. */
 type Postponed = [id: string, z: number, n: number, s?: Skeleton | null]
@@ -148,8 +155,8 @@ interface Head {
   f: Out
   /** Every other title, meta and link. */
   e: Out
-  /** The stylesheets of each precedence: `l` the HTML of the links, `h` and `c` the `href` and the rules of each `<style>`, which are written as one. */
-  s: Map<string, { l: string; h: string[]; c: Out }>
+  /** The stylesheets of each precedence: `l` the HTML of the links, `p` their props, `h` and `c` the `href` and the rules of each `<style>`, which are written as one. */
+  s: Map<string, { l: string; p: any[]; h: string[]; c: Out }>
   /** Where it is written, when a `<head>` is rendered. */
   o?: Out
   /** How many images are preloaded with a high priority. */
@@ -187,7 +194,7 @@ const collect = (S.rs = (type: string, props: any, api?: any, img?: any) => {
   const { precedence, rel, as } = props
   if (precedence != null) {
     let g = c.s.get(precedence)
-    if (!g) c.s.set(precedence, (g = { l: '', h: [], c: out(null) }))
+    if (!g) c.s.set(precedence, (g = { l: '', p: [], h: [], c: out(null) }))
     if (type === 'style') {
       // As in React, rules are only sent with the nonce of the render, if it has one.
       const st = req && req.st
@@ -202,17 +209,45 @@ const collect = (S.rs = (type: string, props: any, api?: any, img?: any) => {
       return true
     }
     o.h = g.l
+    g.p.push(props)
   }
   let p = resourceProps(type, props)
   if (api) {
     const order = type === 'script' ? SCRIPT_ORDER : LINK_ORDER
     p = Object.fromEntries(Object.entries(p).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])))
   }
+  // As in React, what `prefetchDNS`, `preconnect` and `preload` ask for of a font or an image of a
+  // high priority, and the preload of a rendered image, go into the `Link` header while it has room.
+  const hd = req && req.hd
+  if (hd && (api || img)) {
+    const k =
+      /^(dns|preco)/.test(rel) ? 0
+      : rel !== 'preload' ? -1
+      : as === 'font' ? 1
+      : as === 'image' && typeof props.imageSrcSet !== 'string' && (img ? props.fetchPriority === 'high' || hd.l[2].length < 500 : props.fetchPriority === 'high') ? 2
+      : -1
+    if (k >= 0 && hd.n > 0) {
+      const h = linkHeader(props.href, rel, k && as, img || p)
+      if ((hd.n -= h.length + 2) >= 0) {
+        hd.l[k] += (hd.l[k] && ', ') + h
+        req!.hk.push(key)
+        return true
+      }
+    }
+  }
   host(o, type, p, null, ROOT, '', 0)
   if (precedence != null) c.s.get(precedence)!.l = o.h
   else c.b[type === 'script' ? 4 : /^(dns|preco)/.test(rel) ? 0 : as === 'font' ? 1 : as === 'image' && (props.fetchPriority === 'high' || (img && c.i < 10)) ? (c.i++, 2) : 5] += o.h
   return true
 })
+/** An entry of a `Link` header: `<href>; rel=…`, with `as` and the string values of `params`. */
+const linkHeader = (href: string, rel: string, as: any, params: any) => {
+  const pc = (m: string) => '%' + m.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
+  const q = (v: string) => '"' + v.replace(/["';,\n\r]/g, pc) + '"'
+  let h = '<' + ('' + href).replace(/[<>\n\r]/g, pc) + '>; rel=' + rel + (as ? '; as=' + q(as) : '')
+  for (const k in params) if (typeof params[k] === 'string' && LINK_ORDER.indexOf(k) > 1) h += '; ' + k.toLowerCase() + '=' + q(params[k])
+  return h
+}
 // `browser()`: `use` of it throws an error that leaves the nearest Suspense boundary to the client,
 // which is told with its digest, '', not to report it. It goes to `onBrowserBailout`, not `onError`.
 const BAILED = 'The reason for browser-only rendering could not be determined because its initializer threw.'
@@ -358,12 +393,21 @@ function attr(k: string, v: any, svg: boolean, custom: boolean): string {
 }
 
 /** As React does, an image that is not lazy is preloaded from the head, unless its address is in it (`data:`) or it is of a low priority. */
-const preloadImage = ({ src, srcSet, sizes, loading, crossOrigin: x, integrity, type, fetchPriority, referrerPolicy }: any) => {
+const preloadImage = ({ src, srcSet, sizes, loading, crossOrigin: x, integrity, nonce, type, fetchPriority, referrerPolicy }: any) => {
   const ok = (a: any) => a == null || (typeof a === 'string' && !/^data:/i.test(a))
   if (loading !== 'lazy' && (src || srcSet) && ok(src) && ok(srcSet) && fetchPriority !== 'low') {
     const crossOrigin = typeof x === 'string' ? (x === 'use-credentials' ? x : '') : undefined
     const imageSizes = typeof sizes === 'string' ? sizes : undefined
-    collect('link', { rel: 'preload', as: 'image', href: srcSet ? undefined : src, imageSrcSet: srcSet, imageSizes, crossOrigin, integrity, type, fetchPriority, referrerPolicy }, 0, 1)
+    // `img`: what its entry in the `Link` header has, which is its nonce too.
+    collect('link', { rel: 'preload', as: 'image', href: srcSet ? undefined : src, imageSrcSet: srcSet, imageSizes, crossOrigin, integrity, type, fetchPriority, referrerPolicy }, 0, {
+      imageSizes,
+      crossOrigin,
+      integrity,
+      nonce,
+      type,
+      fetchPriority,
+      referrerPolicy,
+    })
   }
 }
 
@@ -794,9 +838,17 @@ export interface RenderToReadableStreamOptions {
    */
   nonce?: string | { script?: string; style?: string }
   /** Written as a `<script type="importmap">`, ahead of every script. */
-  importMap?: { imports?: Record<string, string>; scopes?: Record<string, Record<string, string>> }
+  importMap?: { imports?: Record<string, string>; scopes?: Record<string, Record<string, string>>; integrity?: Record<string, string> }
   /** What the stream is put into, when that is not HTML: the namespace of SVG or of MathML. */
   namespaceURI?: string
+  /**
+   * Called once, early, with a `Link` header for what the page will need: connections, fonts,
+   * images of a high priority and, when the shell is not ready yet, its stylesheets. What it has
+   * is then not written into the HTML.
+   */
+  onHeaders?: (headers: Headers) => void
+  /** How long the `Link` header may get. 2000 when left out. */
+  maxHeadersLength?: number
 }
 
 export interface BootstrapScript {
@@ -911,7 +963,11 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre?: false, rp?: PostponedState): Promise<RiakutoReadableStream>
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre: true, rp?: PostponedState): Promise<PrerenderResult>
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre = false, rp?: PostponedState): Promise<any> {
-  const { identifierPrefix = '', signal, onError = () => {}, onBrowserBailout = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce: n, importMap, namespaceURI = '' } = options
+  const { identifierPrefix = '', signal, onError = () => {}, onBrowserBailout = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce: n, importMap, namespaceURI = '', onHeaders, maxHeadersLength: m } = options
+  if (DEV && process.env.NODE_ENV !== 'production' && onHeaders && typeof m === 'number' && m <= 0)
+    console.error(
+      `React expected a positive non-zero \`maxHeadersLength\` option but found ${m || 'zero'} instead. When using the \`onHeaders\` option you may supply an optional \`maxHeadersLength\` option as well however, when setting this value to zero or less no headers will be captured.`,
+    )
   const nonce = typeof n === 'string' ? n : n && n.script
   const id = ids(identifierPrefix)
   /**
@@ -1008,6 +1064,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     over = true
     let s = ''
     let left: PostponedState | null = rp || null
+    headers(shell)
     if (shell) {
       s = next(true)[0]
       const b = (rp ? rp.b!.filter((x) => !r.seen!.has(x)) : []).concat(postponed(r, r.o))
@@ -1017,7 +1074,8 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
       s += tail
     }
     // Nothing was sent: the shell is rendered again, from the start.
-    else if (!rp) left = { o: { identifierPrefix, namespaceURI, bootstrapScriptContent, bootstrapScripts, bootstrapModules, importMap }, b: null, n: 0, k: [] }
+    // What went into the headers is not sent again.
+    else if (!rp) left = { o: { identifierPrefix, namespaceURI, bootstrapScriptContent, bootstrapScripts, bootstrapModules, importMap }, b: null, n: 0, k: r.hk }
     const prelude = new ReadableStream<Uint8Array>({
       start(c) {
         if (s) c.enqueue(encoder.encode(s))
@@ -1025,6 +1083,32 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
       },
     })
     ready({ prelude, postponed: left } satisfies PrerenderResult)
+  }
+
+  /**
+   * Calls `onHeaders`, once. When the shell is not ready (`!done`), the header preloads its
+   * stylesheets too, while there is room.
+   */
+  const headers = (done: boolean) => {
+    const hd = r.hd
+    if (!hd) return
+    r.hd = null
+    try {
+      const l = hd.l.filter(Boolean)
+      if (!done)
+        out: for (const g of r.c.s.values())
+          for (const p of g.p) {
+            if (hd.n <= 0) break out
+            const { href, crossOrigin, integrity, nonce, type, fetchPriority, referrerPolicy, media } = p
+            const h = linkHeader(href, 'preload', 'style', { crossOrigin, integrity, nonce, type, fetchPriority, referrerPolicy, media })
+            if ((hd.n -= h.length + 2) < 0) break out
+            l.push(h)
+            r.hk.push(resourceKey('link', { rel: 'preload', href }))
+          }
+      onHeaders!(new Headers(l.length ? { Link: l.join(', ') } : {}))
+    } catch (e) {
+      onError(e, {} as ErrorInfo)
+    }
   }
 
   const settle = () => {
@@ -1045,6 +1129,8 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     c: newHead(),
     pre,
     st: n && typeof n === 'object' ? n.style : undefined,
+    hd: onHeaders && { l: ['', '', ''], n: 2 + (typeof m === 'number' ? m : 2000) },
+    hk: [],
     fail(b, e, info) {
       b.s = 2
       b.g = isBailout(e) ? (onBrowserBailout(e, info), '') : digest(onError(e, info))
@@ -1083,7 +1169,10 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
       }
       if (!r.s && !r.n) {
         r.s = 1
-        if (!pre) ready(stream)
+        if (!pre) {
+          headers(true)
+          ready(stream)
+        }
       }
       settle()
     },
@@ -1170,6 +1259,8 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
   const h: Host = /svg$/.test(namespaceURI) ? { ...ROOT, svg: true } : /MathML$/.test(namespaceURI) ? { ...ROOT, math: true } : ROOT
   r.pinged.push({ f: list, c: children, parent: null, h, o: r.o, id, z: 0, t: null })
   r.work()
+  // As in React, the headers wait for what the first pass leaves, unless the shell is ready first.
+  if (r.hd && !pre) setTimeout(() => headers(r.s > 0))
   return promise
 }
 

@@ -21,8 +21,9 @@ const readable = (s: ReadableStream<Uint8Array>) => {
 }
 
 /** `prerender`, with the prelude as a `Readable` of Node. */
-export async function prerenderToNodeStream(children: any, options?: PrerenderOptions) {
-  const { prelude, postponed } = await pre(children, options)
+export async function prerenderToNodeStream(children: any, options: Omit<PrerenderOptions, 'onHeaders'> & { onHeaders?: (headers: { Link?: string }) => void } = {}) {
+  const f = options.onHeaders
+  const { prelude, postponed } = await pre(children, { ...options, onHeaders: f && ((h) => f(h.has('link') ? { Link: h.get('link')! } : {})) })
   return { prelude: readable(prelude), postponed }
 }
 
