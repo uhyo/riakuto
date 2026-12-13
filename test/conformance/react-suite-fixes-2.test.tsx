@@ -74,6 +74,33 @@ describe("an implicit head (#97)", () => {
     expect(html).toBe("<html><head><title>t</title></head><body>hi</body></html>");
   });
 
+  it("waits for a head that renders later, and adds none of its own", async () => {
+    const d = deferred<void>();
+    function Head() {
+      use(d.promise);
+      return (
+        <head>
+          <title>t</title>
+        </head>
+      );
+    }
+    function App() {
+      preload("/a.png", { as: "image" });
+      return (
+        <html>
+          <Head />
+          <body>hi</body>
+        </html>
+      );
+    }
+    const stream = renderToReadableStream(<App />);
+    d.resolve();
+    const html = await readStream(await stream);
+    expect(html).toBe(
+      '<!DOCTYPE html><html><head><link rel="preload" href="/a.png" as="image"/><title>t</title></head><body>hi</body></html>',
+    );
+  });
+
   it("adds no head when there is no html", () => {
     expect(renderToString(<div><title>t</title>hi</div>)).toBe("<title>t</title><div>hi</div>");
   });
