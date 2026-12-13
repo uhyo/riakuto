@@ -71,22 +71,27 @@ const CONTROL = /^(input|select|textarea)$/
 const EVENT_ALIAS: Record<string, string> = { doubleclick: 'dblclick', focus: 'focusin', blur: 'focusout' }
 
 /** The props that are an address, which React does not let be a `javascript:` one (also on the server). */
-export const URL_PROP = /^(href|src|action|formAction|xlinkHref|xlink:href)$/
+const URL_PROP = /^(href|src|action|formAction|xlinkHref|xlink:href)$/
 const JS_URL = RegExp('^[\\0- ]*' + [...'javascript:'].join('[\\t\\n\\r]*'), 'i')
 /**
  * An address as React writes it: one that a browser would run as a script, however it is spelled,
  * is replaced with one that only throws. What is not written (no string) is left as it is.
  */
-export const safeUrl = (v: any) =>
+const safeUrl = (v: any) =>
   typeof v !== 'function' && typeof v !== 'symbol' && JS_URL.test(v)
     ? "javascript:throw new Error('React has blocked a javascript: URL as a security precaution.')"
     : v
 /**
- * As in React, an empty address is not written: a browser would load the page itself again from it.
- * The `href` of an `<a>` is the exception (also on the server).
+ * The value of a prop as it is written, for what is an address: one that a browser would run as a
+ * script is made safe (see `safeUrl`), and as in React, an empty one is not written, since a browser would
+ * load the page itself again from it. The `data` of an `<object>` is one too, and the `href` of an `<a>` may
+ * be empty (also on the server).
  */
-export const noEmptyUrl = (type: string, k: string, v: any) =>
-  v === '' && (k === 'src' || k === 'href' || (k === 'data' && type === 'object')) && !(type === 'a' && k === 'href') ? null : v
+export const urlValue = (type: string, k: string, v: any) => {
+  const obj = k === 'data' && type === 'object'
+  if (obj || URL_PROP.test(k)) v = safeUrl(v)
+  return v === '' && (k === 'src' || k === 'href' || obj) && !(type === 'a' && k === 'href') ? null : v
+}
 /** The value of a form control: as in React, a symbol or a function is an empty string. */
 export const toValue = (v: any) => (typeof v === 'symbol' || typeof v === 'function' ? '' : v)
 
@@ -161,7 +166,7 @@ export const toHead = (n: any) => {
  * after the last one of its precedence, and a new precedence after all the others; in a shadow
  * tree, it stays in that tree. A stylesheet that was put there and is still loading has the
  * promise of that as `_w`, until it has loaded or failed to. This is also what `preload` and the like call, for a `<link>` that is
- * not a stylesheet: the head gets one for each that is asked for here.
+ * not a stylesheet: the head gets one for each that is asked for here, unless the document has it already.
  */
 export const acquire = (type: string, props: any, at: any) => {
   const doc = at.ownerDocument || at
@@ -173,10 +178,13 @@ export const acquire = (type: string, props: any, at: any) => {
   const known = (root._s ||= new Map())
   let n = known.get(key)
   if (!n) {
-    const all: any[] =
-      sheet || type === 'script' ? [...root.querySelectorAll(sheet ? 'link[rel=stylesheet][data-precedence],style[data-precedence]' : 'script[async]')] : []
+    // Any other link has a `rel` that `preload` and the like give, which is a plain word.
+    const all: any[] = [...root.querySelectorAll(sheet ? 'link[rel=stylesheet][data-precedence],style[data-precedence]' : type === 'script' ? 'script[async]' : 'link[rel=' + props.rel + ']')]
     // The server writes the styles of one precedence as one element, which has the `href` of each.
-    n = all.find((o) => (o.dataset.href ? o.dataset.href.split(' ') : [o.getAttribute('href') ?? o.getAttribute('src')]).includes(props.href ?? props.src))
+    // A preload of an image can have no `href`: then it is told by its `imagesrcset`.
+    n = all.find((o) =>
+      (o.dataset.href ? o.dataset.href.split(' ') : [o.getAttribute('href') ?? o.getAttribute('src') ?? o.getAttribute('imagesrcset')]).includes(props.href ?? props.src ?? props.imageSrcSet),
+    )
     if (!n) {
       n = doc.createElement(type)
       updateProps(n, {}, resourceProps(type, props))
@@ -458,10 +466,12 @@ function setProp(node: any, key: string, value: any, old: any) {
       types.add(name)
       S.pt?.(name)
     }
-  } else {
+    // Any other prop that starts with `on` is not written, as in React (also on the server): a string
+    // must not become a handler that the browser runs. A custom element gets it as any other.
+  } else if (custom || !/^on./i.test(key)) {
     // As in React and on the server, a boolean className is not written (a development build warns).
     if (typeof value === 'symbol' || (key === 'className' && value === !!value)) value = null
-    else if (!custom) value = noEmptyUrl(node.localName, key, URL_PROP.test(key) ? safeUrl(value) : value)
+    else if (!custom) value = urlValue(node.localName, key, value)
     // A function is not written, as in React, apart from on a custom element, which gets it as a
     // property: so the action of a form is not. The address that it takes the place of goes.
     if (typeof value === 'function' && !custom) {

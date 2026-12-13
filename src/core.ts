@@ -775,6 +775,8 @@ function begin(f: Fiber): Fiber | null {
           }
         }
       }
+      // A form knows its fiber, for `requestFormReset` and for the errors of its action.
+      if (type === 'form') f.node_._f = f
       // As in React, what is in a `<noscript>` is only for a browser without scripts: it is not built here.
       kids = props.dangerouslySetInnerHTML || type === 'noscript' ? null : props.children
       break
@@ -1025,9 +1027,12 @@ const hostSibling = (f: Fiber): any => {
   }
 }
 
+/** What the commit is removing now, with all that is in it. */
+let gone: Fiber | null = null
 const commitError = (f: Fiber, e: any) => {
-  for (let b = f.parent_; b; b = b.parent_)
-    if (b.tag_ === T.Err && !b.state_) {
+  // A boundary that is being removed with `f` is skipped, as in React: the error goes to one that stays.
+  for (let b = f.parent_, out = !gone || f === gone; b; out ||= b === gone, b = b.parent_)
+    if (out && b.tag_ === T.Err && !b.state_) {
       const info = infoOf(f)
       b.node_.p = { error: e, info }
       tell(rootOf(f), 1, e, info)
@@ -1172,10 +1177,11 @@ function mutate(f: Fiber) {
     const host = hostAt(f)
     dying = []
     for (const d of f.del_) {
-      unmount(d, host)
+      unmount((gone = d), host)
       d.parent_ = null
       if (d.alt_) d.alt_.parent_ = null
     }
+    gone = null
     if (dying.length) passiveDestroys.set(f, dying)
   }
   const flags = f.flags_
@@ -1332,6 +1338,8 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
     root.d = 1
     snapshot(finished)
     mutate(finished)
+    // The forms whose transition this is are reset, now that their elements have what it renders.
+    for (const x of resets.splice(0)) x.s && x.l & lanes ? x.f.reset() : resets.push(x)
     if (H) H.commit_()
     root.cur_ = finished
     layout(finished)
@@ -1783,16 +1791,33 @@ export function startTransition(fn: () => any) {
           actionLane = 0
           actionThenable = null
           actionDone()
+          settle()
         }
       }
       r.then(done, (e: any) => {
         done()
         report(e)
       })
-    }
+    } else if (!prev && !actionCount) settle()
   } finally {
     transition = prev
   }
+}
+
+/**
+ * The forms that `requestFormReset` was called for: `f` the form, `l` the lane of its transition,
+ * `s` whether that transition is over. Each is reset in the commit of that lane once it is (see
+ * `commitRoot`), which renders the form in it, so that there is one.
+ */
+let resets: { f: any; l: number; s?: any }[] = []
+const settle = () => {
+  for (const x of resets) if (!x.s) scheduleUpdate((x.s = x.f._f), x.l)
+}
+
+/** Resets a form when the transition that this is called in is committed, as React does; outside of one, at once. */
+export const requestFormReset = (form: HTMLFormElement) => {
+  if (!(form as any)._f) throw Error('Invalid form element. requestFormReset must be passed a form that was rendered by React.')
+  transition ? resets.push({ f: form, l: tLane() }) : form.reset()
 }
 
 /**
@@ -1809,10 +1834,16 @@ const submit = (e: any) => {
   e.preventDefault()
   const data = new FormData(form, by)
   startTransition(async () => {
-    const r = action(data)
-    if (S.fs) S.fs(form, data, action, r)
-    await r
-    form.reset()
+    // The form is reset when the action is over, with what its transition renders (see `requestFormReset`).
+    resets.push({ f: form, l: tLane() })
+    // What it throws goes to the nearest error boundary, as in React.
+    try {
+      const r = action(data)
+      if (S.fs) S.fs(form, data, action, r)
+      await r
+    } catch (x) {
+      commitError(form._f, x)
+    }
   })
 }
 
