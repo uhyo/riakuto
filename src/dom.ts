@@ -39,6 +39,9 @@ export const S: {
   fs?: (form: any, data: FormData, action: any, result: any) => void
   /** Set by server.ts: the error that `use(browser(reason))` throws on the server. */
   rc?: (x: any) => Error
+  /** Set by fragment.ts: the instance that the `ref` of a <Fragment> is given, and what changes in it. */
+  fi?: (f: any) => any
+  fc?: (f: any, how: number) => void
 } = {
   busy: () => (open = open.filter(([e, k]) => e[k] && e.eventPhase)).length > 0,
 }
@@ -316,6 +319,8 @@ export const fire = (node: any, e: any, id: string, k: string) => {
     for (const n of [...e.composedPath().filter((n: any) => k === '_c' || e.bubbles || n === e.target), ...(e._x || [])]) if (has(n, id)) e[k]++
     open.push([e, k])
   }
+  // As in React, what an event on a text has as its target is the element that the text is in.
+  if (e.target && e.target.nodeType === 3) Object.defineProperty(e, 'target', { value: e.target.parentNode })
   try {
     if (S.on) S.on(e)
     const l = node._l

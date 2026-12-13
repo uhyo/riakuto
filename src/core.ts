@@ -544,7 +544,7 @@ function reconcile(parent: Fiber, kids: any) {
   let prev: Fiber | null = null
   let last = 0
 
-  if (kids && kids.$$typeof === ELEMENT && kids.type === Fragment && kids.key === null) kids = kids.props.children
+  if (kids && kids.$$typeof === ELEMENT && kids.type === Fragment && kids.key === null && kids.props.ref === undefined) kids = kids.props.children
   if (!isArray(kids)) kids = [kids]
   else if (DEV && process.env.NODE_ENV !== 'production') checkKeys(kids, parent)
 
@@ -1040,13 +1040,13 @@ const runCreate = (f: Fiber, t: number) => {
 }
 
 /** Whether `f` is what a `ref` can be given for: an element, or a <ViewTransition>. */
-const hasRef = (f: Fiber) => f.tag_ === T.Host || f.type_ === VIEW_TRANSITION
+const hasRef = (f: Fiber) => f.tag_ === T.Host || f.type_ === VIEW_TRANSITION || (f.type_ === Fragment && !!S.fi)
 
 // The ref a node is attached to, and its cleanup, are kept on the node (`_r`): detaching is then
 // safe to ask for twice, which happens when hidden content is unmounted.
 const detachRef = (f: Fiber) => {
   const n = f.node_
-  const a = n._r
+  const a = n && n._r
   if (a) {
     n._r = 0
     if (typeof a[1] === 'function') a[1]()
@@ -1055,7 +1055,7 @@ const detachRef = (f: Fiber) => {
   }
 }
 const attachRef = (f: Fiber) => {
-  const n = f.node_
+  const n = (f.node_ ||= S.fi!(f))
   const r = f.props_.ref
   let c
   if (typeof r === 'function') c = r(n)
@@ -1068,6 +1068,7 @@ function unmount(f: Fiber, host: any) {
     for (const e of f.fx_) e.t & E.Passive ? dying.push(e.i) : destroy(e.i, f)
   const own = f.tag_ === T.Host || f.tag_ === T.Text
   if (hasRef(f)) detachRef(f)
+  S.fc?.(f, -1)
   if (host && dehydrated(f)) for (const n of H!.range_(f.node_)) n.remove()
   for (let c = f.child_; c; c = c.sibling_) unmount(c, f.tag_ === T.Portal ? f.node_ : own ? null : host)
   // What is in the head goes even when an element around it is removed with all that is in it.
@@ -1121,7 +1122,10 @@ const disconnect = (f: Fiber, t: number) => {
   for (let c = f.child_; c; c = c.sibling_)
     if (!(c.tag_ === T.Off && c.state_ && (t & E.Layout || c.type_))) {
       runDestroy(c, t)
-      if (t & E.Layout && hasRef(c)) detachRef(c)
+      if (t & E.Layout) {
+        if (hasRef(c)) detachRef(c)
+        S.fc?.(c, 0)
+      }
       disconnect(c, t)
     }
 }
@@ -1141,10 +1145,16 @@ function mutate(f: Fiber) {
   const cur = f.alt_
   // From an inner HTML to children: the HTML goes before the children are put in.
   if (flags & F.Update && cur && cur.props_.dangerouslySetInnerHTML && !f.props_.dangerouslySetInnerHTML) f.node_.textContent = ''
+  // A Fragment detaches its ref before what is in it does, and attaches it before, as in React.
+  if (f.type_ === Fragment && f.node_) {
+    if (flags & F.Ref && cur) detachRef(cur)
+    f.node_._fragmentFiber = f
+  }
   if (f.sub_ & F.Mutation) for (let c = f.child_; c; c = c.sibling_) mutate(c)
   if (flags & F.Placement) {
     const h = hostFiber(f.parent_!)
     insert(f, hostAt(h), hostSibling(f), h.tag_ === T.Portal && hostAt(h.parent_!))
+    S.fc?.(f, 2)
     f.flags_ &= ~F.Placement
   }
   if (flags & F.Ref && cur) detachRef(cur)
@@ -1171,9 +1181,12 @@ function layout(f: Fiber, all?: any) {
     if (f.state_) return
     all ||= f.flags_ & F.Visibility
   }
+  const ref = f.flags_ & F.Ref || (all && hasRef(f) && f.props_.ref)
+  if (ref && f.type_ === Fragment) attachRef(f)
   if (all || f.sub_ & (F.Layout | F.Ref | F.Visibility)) for (let c = f.child_; c; c = c.sibling_) layout(c, all)
   if (all || f.flags_ & F.Layout) runCreate(f, all ? E.Layout : E.Layout | E.Has)
-  if (f.flags_ & F.Ref || (all && hasRef(f) && f.props_.ref)) {
+  if (all) S.fc?.(f, 1)
+  if (ref && f.type_ !== Fragment) {
     if (!f.alt_ && f.props_.autoFocus && !(f.flags_ & F.Hydrate)) f.node_.focus()
     attachRef(f)
   }

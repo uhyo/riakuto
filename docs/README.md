@@ -3,12 +3,12 @@ concurrent rendering, from a package that a bundler cuts down to what the applic
 
 <!-- size-chart: the documentation site shows a chart of these, measured when it is built -->
 
-**3.8× smaller than React** with everything included:
+**3.3× smaller than React** with everything included:
 
 | min+gzip | React 19.3 | riakuto |
 | --- | --- | --- |
-| Everything included (every export of `react`, `react-dom` and `react-dom/client`) | 67.6 KiB | **18.0 KiB** |
-| With tree shaking: minimal application (counter: only `createRoot`, `useState` and the JSX runtime) | 67.6 KiB | **10.0 KiB** |
+| Everything included (every export of `react`, `react-dom` and `react-dom/client`) | 67.6 KiB | **20.6 KiB** |
+| With tree shaking: minimal application (counter: only `createRoot`, `useState` and the JSX runtime) | 67.6 KiB | **10.1 KiB** |
 
 <!-- /size-chart -->
 

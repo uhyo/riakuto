@@ -1,5 +1,4 @@
 export {
-  Fragment,
   Suspense,
   Activity,
   StrictMode,
@@ -41,6 +40,7 @@ export {
   flushSync,
   act,
 } from './core.js'
+export { Fragment } from './fragment.js'
 export { createPortal } from './portal.js'
 export { hydrateRoot } from './hydrate.js'
 export { ViewTransition, addTransitionType } from './transition.js'
