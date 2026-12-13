@@ -1,6 +1,6 @@
 {
   "name": "riakuto",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "A small React alternative with first-class concurrent rendering",
   "license": "MIT",
   "keywords": [
