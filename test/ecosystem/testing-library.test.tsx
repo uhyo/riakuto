@@ -99,7 +99,10 @@ it('findBy and waitFor see async updates', async () => {
 })
 
 it('Suspense with findBy', async () => {
-  const data = new Promise<string>((r) => setTimeout(() => r('data'), 10))
+  // Resolved by hand once the fallback has been seen: a timer could fire before `act` returns on a
+  // slow machine, and then both React and riakuto would already show the data.
+  let resolve!: (value: string) => void
+  const data = new Promise<string>((r) => (resolve = r))
   function Show() {
     return <p>{use(data)}</p>
   }
@@ -111,6 +114,7 @@ it('Suspense with findBy', async () => {
     )
   })
   expect(screen.getByText('waiting')).toBeTruthy()
+  setTimeout(() => resolve('data'), 10)
   expect(await screen.findByText('data')).toBeTruthy()
 })
 
