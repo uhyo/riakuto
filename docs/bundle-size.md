@@ -1,12 +1,12 @@
 # Bundle size and tree shaking
 
 An application pays for what it imports. React is the same 67.6 KiB min+gzip whatever an application uses of it;
-riakuto starts at 11.2 KiB for a minimal application (a counter that uses only `createRoot`, `useState` and the JSX
+riakuto starts at 11.1 KiB for a minimal application (a counter that uses only `createRoot`, `useState` and the JSX
 runtime), and each feature adds its own code when the application uses it:
 
 | A minimal application (counter), and | min+gzip |
 | --- | --- |
-| nothing else | 11.2 KiB |
+| nothing else | 11.1 KiB |
 | Suspense and `use` | 11.3 KiB |
 | `createPortal` | 11.5 KiB |
 | a class component | 12.7 KiB |

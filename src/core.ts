@@ -9,7 +9,7 @@
 //   Only non-urgent lanes are time-sliced.
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY, RECOVERABLE } from './element.js'
-import { S, SINGLE, acquire, body, clear, createNode, hoist, isResource, own, release, report, toHead, updateProps } from './dom.js'
+import { S, SINGLE, acquire, body, clear, createNode, hoist, isResource, report, single, toHead, updateProps } from './dom.js'
 import { DEV_, queueTask, setImmediateNative, setTimeoutNative } from './env.js'
 import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender, warn } from './dev.js'
 import type {
@@ -752,11 +752,18 @@ function begin(f: Fiber): Fiber | null {
       if (H) H.root_(hostAt(f))
       break
     case T.Host:
+    case T.Single:
       if (props.ref != null && typeof props.ref !== 'function' && typeof props.ref !== 'object')
         throw Error('Expected ref to be a function' + (DEV && process.env.NODE_ENV !== 'production' ? ', an object returned by React.createRef(), or undefined/null.' : ''))
       if (!f.node_) {
         const at = hostAt(f.parent_!)
-        if ((f.node_ = hoist(type, props, at, H && H.on_))) {
+        if (f.tag_ === T.Single) {
+          // The document's own: see "Singletons".
+          const doc = at.ownerDocument
+          f.node_ = doc[type] || doc.documentElement
+          if (H && H.single_(f.node_)) f.flags_ |= F.Hydrate
+          if (DEV && process.env.NODE_ENV !== 'production') checkNesting(type, htmlAround(f))
+        } else if ((f.node_ = hoist(type, props, at, H && H.on_))) {
           // It goes into the head, in the commit: the markup does not have it here. One that the
           // document has already (it has a parent) is hydrated where it is.
           if (H) H.off_(f, f.node_.parentNode && f.node_)
@@ -782,15 +789,6 @@ function begin(f: Fiber): Fiber | null {
       if (type === 'form') f.node_._f = f
       // As in React, what is in a `<noscript>` is only for a browser without scripts: it is not built here.
       kids = props.dangerouslySetInnerHTML || type === 'noscript' ? null : props.children
-      break
-    case T.Single:
-      if (!f.node_) {
-        const doc = wipRoot!.c.ownerDocument || wipRoot!.c
-        f.node_ = doc[type] || doc.documentElement
-        if (H && H.single_(f.node_)) f.flags_ |= F.Hydrate
-        if (DEV && process.env.NODE_ENV !== 'production') checkNesting(type, htmlAround(f))
-      }
-      kids = props.dangerouslySetInnerHTML ? null : props.children
       break
     case T.Text:
       return null
@@ -1125,7 +1123,7 @@ function unmount(f: Fiber, host: any) {
     for (const e of f.fx_) e.t & E.Passive ? dying.push(e.i) : destroy(e.i, f)
   const own = f.tag_ === T.Host || f.tag_ === T.Text
   if (hasRef(f)) detachRef(f)
-  if (f.tag_ === T.Single) release(f.node_, f.props_)
+  if (f.tag_ === T.Single) single(f.node_, f.props_)
   S.fc?.(f, -1)
   if (host && dehydrated(f)) for (const n of H!.range_(f.node_)) n.remove()
   for (let c = f.child_; c; c = c.sibling_) unmount(c, f.tag_ === T.Portal ? f.node_ : own ? null : host)
@@ -1183,7 +1181,7 @@ const disconnect = (f: Fiber, t: number) => {
       if (t & E.Layout) {
         if (hasRef(c)) detachRef(c)
         // A singleton that is hidden is given up: see `layout`.
-        if (c.tag_ === T.Single) release(c.node_, c.props_)
+        if (c.tag_ === T.Single) single(c.node_, c.props_)
         S.fc?.(c, 0)
       }
       disconnect(c, t)
@@ -1244,7 +1242,7 @@ function layout(f: Fiber, all?: any) {
   }
   const ref = f.flags_ & F.Ref || (all && hasRef(f) && f.props_.ref)
   // A singleton that is mounted or shown again takes the element, before what is in it has its effects.
-  if (f.tag_ === T.Single && (all || f.flags_ & F.Layout)) own(f.node_, f.props_)
+  if (f.tag_ === T.Single && (all || f.flags_ & F.Layout)) single(f.node_, f.props_, 1)
   if (ref && f.type_ === Fragment) attachRef(f)
   if (all || f.sub_ & (F.Layout | F.Ref | F.Visibility)) for (let c = f.child_; c; c = c.sibling_) layout(c, all)
   if (all || f.flags_ & F.Layout) runCreate(f, all ? E.Layout : E.Layout | E.Has)

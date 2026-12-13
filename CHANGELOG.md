@@ -57,7 +57,7 @@ minor version may change the API.
   root takes their attributes, and gives them up when it is unmounted or hidden by a Suspense fallback. In a
   document, an `<html>` or a `<body>`, a `<head>` goes into the head and the rest into the body, and what was there
   is cleared except the scripts, styles and stylesheets. Markup that does not match when a document is hydrated is
-  rendered again on the client, as React does, instead of being mended in place. About 270 bytes (gzip) more for
+  rendered again on the client, as React does, instead of being mended in place. About 240 bytes (gzip) more for
   the counter.
 - A development build warns, with React's words, about a boolean `className`, children of a `<textarea>`, children
   or inner HTML on a void element, both `children` and `dangerouslySetInnerHTML`, inner HTML that is not
