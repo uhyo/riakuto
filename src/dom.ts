@@ -70,6 +70,20 @@ export const BOOLEAN =
 const CONTROL = /^(input|select|textarea)$/
 const EVENT_ALIAS: Record<string, string> = { doubleclick: 'dblclick', focus: 'focusin', blur: 'focusout' }
 
+/** The props that are an address, which React does not let be a `javascript:` one (also on the server). */
+export const URL_PROP = /^(href|src|action|formAction|xlinkHref|xlink:href)$/
+const JS_URL = RegExp('^[\\0- ]*' + [...'javascript:'].join('[\\t\\n\\r]*'), 'i')
+/**
+ * An address as React writes it: one that a browser would run as a script, however it is spelled,
+ * is replaced with one that only throws. What is not written (no string) is left as it is.
+ */
+export const safeUrl = (v: any) =>
+  typeof v !== 'function' && typeof v !== 'symbol' && JS_URL.test(v)
+    ? "javascript:throw new Error('React has blocked a javascript: URL as a security precaution.')"
+    : v
+/** The value of a form control: as in React, a symbol or a function is an empty string. */
+export const toValue = (v: any) => (typeof v === 'symbol' || typeof v === 'function' ? '' : v)
+
 /** The namespace of an element of this type in `parent`. */
 const namespace = (type: string, parent: any): string =>
   type === 'svg' ? SVG : type === 'math' ? MATH : parent.localName === 'foreignObject' ? HTML : parent.namespaceURI || HTML
@@ -199,7 +213,9 @@ export function updateProps(node: any, old: any, next: any) {
  * the value. A value is applied again on every update: the DOM may have diverged.
  */
 function control(n: any, o: any, p: any, mount: boolean) {
-  const { value: v, defaultValue: d, checked: c, multiple: m } = p
+  let { value: v, defaultValue: d, checked: c, multiple: m } = p
+  v = toValue(v)
+  d = toValue(d)
   const input = n.localName === 'input'
   if (n.localName === 'select') {
     if (v != null || (mount ? d != null : !o.multiple !== !m)) pick(n, v ?? d ?? (m ? [] : ''), v == null && d != null)
@@ -268,7 +284,7 @@ const setStyle = (style: any, k: string, v: any) => {
 const sync = (n: any) => {
   const p = n._p
   if (p) {
-    if (p.value != null) setValue(n, p.value)
+    if (p.value != null) setValue(n, toValue(p.value))
     if (p.checked != null) n.checked = !!p.checked
   }
 }
@@ -316,7 +332,7 @@ export const fire = (node: any, e: any, id: string, k: string) => {
   S.ev = 1 // updates inside DOM event handlers are synchronous-priority
   if (e[k] === undefined) {
     e[k] = 0
-    for (const n of [...e.composedPath().filter((n: any) => k === '_c' || e.bubbles || n === e.target), ...(e._x || [])]) if (has(n, id)) e[k]++
+    for (const n of [...e.composedPath().filter((n: any) => k === '_c' || e.bubbles || e._rl || n === e.target), ...(e._x || [])]) if (has(n, id)) e[k]++
     open.push([e, k])
   }
   // As in React, what an event on a text has as its target is the element that the text is in.
@@ -344,6 +360,30 @@ function proxy(this: any, e: any) {
 }
 function proxyCapture(this: any, e: Event) {
   fire(this, e, e.type + '!', '_c')
+}
+
+// Events that do not bubble in the DOM, but that React passes on to the parents of their target
+// as if they did: the media events, `invalid`, `toggle`, `close` and the like. (Not `scroll`, nor
+// mouse enter and leave.) React listens for them only on the elements that fire them natively
+// (<video>, <dialog>, ...); riakuto passes them on from any element, which is the same for the
+// events that a browser fires, and simpler.
+const MEDIA =
+  'abort|canplay(through)?|durationchange|emptied|encrypted|ended|error|loaded(meta)?data|loadstart|pause|play(ing)?|progress|ratechange|resize|seek(ed|ing)|stalled|suspend|timeupdate|volumechange|waiting'
+/** Such an event's name. */
+export const PASSED = /* @__PURE__ */ RegExp(`^(invalid|(before)?toggle|cancel|close|load|${MEDIA})$`)
+/**
+ * An element with a handler for such an event sees it on its way down to the target, and leaves
+ * `pass` on the target, which runs after the target's own handlers. `e._rl`: it is passed on.
+ */
+export function relay(e: any) {
+  if (!e._rl && !e.bubbles && PASSED.test(e.type)) {
+    e._rl = 1
+    e.composedPath()[0].addEventListener(e.type, pass, { once: true })
+  }
+}
+function pass(e: any) {
+  if (e._rl)
+    for (const n of [...e.composedPath().slice(1), ...(e._x || [])]) if (has(n, e.type) && !e.cancelBubble) fire(n, e, e.type, '_n')
 }
 
 /**
@@ -399,13 +439,18 @@ function setProp(node: any, key: string, value: any, old: any) {
     const id = capture ? name + '!' : name
     const had = has(node, id)
     listeners[id + slot] = typeof value === 'function' ? value : null
-    if (!had !== !has(node, id))
-      node[had ? 'removeEventListener' : 'addEventListener'](name, capture ? proxyCapture : proxy, capture)
+    if (!had !== !has(node, id)) {
+      const m = had ? 'removeEventListener' : 'addEventListener'
+      node[m](name, capture ? proxyCapture : proxy, capture)
+      if (!capture && PASSED.test(name)) node[m](name, relay, true)
+    }
     if (!types.has(name)) {
       types.add(name)
       S.pt?.(name)
     }
   } else {
+    if (typeof value === 'symbol') value = null
+    else if (URL_PROP.test(key) && !custom) value = safeUrl(value)
     // A function is not written, as in React, apart from on a custom element, which gets it as a
     // property: so the action of a form is not. The address that it takes the place of goes.
     if (typeof value === 'function' && !custom) {

@@ -3,12 +3,12 @@
 React, in a fraction of the size. riakuto runs applications and libraries written for React 19, with React's
 concurrent rendering, from a package that a bundler cuts down to what the application uses.
 
-**3.3× smaller than React** with everything included:
+**3.2× smaller than React** with everything included:
 
 | min+gzip | React 19.3 | riakuto |
 | --- | --- | --- |
-| Everything included (every export of `react`, `react-dom` and `react-dom/client`) | 67.6 KiB | **20.4 KiB** |
-| With tree shaking: minimal application (counter: only `createRoot`, `useState` and the JSX runtime) | 67.6 KiB | **10.1 KiB** |
+| Everything included (every export of `react`, `react-dom` and `react-dom/client`) | 67.6 KiB | **21.0 KiB** |
+| With tree shaking: minimal application (counter: only `createRoot`, `useState` and the JSX runtime) | 67.6 KiB | **10.6 KiB** |
 
 - **Tree-shakeable.** riakuto is ES modules split by feature, so what an application doesn't use stays out of its
   bundle.
