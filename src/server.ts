@@ -112,6 +112,8 @@ interface Request {
   ry?: Map<string, { o: Out; b: Boundary }>
   /** `resume`: where what is rendered again, and not sent, puts what it has for the head. */
   x?: Head
+  /** The `nonce` of styles. */
+  st?: string
 }
 /** A boundary that was sent as its fallback, and waits for its content: where it is in the tree, and its number. */
 type Postponed = [id: string, z: number, n: number, s?: Skeleton | null]
@@ -160,7 +162,8 @@ let fallbacks = 0
 const newHead = (): Head => ({ k: new Set(), b: ['', '', '', '', '', ''], s: new Map(), f: out(null), e: out(null), i: 0 })
 /** The HTML of what is collected, which is then collected anew. */
 const headHtml = (c: Head, r: Request | null) => {
-  const sheets = [...c.s].map(([p, g]) => g.l + (g.h.length ? '<style data-precedence="' + escape(p) + '" data-href="' + escape(g.h.join(' ')) + '">' + g.c.h + '</style>' : ''))
+  const st = r && r.st
+  const sheets = [...c.s].map(([p, g]) => g.l + (g.h.length ? '<style' + (st ? ' nonce="' + escape(st) + '"' : '') + ' data-precedence="' + escape(p) + '" data-href="' + escape(g.h.join(' ')) + '">' + g.c.h + '</style>' : ''))
   const s = html(r!, c.f) + c.b.slice(0, 3).join('') + sheets.join('') + c.b.slice(3).join('') + html(r!, c.e)
   Object.assign(c, newHead(), { k: c.k })
   return s
@@ -186,6 +189,14 @@ const collect = (S.rs = (type: string, props: any, api?: any, img?: any) => {
     let g = c.s.get(precedence)
     if (!g) c.s.set(precedence, (g = { l: '', h: [], c: out(null) }))
     if (type === 'style') {
+      // As in React, rules are only sent with the nonce of the render, if it has one.
+      const st = req && req.st
+      if (DEV && process.env.NODE_ENV !== 'production' && (st ? st !== props.nonce : props.nonce))
+        console.error(
+          `React encountered a style tag with \`precedence\` "${precedence}" and \`nonce\` "${props.nonce}". When React manages style rules using \`precedence\` it will ` +
+            (st ? `only include rules if the nonce matches the style nonce "${st}" that was included with this render.` : 'only include a nonce attributes if you also provide the same style nonce value as a render option.'),
+        )
+      if (st && st !== props.nonce) return true
       g.h.push(props.href)
       list(g.c, props.children, null, STYLE, '', 0)
       return true
@@ -777,8 +788,11 @@ export interface RenderToReadableStreamOptions {
   bootstrapScripts?: (string | BootstrapScript)[]
   /** As `bootstrapScripts`, for `<script type="module">`. */
   bootstrapModules?: (string | BootstrapScript)[]
-  /** The `nonce` of these scripts, for a Content Security Policy. */
-  nonce?: string
+  /**
+   * For a Content Security Policy: the `nonce` of these scripts, or `{ script, style }`. A
+   * `<style precedence>` is sent with the `nonce` of `style`, and only when it has that nonce too.
+   */
+  nonce?: string | { script?: string; style?: string }
   /** Written as a `<script type="importmap">`, ahead of every script. */
   importMap?: { imports?: Record<string, string>; scopes?: Record<string, Record<string, string>> }
   /** What the stream is put into, when that is not HTML: the namespace of SVG or of MathML. */
@@ -897,7 +911,8 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre?: false, rp?: PostponedState): Promise<RiakutoReadableStream>
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre: true, rp?: PostponedState): Promise<PrerenderResult>
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre = false, rp?: PostponedState): Promise<any> {
-  const { identifierPrefix = '', signal, onError = () => {}, onBrowserBailout = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce, importMap, namespaceURI = '' } = options
+  const { identifierPrefix = '', signal, onError = () => {}, onBrowserBailout = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce: n, importMap, namespaceURI = '' } = options
+  const nonce = typeof n === 'string' ? n : n && n.script
   const id = ids(identifierPrefix)
   /**
    * The scripts that start the client, which follow the shell. With `c`, what the head has for
@@ -916,7 +931,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
         host(o, 'link', { rel, as: type ? undefined : 'script', fetchPriority: 'low', nonce, href: src, integrity, crossOrigin }, null, ROOT, '', 0)
       }
     }
-    if (c ? importMap : bootstrapScriptContent) host(o, 'script', c ? { type: 'importmap', children: JSON.stringify(importMap) } : { nonce, children: bootstrapScriptContent }, null, ROOT, '', 0)
+    if (c ? importMap : bootstrapScriptContent) host(o, 'script', c ? { type: 'importmap', nonce, children: JSON.stringify(importMap) } : { nonce, children: bootstrapScriptContent }, null, ROOT, '', 0)
     bootstrapScripts.forEach((x) => script(x))
     bootstrapModules.forEach((x) => script(x, 'module'))
     return o.h
@@ -1029,6 +1044,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     s: 0,
     c: newHead(),
     pre,
+    st: n && typeof n === 'object' ? n.style : undefined,
     fail(b, e, info) {
       b.s = 2
       b.g = isBailout(e) ? (onBrowserBailout(e, info), '') : digest(onError(e, info))
@@ -1211,8 +1227,7 @@ export function prerender(children: ReactNode, options: PrerenderOptions = {}): 
  */
 export function resume(children: ReactNode, postponed: PostponedState, options: ResumeOptions = {}): Promise<RiakutoReadableStream> {
   const { signal, onError, onBrowserBailout, nonce } = options
-  const o = { ...postponed.o, signal, onError, onBrowserBailout }
-  return postponed.b ? start(children, o, false, postponed) : start(children, { ...o, nonce })
+  return start(children, { ...postponed.o, signal, onError, onBrowserBailout, nonce }, false, postponed.b ? postponed : undefined)
 }
 
 /**
