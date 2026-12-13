@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest'
+import { expect, test } from 'vitest'
 import { act, ErrorBoundary, startTransition, useActionState, useFormStatus, useOptimistic, useState, useTransition } from 'riakuto'
 import { click, deferred, mount, tick } from './util'
 
@@ -112,40 +112,37 @@ test('form actions, useFormStatus and formAction', async () => {
   expect(input.value).toBe('x')
 })
 
-test('a form is idle again when its action fails, and runs the next one', async () => {
-  const reported: string[] = []
-  const onError = (e: ErrorEvent) => {
-    reported.push(e.message)
-    e.preventDefault()
+test('an error of a form action goes to the boundary, and the form that is shown again is idle and runs the next one', async () => {
+  const caught: string[] = []
+  const gates = [deferred(), deferred()]
+  let calls = 0
+  let retry: () => void
+  function Status() {
+    return <span>{useFormStatus().pending ? 'pending' : 'idle'}</span>
   }
-  window.addEventListener('error', onError)
-  const error = vi.spyOn(console, 'error').mockImplementation((e) => void reported.push(String(e)))
-  try {
-    const gates = [deferred(), deferred()]
-    let calls = 0
-    function Status() {
-      return <span>{useFormStatus().pending ? 'pending' : 'idle'}</span>
-    }
-    const { c } = await mount(
+  const { c } = await mount(
+    <ErrorBoundary
+      fallback={(e, reset) => ((retry = reset), 'error: ' + (e as Error).message)}
+      onError={(e) => void caught.push((e as Error).message)}
+    >
       <form action={() => gates[calls++].promise}>
         <Status />
         <button>go</button>
-      </form>,
-    )
-    await click(c.querySelector('button'))
-    expect(c.querySelector('span')!.textContent).toBe('pending')
-    await act(() => gates[0].reject(new Error('failed')))
-    expect(c.querySelector('span')!.textContent).toBe('idle')
-    expect(reported.join()).toContain('failed')
-    await click(c.querySelector('button'))
-    expect(c.querySelector('span')!.textContent).toBe('pending')
-    await act(() => gates[1].resolve())
-    expect(c.querySelector('span')!.textContent).toBe('idle')
-    expect(calls).toBe(2)
-  } finally {
-    window.removeEventListener('error', onError)
-    error.mockRestore()
-  }
+      </form>
+    </ErrorBoundary>,
+  )
+  await click(c.querySelector('button'))
+  expect(c.querySelector('span')!.textContent).toBe('pending')
+  await act(() => gates[0].reject(new Error('failed')))
+  expect(c.textContent).toBe('error: failed')
+  expect(caught).toEqual(['failed'])
+  await act(() => retry())
+  expect(c.querySelector('span')!.textContent).toBe('idle')
+  await click(c.querySelector('button'))
+  expect(c.querySelector('span')!.textContent).toBe('pending')
+  await act(() => gates[1].resolve())
+  expect(c.querySelector('span')!.textContent).toBe('idle')
+  expect(calls).toBe(2)
 })
 
 test('a form outside of which useFormStatus is called tells nothing, and one without a function runs none', async () => {

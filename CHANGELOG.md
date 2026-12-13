@@ -42,6 +42,11 @@ minor version may change the API.
 - An error thrown by `componentWillUnmount` or by a ref when it is detached goes to the nearest error boundary that
   stays, as in React, when the boundaries closer to it are removed in the same commit
   ([#100](https://github.com/uhyo/riakuto/issues/100)).
+- A form is reset after its action when the transition of the action is committed, as in React, so its fields get
+  the defaults that the transition renders, also when that render suspends first. `requestFormReset` waits for its
+  transition too. An error thrown by a form action goes to the nearest error boundary, as in React; where there is
+  none, it is an uncaught error of the root, which removes what the root rendered, as with any other error
+  ([#101](https://github.com/uhyo/riakuto/issues/101)).
 - `preload` and the like add nothing when the document has that `<link>` already, for example from the server; an
   image preload with an `imageSrcSet` was added again ([#102](https://github.com/uhyo/riakuto/issues/102)).
 

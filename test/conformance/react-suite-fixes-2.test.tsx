@@ -1,9 +1,9 @@
 // Differences that React's own tests found (issues #97 to #102), checked against React and riakuto/compat alike.
-import { Component, type ReactNode } from "react";
-import { preload, preinit } from "react-dom";
+import { Component, startTransition, use, useState, type ReactNode } from "react";
+import { preload, preinit, requestFormReset } from "react-dom";
 import { renderToReadableStream, renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mount, quiet } from "./util";
+import { act, click, deferred, mount, quiet } from "./util";
 
 let restore: () => void;
 beforeEach(() => {
@@ -206,6 +206,126 @@ describe("errors when a boundary is removed too (#100)", () => {
       </Boundary>,
     );
     expect(c.textContent).toBe("siblinginner fallback");
+  });
+});
+
+describe("form reset and form action errors (#101)", () => {
+  it("resets after the suspended transition commits", async () => {
+    const d = deferred();
+    const next = deferred<string>();
+    const first = Promise.resolve("old");
+    await act(async () => {
+      await first;
+    });
+    let setP: (p: Promise<string>) => void;
+    function App() {
+      const [p, set] = useState<Promise<string>>(first);
+      setP = set;
+      const name = use(p);
+      return (
+        <form
+          action={async () => {
+            await d.promise;
+            startTransition(() => setP(next.promise));
+          }}
+        >
+          <input name="n" defaultValue={name} />
+          <button>send</button>
+        </form>
+      );
+    }
+    const { c } = await mount(<App />);
+    const input = c.querySelector("input")!;
+    input.value = "dirty";
+    await click(c.querySelector("button"));
+    await act(async () => d.resolve());
+    expect(input.value).toBe("dirty");
+    await act(async () => next.resolve("new"));
+    expect(input.value).toBe("new");
+  });
+
+  it("resets to the default that the action's transition sets", async () => {
+    let setName: (s: string) => void;
+    function App() {
+      const [name, set] = useState("old");
+      setName = set;
+      return (
+        <form
+          action={async () => {
+            await Promise.resolve();
+            startTransition(() => setName("new"));
+          }}
+        >
+          <input name="n" defaultValue={name} />
+          <button>send</button>
+        </form>
+      );
+    }
+    const { c } = await mount(<App />);
+    const input = c.querySelector("input")!;
+    input.value = "dirty";
+    await click(c.querySelector("button"));
+    expect(input.value).toBe("new");
+  });
+
+  it("requestFormReset waits for the transition", async () => {
+    const d = deferred();
+    let setName: (s: string) => void;
+    function App() {
+      const [name, set] = useState("old");
+      setName = set;
+      return (
+        <form>
+          <input name="n" defaultValue={name} />
+        </form>
+      );
+    }
+    const { c } = await mount(<App />);
+    const input = c.querySelector("input")!;
+    input.value = "dirty";
+    await act(async () => {
+      startTransition(async () => {
+        requestFormReset(c.querySelector("form")!);
+        await d.promise;
+        startTransition(() => setName("new"));
+      });
+    });
+    expect(input.value).toBe("dirty");
+    await act(async () => d.resolve());
+    expect(input.value).toBe("new");
+  });
+
+  it("an error in a form action reaches the boundary", async () => {
+    const { c } = await mount(
+      <Boundary fb="caught">
+        <form
+          action={() => {
+            throw Error("Oh no");
+          }}
+        >
+          <button>send</button>
+        </form>
+      </Boundary>,
+    );
+    await click(c.querySelector("button"));
+    expect(c.textContent).toBe("caught");
+  });
+
+  it("an async error in a form action reaches the boundary", async () => {
+    const { c } = await mount(
+      <Boundary fb="caught">
+        <form
+          action={async () => {
+            await Promise.resolve();
+            throw Error("Oh no");
+          }}
+        >
+          <button>send</button>
+        </form>
+      </Boundary>,
+    );
+    await click(c.querySelector("button"));
+    expect(c.textContent).toBe("caught");
   });
 });
 
