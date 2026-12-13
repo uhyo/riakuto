@@ -1,8 +1,11 @@
-/** The programs the playground offers. Each one renders into `#root` of the preview. */
+/** The programs the playground offers. Each one renders into `#root` of the preview. They import `react` and
+ * `react-dom/client`, which the playground maps to riakuto/compat, as an application's bundler does; the last one
+ * uses riakuto's own API. */
 export const examples: { name: string; code: string }[] = [
   {
     name: 'Counter',
-    code: `import { createRoot, useState } from 'riakuto'
+    code: `import { useState } from 'react'
+import { createRoot } from 'react-dom/client'
 
 function Counter() {
   const [count, setCount] = useState(0)
@@ -18,7 +21,8 @@ createRoot(document.getElementById('root')!).render(<Counter />)
   },
   {
     name: 'Transitions',
-    code: `import { createRoot, useState, useTransition } from 'riakuto'
+    code: `import { useState, useTransition } from 'react'
+import { createRoot } from 'react-dom/client'
 
 // Rendering 2,000 rows takes a while. The input stays responsive,
 // because the list is updated in a transition that typing interrupts.
@@ -58,7 +62,8 @@ createRoot(document.getElementById('root')!).render(<App />)
   },
   {
     name: 'Suspense and use',
-    code: `import { createRoot, Suspense, use, useState, useTransition } from 'riakuto'
+    code: `import { Suspense, use, useState, useTransition } from 'react'
+import { createRoot } from 'react-dom/client'
 
 const cache = new Map<number, Promise<string>>()
 function fetchUser(id: number) {
@@ -93,7 +98,8 @@ createRoot(document.getElementById('root')!).render(<App />)
   },
   {
     name: 'Form actions',
-    code: `import { createRoot, useActionState, useOptimistic } from 'riakuto'
+    code: `import { useActionState, useOptimistic } from 'react'
+import { createRoot } from 'react-dom/client'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -116,10 +122,9 @@ createRoot(document.getElementById('root')!).render(<Todos />)
 `,
   },
   {
-    name: 'React code (compat)',
-    code: `// Code written for React runs on riakuto/compat:
-// 'react' and 'react-dom/client' are mapped to it in the playground.
-import React, { Component } from 'react'
+    name: 'Class components',
+    code: `// Class components are in riakuto/compat, as libraries written for React need them.
+import { Component } from 'react'
 import { createRoot } from 'react-dom/client'
 
 class Clock extends Component<{}, { now: Date }> {
@@ -137,6 +142,25 @@ class Clock extends Component<{}, { now: Date }> {
 }
 
 createRoot(document.getElementById('root')!).render(<Clock />)
+`,
+  },
+  {
+    name: "riakuto's own API",
+    code: `// riakuto can also be used directly, without the React names:
+// one entry point, and error boundaries that are a component.
+import { createRoot, ErrorBoundary, useState } from 'riakuto'
+
+function Fragile() {
+  const [broken, setBroken] = useState(false)
+  if (broken) throw new Error('Broken on purpose')
+  return <button onClick={() => setBroken(true)}>Break me</button>
+}
+
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary fallback={(error, reset) => <button onClick={reset}>{String(error)}: try again</button>}>
+    <Fragile />
+  </ErrorBoundary>,
+)
 `,
   },
 ]

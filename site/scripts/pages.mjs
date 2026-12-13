@@ -11,15 +11,11 @@ const repo = 'https://github.com/uhyo/riakuto'
 
 /** The pages, in the order of the sidebar. `sections` are `##` headings of the README. */
 export const layout = [
-  { slug: '', title: 'Introduction', sections: ['', 'What works today', 'Not implemented yet'] },
+  { slug: '', title: 'Introduction', sections: ['', 'Getting started', 'Not implemented yet'] },
+  { slug: 'bundle-size', title: 'Bundle size', sections: ['Bundle size and tree shaking'] },
+  { slug: 'differences', title: 'Differences from React', sections: ['Differences from React'] },
   { slug: 'server-rendering', title: 'Server rendering', sections: ['Server rendering'] },
-  { slug: 'activity', title: 'Activity', sections: ['Activity'] },
-  { slug: 'view-transitions', title: 'View transitions', sections: ['View transitions'] },
-  { slug: 'head', title: 'The head', sections: ['The head: metadata, stylesheets and preloading'] },
-  { slug: 'development-build', title: 'Development build', sections: ['StrictMode and the development build'] },
-  { slug: 'react-compiler', title: 'React Compiler', sections: ['React Compiler'] },
-  { slug: 'typescript', title: 'TypeScript', sections: ['TypeScript'] },
-  { slug: 'compat', title: 'Libraries for React', sections: ['Using libraries written for React: `riakuto/compat`'] },
+  { slug: 'core-api', title: 'The core API', sections: ['The core API: `riakuto`'] },
   { slug: 'contributing', title: 'Contributing', sections: ['Development'] },
 ]
 

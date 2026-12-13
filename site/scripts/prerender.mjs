@@ -37,12 +37,32 @@ async function write(path, html) {
   await writeFile(new URL('index.html', dir), html)
 }
 
-const description = 'A small React alternative: the modern React API with real concurrent rendering, in a fraction of the size.'
+const description = 'React, in a fraction of the size: riakuto runs applications and libraries written for React 19, and a bundler cuts it down to what they use.'
 for (const page of pages) {
   await write(page.slug ? `${page.slug}/` : './', documentOf({
     title: page.slug ? `${page.title} · riakuto` : 'riakuto: a small React alternative',
     description,
     body: renderDoc(page, nav, base),
+  }))
+}
+
+// Pages that have moved: their old addresses lead to where their content is now.
+const moved = {
+  activity: 'differences/#activity',
+  'view-transitions': 'differences/#view-transitions',
+  head: 'differences/#the-head',
+  'development-build': 'differences/',
+  'react-compiler': '#getting-started',
+  typescript: 'core-api/#typescript',
+  compat: '#getting-started',
+}
+for (const [slug, to] of Object.entries(moved)) {
+  const href = base + to
+  await write(`${slug}/`, documentOf({
+    title: 'riakuto',
+    description,
+    head: `<meta http-equiv="refresh" content="0; url=${escape(href)}">\n<link rel="canonical" href="${escape(href)}">\n`,
+    body: `<p>This page has moved to <a href="${escape(href)}">${escape(href)}</a>.</p>`,
   }))
 }
 
@@ -59,4 +79,4 @@ await cp(new URL('../../dist/', import.meta.url), new URL('riakuto/', out), {
   filter: (src) => !src.endsWith('.d.ts'),
 })
 
-console.log(`wrote ${pages.length + 1} pages to site/out (base ${base})`)
+console.log(`wrote ${pages.length + 1} pages and ${Object.keys(moved).length} redirects to site/out (base ${base})`)
