@@ -3,7 +3,7 @@
 Notable changes to riakuto, newest first. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a
 minor version may change the API.
 
-## Unreleased
+## 0.1.0
 
 The first release.
 
