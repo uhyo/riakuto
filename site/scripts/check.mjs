@@ -35,6 +35,20 @@ for (const f of htmlFiles) {
 }
 console.log(`links: ${links} links in ${htmlFiles.length} pages lead somewhere`)
 
+// 3. Every page has the Open Graph tags, with the picture that out/ has; the first page has the chart of sizes.
+const png = await readFile(out + 'og.png')
+assert.equal(png.subarray(1, 4).toString(), 'PNG', 'og.png is a PNG')
+assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630], 'og.png is 1200 × 630')
+for (const f of htmlFiles.filter((f) => !f.startsWith('riakuto/'))) {
+  const html = await readFile(out + f, 'utf8')
+  for (const tag of ['og:title', 'og:description', 'og:url', 'og:image', 'twitter:card']) {
+    assert.match(html, new RegExp(`<meta (property|name)="${tag}" content="[^"]+">`), `${f}: no ${tag}`)
+  }
+  assert.match(html, /<meta property="og:image" content="https?:\/\/[^"]+\/og\.png">/, `${f}: og:image is not the address of og.png`)
+}
+assert.match(await readFile(out + 'index.html', 'utf8'), /<figure class="size-chart">/, 'the first page has no chart of sizes')
+console.log('open graph: every page has its tags, and og.png is 1200 × 630')
+
 if (!process.env.SKIP_BROWSER) {
   const { chromium } = await import('playwright')
   const { preview } = await import('vite')
@@ -48,6 +62,15 @@ if (!process.env.SKIP_BROWSER) {
     page.on('pageerror', (e) => problems.push(String(e)))
 
     await page.goto(origin + base)
+    // Pictures of the chart of sizes, for a person to look at (CI keeps site/screenshots/).
+    const shots = fileURLToPath(new URL('../screenshots/', import.meta.url))
+    for (const [name, viewport, colorScheme] of [['desktop-light', { width: 1280, height: 800 }, 'light'], ['desktop-dark', { width: 1280, height: 800 }, 'dark'], ['mobile', { width: 390, height: 844 }, 'light']]) {
+      await page.setViewportSize(viewport)
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+      await page.locator('.size-chart').screenshot({ path: `${shots}${name}.png` })
+    }
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.emulateMedia({ colorScheme: null, reducedMotion: null })
     await page.getByRole('link', { name: 'Server rendering' }).first().click()
     await page.waitForURL(origin + base + 'server-rendering/')
 
