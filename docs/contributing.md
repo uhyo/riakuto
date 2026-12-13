@@ -119,6 +119,17 @@ already known are listed in `test/fuzz/known.ts`, and are not generated or compa
 `FUZZ_RUNS`, `FUZZ_SEED`, `FUZZ_STEPS` and `FUZZ_DEPTH` tune a run, and `FUZZ_DIST=1` fuzzes the package as built in
 `dist/` (run `npm run build` first).
 
+`npm run test:react-suite` runs React's own tests on riakuto/compat, outside `npm test` and CI. It fetches the
+`__tests__` folders of `react`, `react-dom`, `react-reconciler` and `use-sync-external-store` at the tag of the
+installed React into `.react-tests/` (git-ignored: React's code is not copied into this repository), runs them once
+on React and once with `react` and `react-dom` aliased to riakuto/compat, and compares only the tests that pass on
+React. `test/react-suite` stands in for React's Jest setup: `internal-test-utils` is built on `act`, the mock
+Scheduler only keeps a log, and `gate()` reads React's feature flags as a stable build. Differences in the order or
+the number of renders and in console warnings are counted apart, since React does not promise them. Tests that
+never finish on riakuto are listed in `test/react-suite/hangs.ts`. The report goes to
+`.react-tests-results/report.md`; `-- <filter>` runs only the files that match, and `--compare` compares the last
+run again.
+
 Types are tested by `npm run typecheck`, in `test/types`:
 
 - `api.tsx`, `jsx.tsx`, `custom-elements.tsx`: assertions about riakuto's own types, with `@ts-expect-error` for
