@@ -14,6 +14,7 @@ export {
   forwardRef,
   memo,
   lazy,
+  browser,
 } from './element.js'
 export {
   use,

@@ -229,7 +229,8 @@ describe('renderToReadableStream', () => {
     const next = reader(stream)
     expect(await next()).toBe('<!--$!--><template></template>a<!--/$--><?start name="B:1">b<?end><?start name="B:2">c<?end>')
     d.reject(new Error('later'))
-    await tick()
+    // As in React, the client is told at once to render a boundary whose fallback it has.
+    expect(await next()).toBe('<template for="B:1"><!--$!--><template></template><!--/$--></template>')
     other.resolve('C')
     expect(await next()).toBe('<template for="B:2"><!--$-->C<!--/$--></template>')
     expect(await next()).toBe(null)
@@ -315,7 +316,7 @@ describe('renderToReadableStream', () => {
     const next = reader(stream)
     expect(await next()).toBe('<body><?start name="B:0">wait<?end>')
     abort.abort('enough')
-    expect(await next()).toBe('</body>')
+    expect(await next()).toBe('<template for="B:0"><!--$!--><template></template><!--/$--></template></body>')
     expect(await next()).toBe(null)
     await stream.allReady
     expect(errors).toEqual(['enough'])

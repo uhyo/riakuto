@@ -37,6 +37,8 @@ export const S: {
   fl?: () => void
   fa?: (e: any) => void
   fs?: (form: any, data: FormData, action: any, result: any) => void
+  /** Set by server.ts: the error that `use(browser(reason))` throws on the server. */
+  rc?: (x: any) => Error
 } = {
   busy: () => (open = open.filter(([e, k]) => e[k] && e.eventPhase)).length > 0,
 }

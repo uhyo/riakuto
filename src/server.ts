@@ -7,7 +7,7 @@
 // The markup is React's: `<!-- -->` keeps apart two texts that the HTML parser would merge, a
 // Suspense boundary is `<!--$-->content<!--/$-->`, and one whose content could not be rendered is
 // `<!--$!--><template></template>fallback<!--/$-->`, which tells the client to render the content.
-import { ELEMENT, PORTAL, Fragment, Suspense, Activity } from './element.js'
+import { ELEMENT, PORTAL, Fragment, Suspense, Activity, RECOVERABLE } from './element.js'
 import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps } from './dom.js'
 import { readThenable, serverRender, serverScope, type Fiber } from './core.js'
 import { DEV_ } from './env.js'
@@ -66,6 +66,8 @@ interface Boundary {
   d?: boolean
   /** Called once its content is rendered. */
   m?: () => void
+  /** When it failed: the digest that `onError` returned, written for the client. '' for `browser()`. */
+  g?: string
 }
 /** Something that suspended, to be rendered into `o` when its promise settles. */
 interface Task {
@@ -96,7 +98,8 @@ interface Request {
   /** 0 rendering the shell, 1 streaming, 2 ended: finished, failed or aborted. */
   s: number
   work: () => void
-  onError: (e: unknown, info: ErrorInfo) => void
+  /** Leaves `b` to the client, for the error `e`. */
+  fail: (b: Boundary, e: unknown, info: ErrorInfo) => void
   fatal: (e: unknown, info: ErrorInfo) => void
   /** What it has for the head. */
   c: Head
@@ -199,6 +202,36 @@ const collect = (S.rs = (type: string, props: any, api?: any, img?: any) => {
   else c.b[type === 'script' ? 4 : /^(dns|preco)/.test(rel) ? 0 : as === 'font' ? 1 : as === 'image' && (props.fetchPriority === 'high' || (img && c.i < 10)) ? (c.i++, 2) : 5] += o.h
   return true
 })
+// `browser()`: `use` of it throws an error that leaves the nearest Suspense boundary to the client,
+// which is told with its digest, '', not to report it. It goes to `onBrowserBailout`, not `onError`.
+const BAILED = 'The reason for browser-only rendering could not be determined because its initializer threw.'
+const recoverable = (S.rc = (x: any) => {
+  const r = x._reason
+  let c = r
+  if (typeof r === 'function')
+    try {
+      c = r()
+    } catch {
+      c = BAILED
+    }
+  const e = Error('Browser-only rendering was requested by `browser()`.', r === undefined ? undefined : { cause: c })
+  Object.defineProperty(e, RECOVERABLE, { value: true })
+  return e
+})
+const isBailout = (e: any) => !!e && e[RECOVERABLE] === true
+/** What a bailout outside of a Suspense boundary fails the render with: a new error, with the same cause and stack. */
+const asFatal = (e: any) => {
+  const f = Error("The server render could not complete because client rendering was requested outside a Suspense boundary. See this error's cause for additional details.", 'cause' in e ? { cause: e.cause } : undefined)
+  const s = e.stack
+  const i = s ? s.indexOf('\n') : -1
+  f.stack = s === undefined ? s : f.name + ': ' + f.message + (i < 0 ? '' : s.slice(i))
+  return f
+}
+/** What `onError` returned: a digest for the client, which is not ''. */
+const digest = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+/** The start of a boundary that the client renders, with the digest of the error. */
+const errored = (g?: string) => '<!--$!--><template' + (g != null ? ' data-dgst="' + escape(g) + '"' : '') + '></template>'
+
 /** Renders `fallback`, whose titles, metas and links are not for the head. */
 const fallback: typeof list = (...args) => {
   fallbacks++
@@ -478,8 +511,7 @@ function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host,
       if (b.sent) r.q.push(b)
     }
   } catch (e) {
-    b.s = 2
-    r.onError(e, thrownAt())
+    r.fail(b, e, thrownAt())
     trail = up
   } finally {
     head = savedHead
@@ -516,8 +548,7 @@ function skeleton(r: Request, o: Out, was: Postponed, [hs, ws]: Skeleton, props:
   // what was prerendered, the client renders the content.
   d.m = () => {
     if (b.s || !b.o.p.some((x) => typeof x !== 'string' && 'p' in x && !x.y![3])) return
-    b.s = 2
-    r.onError(Error("Couldn't find all resumable slots by key/index during replaying. The tree doesn't match so the client renders this boundary."), { componentStack: '' })
+    r.fail(b, Error("Couldn't find all resumable slots by key/index during replaying. The tree doesn't match so the client renders this boundary."), { componentStack: '' })
   }
   const up = trail
   const savedHead = head
@@ -529,8 +560,8 @@ function skeleton(r: Request, o: Out, was: Postponed, [hs, ws]: Skeleton, props:
       d.m()
     }
   } catch (e) {
-    b.s = d.s = 2
-    r.onError(e, thrownAt())
+    d.s = 2
+    r.fail(b, e, thrownAt())
     trail = up
   } finally {
     head = savedHead
@@ -569,13 +600,13 @@ function suspense(o: Out, props: any, parent: Fiber | null, h: Host, id: string,
   try {
     list(content, props.children, parent, h, id, z + 1)
     if (!plain) o.h += '<!--$-->'
-  } catch {
+  } catch (e) {
     trail = up
     // The content suspended or threw. Either way the client renders it, and reports the error if
     // it fails there too. An error in the fallback goes to the boundary above.
     content.h = ''
     fallback(content, props.fallback, parent, h, at(id, z, 1), 0)
-    if (!plain) o.h += '<!--$!--><template></template>'
+    if (!plain) o.h += errored(isBailout(e) ? '' : undefined)
   }
   o.h += content.h + (plain ? '' : '<!--/$-->')
   o.t = false
@@ -602,8 +633,7 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
       try {
         node(w.o, c, parent, h, id, z)
       } catch (e) {
-        w.b.s = 2
-        r.onError(e, thrownAt())
+        r.fail(w.b, e, thrownAt())
         trail = up
         return
       } finally {
@@ -735,9 +765,12 @@ export interface RenderToReadableStreamOptions {
   signal?: AbortSignal
   /**
    * Called with an error that leaves a boundary as its fallback, and with the one that fails the
-   * render. In a development build, `errorInfo.componentStack` says where it was thrown.
+   * render. In a development build, `errorInfo.componentStack` says where it was thrown. A string
+   * that it returns is the `digest` of the error that the client reports for the boundary.
    */
-  onError?: (error: unknown, errorInfo: ErrorInfo) => void
+  onError?: (error: unknown, errorInfo: ErrorInfo) => unknown
+  /** Called, instead of `onError`, when `use(browser())` or an abort with it leaves a boundary to the client. */
+  onBrowserBailout?: (error: unknown, errorInfo: ErrorInfo) => void
   /** The text of a `<script>` that is sent right after the shell, before the scripts below. */
   bootstrapScriptContent?: string
   /** Scripts that are sent right after the shell, as `<script async>`: where `hydrateRoot` is called. */
@@ -771,7 +804,7 @@ function html(r: Request, o: Out): string {
     else if ('p' in x) s += html(r, x) + (x.sep && endsWithText(x) ? '<!-- -->' : '')
     else if (x.s === 1) s += '<!--$-->' + html(r, x.o) + '<!--/$-->'
     // Failed, or the render ended before the client got its fallback: the client renders the content.
-    else if (x.s || (r.s > 1 && !r.pre)) s += '<!--$!--><template></template>' + html(r, x.f) + '<!--/$-->'
+    else if (x.s || (r.s > 1 && !r.pre)) s += errored(x.g) + html(r, x.f) + '<!--/$-->'
     else {
       x.sent = true
       s += '<?start name="' + r.prefix + x.id.toString(32) + '">' + html(r, x.f) + '<?end>'
@@ -834,7 +867,7 @@ function skel(r: Request, o: Out, k: Skeleton): boolean {
       if (!skel(r, x.o, k)) return false
       add('<!--/$-->')
     } else if (waiting(x.f)) return false
-    else if (x.s) add('<!--$!--><template></template>' + html(r, x.f) + '<!--/$-->')
+    else if (x.s) add(errored(x.g) + html(r, x.f) + '<!--/$-->')
     else {
       x.sent = true
       add('<?start name="' + r.prefix + x.id.toString(32) + '">' + html(r, x.f) + '<?end>')
@@ -864,7 +897,7 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre?: false, rp?: PostponedState): Promise<RiakutoReadableStream>
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre: true, rp?: PostponedState): Promise<PrerenderResult>
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre = false, rp?: PostponedState): Promise<any> {
-  const { identifierPrefix = '', signal, onError = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce, importMap, namespaceURI = '' } = options
+  const { identifierPrefix = '', signal, onError = () => {}, onBrowserBailout = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce, importMap, namespaceURI = '' } = options
   const id = ids(identifierPrefix)
   /**
    * The scripts that start the client, which follow the shell. With `c`, what the head has for
@@ -931,7 +964,8 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     }
     // What the content that is sent now has for the head.
     else s = headHtml(r.c, r)
-    for (const b of r.q) s += '<template for="' + r.prefix + b.id.toString(32) + '"><!--$-->' + html(r, b.o) + '<!--/$--></template>'
+    // The content of a boundary that is ready, or what tells the client to render it.
+    for (const b of r.q) s += '<template for="' + r.prefix + b.id.toString(32) + '">' + (b.s === 1 ? '<!--$-->' + html(r, b.o) : errored(b.g)) + '<!--/$--></template>'
     r.q = []
     const end = r.s > 1 || !waiting(r.o)
     if (end && !hold) s += tail
@@ -995,9 +1029,15 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     s: 0,
     c: newHead(),
     pre,
-    onError,
+    fail(b, e, info) {
+      b.s = 2
+      b.g = isBailout(e) ? (onBrowserBailout(e, info), '') : digest(onError(e, info))
+      // The client has the fallback: it is told to render the content.
+      if (b.sent) r.q.push(b)
+    },
     fatal(e, info) {
       if (r.s) return
+      if (isBailout(e)) e = asFatal(e)
       r.s = 2
       over = true
       onError(e, info)
@@ -1017,10 +1057,8 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
         } catch (e) {
           const info = thrownAt()
           trail = up
-          if (b) {
-            b.s = 2
-            onError(e, info)
-          } else r.fatal(e, info)
+          if (b) r.fail(b, e, info)
+          else r.fatal(e, info)
           continue
         }
         trail = up
@@ -1054,25 +1092,39 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
   if (pre) allReady = () => finish()
 
   const abort = () => {
-    const reason = signal!.reason
+    let reason = signal!.reason
+    // `browser()`: what is waiting is left to the client, in a prerender too, and the shell fails.
+    const rec = !!reason && reason.$$typeof === RECOVERABLE
+    if (rec) reason = recoverable(reason)
+    /** The error that fails the shell. */
+    let shell: unknown = reason
     // As in React, `onError` is told once for each task that is still waiting, with where it is:
     // a prerender keeps each of them for `resume`; otherwise a boundary is left to the client
     // once, whatever is still waiting in it.
     const told = new Set<Boundary>()
     const tell = () => {
+      let first = true
       for (const task of r.waits) {
         const b = task.o.b
-        if (!pre && b) {
+        const keep = pre && !rec
+        if (!keep && b) {
           if (told.has(b)) continue
           told.add(b)
         }
         const c = task.c
         const at = c && c.$$typeof === ELEMENT ? { tag_: +(typeof c.type === 'string'), type_: c.type, parent_: task.t } : task.t
-        onError(reason, { componentStack: DEV && process.env.NODE_ENV !== 'production' ? componentStack(at, 1) : '' })
+        const info = { componentStack: DEV && process.env.NODE_ENV !== 'production' ? componentStack(at, 1) : '' }
+        if (b && !keep && !b.s) r.fail(b, reason, info)
+        else if (!b && rec) {
+          const f = asFatal(reason)
+          if (first) shell = f
+          first = false
+          onError(f, info)
+        } else onError(reason, info)
       }
     }
     // A prerender keeps everything that is not ready for `resume`, the shell too.
-    if (!r.s && pre) {
+    if (!r.s && pre && !rec) {
       r.s = 2
       tell()
       finish(false)
@@ -1080,7 +1132,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
       tell()
       r.s = 2
       over = true
-      failed(reason)
+      failed(shell)
     } else if (r.s === 1) {
       r.s = 2
       tell()
@@ -1136,13 +1188,8 @@ export interface PrerenderResult {
 
 export type PrerenderOptions = Omit<RenderToReadableStreamOptions, 'nonce'>
 
-export interface ResumeOptions {
-  /** As in `renderToReadableStream`. */
-  signal?: AbortSignal
-  onError?: (error: unknown, errorInfo: ErrorInfo) => void
-  /** The `nonce` of the scripts that start the client, when the prerender did not send them. */
-  nonce?: string
-}
+/** As in `renderToReadableStream`. `nonce` is for the scripts that start the client, when the prerender did not send them. */
+export type ResumeOptions = Pick<RenderToReadableStreamOptions, 'signal' | 'onError' | 'onBrowserBailout' | 'nonce'>
 
 /**
  * Renders to HTML once everything is ready, for a page that is built ahead of time. The promise is
@@ -1163,8 +1210,9 @@ export function prerender(children: ReactNode, options: PrerenderOptions = {}): 
  * as far as those boundaries. When the prelude is empty, this is the whole page.
  */
 export function resume(children: ReactNode, postponed: PostponedState, options: ResumeOptions = {}): Promise<RiakutoReadableStream> {
-  const { signal, onError, nonce } = options
-  return postponed.b ? start(children, { ...postponed.o, signal, onError }, false, postponed) : start(children, { ...postponed.o, signal, onError, nonce })
+  const { signal, onError, onBrowserBailout, nonce } = options
+  const o = { ...postponed.o, signal, onError, onBrowserBailout }
+  return postponed.b ? start(children, o, false, postponed) : start(children, { ...o, nonce })
 }
 
 /**
@@ -1172,6 +1220,6 @@ export function resume(children: ReactNode, postponed: PostponedState, options: 
  * `prerender`. When it is aborted, `postponed` is what is still left, for `resume` after both.
  */
 export function resumeAndPrerender(children: ReactNode, postponed: PostponedState, options: Omit<ResumeOptions, 'nonce'> = {}): Promise<PrerenderResult> {
-  const { signal, onError } = options
-  return start(children, { ...postponed.o, signal, onError }, true, postponed.b ? postponed : undefined)
+  const { signal, onError, onBrowserBailout } = options
+  return start(children, { ...postponed.o, signal, onError, onBrowserBailout }, true, postponed.b ? postponed : undefined)
 }

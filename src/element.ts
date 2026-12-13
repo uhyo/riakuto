@@ -21,6 +21,7 @@ import type {
   RefObject,
   SuspenseProps,
   ActivityProps,
+  BrowserUsable,
 } from './types.js'
 
 export const ELEMENT = Symbol.for('react.transitional.element')
@@ -29,6 +30,16 @@ export const CONTEXT = Symbol.for('react.context')
 export const CONSUMER = Symbol.for('react.consumer')
 export const MEMO = Symbol.for('react.memo')
 export const LAZY = Symbol.for('react.lazy')
+/** What `browser()` returns. */
+export const RECOVERABLE = Symbol.for('react.recoverable')
+
+/**
+ * `use(browser(reason))` renders the component only in the browser: the server leaves the nearest
+ * Suspense boundary to the client, which renders it without reporting an error. In the browser,
+ * `use` of it returns undefined. `reason`, or what it returns when it is a function, is the
+ * `cause` of what the server gives `onBrowserBailout`.
+ */
+export const browser = (reason?: string | (() => unknown)): BrowserUsable => ({ $$typeof: RECOVERABLE, _reason: reason }) as any
 
 export const Fragment: ExoticComponent<{ children?: ReactNode | undefined }> = <any> Symbol.for('react.fragment')
 export const Suspense: ExoticComponent<SuspenseProps> = <any> Symbol.for('react.suspense')

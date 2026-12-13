@@ -234,6 +234,11 @@ export type DependencyList = readonly unknown[]
 export type EffectCallback = () => void | (() => void)
 
 export type Usable<T> = PromiseLike<T> | Context<T>
+declare const browserUsable: unique symbol
+/** What `browser()` returns: `use` of it renders the component in the browser only. */
+export interface BrowserUsable {
+  readonly [browserUsable]: never
+}
 
 export type TransitionFunction = () => void | Promise<void>
 export type TransitionStartFunction = (callback: TransitionFunction) => void

@@ -8,7 +8,7 @@
 //   hidden <Activity> has in it).
 //   Only non-urgent lanes are time-sliced.
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
-import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY } from './element.js'
+import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY, RECOVERABLE } from './element.js'
 import { S, acquire, createNode, hoist, isResource, report, toHead, updateProps } from './dom.js'
 import { DEV_, queueTask, setImmediateNative, setTimeoutNative } from './env.js'
 import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender } from './dev.js'
@@ -30,6 +30,7 @@ import type {
   TransitionFunction,
   TransitionStartFunction,
   Usable,
+  BrowserUsable,
 } from './types.js'
 
 /** This module's own copy of the flag: see env.ts. */
@@ -1561,8 +1562,14 @@ const readContext = (ctx: any) => {
 export const useContext: <T>(context: Context<T>) => T = readContext
 
 export function use<T>(usable: Usable<T>): T
+export function use(usable: BrowserUsable): void
 export function use(usable: any): any {
   if (usable.$$typeof === CONTEXT) return readContext(usable)
+  // `browser()`: the server leaves the boundary to the client, which renders it.
+  if (usable.$$typeof === RECOVERABLE) {
+    if (srv) throw S.rc!(usable)
+    return
+  }
   changed = true
   return readThenable(usable)
 }

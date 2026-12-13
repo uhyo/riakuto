@@ -316,7 +316,8 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       // markup, `miss` throws.)
       if (s) stale.push(...r)
       else miss(0, 0, 'Suspense')
-      if (k === '$!') gaveUp.add(s)
+      // The digest of the server's error, which is '' for `browser()`: that is not reported.
+      if (k === '$!' && (s._g = s.nextSibling?.dataset?.dgst) !== '') gaveUp.add(s)
       on = false
       if (m[0]) resume = f
       return 1
@@ -362,7 +363,11 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       if (tell) {
         const info = { componentStack: '' }
         for (const e of errors) tell(e, info)
-        gaveUp.forEach(() => tell(Error(GAVE_UP), info))
+        gaveUp.forEach((s) => {
+          const e: any = Error(GAVE_UP)
+          if (s._g) e.digest = s._g
+          tell(e, info)
+        })
       } else if (DEV && process.env.NODE_ENV !== 'production') errors.forEach((e) => warn(e.message))
       errors = []
       gaveUp.clear()
