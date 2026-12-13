@@ -21,6 +21,9 @@ differ. These are the differences an application or a library can see.
   back to its value after the handlers of the event, before the browser shows anything. React does it as the
   dispatch of the event ends, so only code that reads `node.value` right after `dispatchEvent`, or in a later
   listener of the same event, sees the edited text with riakuto.
+- **An input keeps working when its `type` changes.** When an `<input>` that was mounted as a text field becomes a
+  checkbox or a radio button (or the other way round), riakuto still puts a controlled value back and calls
+  `onChange` on every edit. React can miss a later click on it, with no `onChange` and the box left as clicked.
 - **Elements have no `ref` field.** React 19 keeps `element.ref` as a deprecated way to read `element.props.ref`;
   read `props.ref`.
 - **Iterables are recognized by `Symbol.iterator`.** An object that only has an `"@@iterator"` method, the name
@@ -34,6 +37,8 @@ props: children or inner HTML on a void element such as `<input>`, both `childre
 `className`, and an empty `src` or `href`. A production build has no code for these checks, and where React
 throws it does what comes of it: `<textarea>{false}</textarea>` is empty where React shows "false". (A boolean
 `className` and an empty `src` or `href` are left out, as in React.)
+
+A `style` that is a string, which React throws for, is written as it is (`style="color: red"`), with no warning.
 
 ## Errors
 
