@@ -1025,9 +1025,12 @@ const hostSibling = (f: Fiber): any => {
   }
 }
 
+/** What the commit is removing now, with all that is in it. */
+let gone: Fiber | null = null
 const commitError = (f: Fiber, e: any) => {
-  for (let b = f.parent_; b; b = b.parent_)
-    if (b.tag_ === T.Err && !b.state_) {
+  // A boundary that is being removed with `f` is skipped, as in React: the error goes to one that stays.
+  for (let b = f.parent_, out = !gone || f === gone; b; out ||= b === gone, b = b.parent_)
+    if (out && b.tag_ === T.Err && !b.state_) {
       const info = infoOf(f)
       b.node_.p = { error: e, info }
       tell(rootOf(f), 1, e, info)
@@ -1172,10 +1175,11 @@ function mutate(f: Fiber) {
     const host = hostAt(f)
     dying = []
     for (const d of f.del_) {
-      unmount(d, host)
+      unmount((gone = d), host)
       d.parent_ = null
       if (d.alt_) d.alt_.parent_ = null
     }
+    gone = null
     if (dying.length) passiveDestroys.set(f, dying)
   }
   const flags = f.flags_

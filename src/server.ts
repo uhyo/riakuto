@@ -8,7 +8,7 @@
 // Suspense boundary is `<!--$-->content<!--/$-->`, and one whose content could not be rendered is
 // `<!--$!--><template></template>fallback<!--/$-->`, which tells the client to render the content.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, RECOVERABLE } from './element.js'
-import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, URL_PROP, hoistable, isResource, noEmptyUrl, resourceKey, resourceProps, safeUrl, toValue } from './dom.js'
+import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps, toValue, urlValue } from './dom.js'
 import { readThenable, serverRender, serverScope, type Fiber } from './core.js'
 import { DEV_ } from './env.js'
 import { componentStack } from './dev.js'
@@ -374,7 +374,7 @@ const css = (style: any) => {
 /** One attribute, with the space in front of it, or nothing when the prop is not written. */
 function attr(k: string, v: any, svg: boolean, custom: boolean): string {
   const t = typeof v
-  if (v == null || t === 'function' || t === 'symbol' || SKIP.test(k) || BAD_NAME.test(k)) return ''
+  if (v == null || t === 'function' || t === 'symbol' || SKIP.test(k) || BAD_NAME.test(k) || (!custom && /^on./i.test(k))) return ''
   if (k === 'style') {
     if (!(v = t === 'string' ? v : css(v))) return ''
   } else if (!custom && BOOLEAN.test(k)) {
@@ -445,7 +445,7 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
   const acts = action && typeof props[action] === 'function'
   for (const k in props)
     if (!(control && k === 'value') && !(input && k === 'checked') && !(option && k === 'selected') && !(acts && (type === 'form' ? FORM_HOW : SUBMIT_HOW).test(k)))
-      html += attr(k, custom ? props[k] : noEmptyUrl(type, k, URL_PROP.test(k) ? safeUrl(props[k]) : props[k]), svg, custom)
+      html += attr(k, custom ? props[k] : urlValue(type, k, props[k]), svg, custom)
   if (acts) html += attr(action, "javascript:throw new Error('React form unexpectedly submitted.')", false, false)
   if (type === 'img' && !h.pic) preloadImage(props)
   if (input) {
@@ -464,8 +464,10 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
     return
   }
   o.h += html + '>'
-  // What is collected for the head is written here, once it is all known.
-  if (type === 'head' && head && !head.o) hole(o, (head.o = out(o.b)))
+  // What is collected for the head is written here, once it is all known. As in React, an `<html>`
+  // that turns out to have no `<head>` gets one, right at its start (`ih`).
+  let ih: Out | 0 = 0
+  if (head && !head.o) type === 'head' ? hole(o, (head.o = out(o.b))) : type === 'html' && hole(o, (ih = out(o.b)))
   const start = o.h.length
   const parts = o.p.length
   if (type === 'textarea') o.h += escape('' + toValue(value ?? textOf(kids)))
@@ -487,6 +489,11 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
       if (o.p.length > parts) o.p[parts] = fixed
       else o.h = fixed
     }
+  }
+  if (ih && !head!.o) {
+    ih.h = '<head>'
+    hole(ih, (head!.o = out(o.b)))
+    ih.h = '</head>'
   }
   o.h += '</' + type + '>'
   o.t = false

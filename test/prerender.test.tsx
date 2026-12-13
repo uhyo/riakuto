@@ -66,7 +66,7 @@ describe('prerender', () => {
         </body>
       </html>,
     )
-    expect(html).toBe('<!DOCTYPE html><html><body><h1>Title</h1><?start name="B:0"><i>wait</i><?end></body></html>')
+    expect(html).toBe('<!DOCTYPE html><html><head></head><body><h1>Title</h1><?start name="B:0"><i>wait</i><?end></body></html>')
     expect(postponed).toEqual({ o: { identifierPrefix: '', namespaceURI: '' }, b: [['R_2x1x', 0, 0, [['', ''], [['R_2x1x', 2, 0, 0, 'Show#null']]]]], n: 1, k: [] })
     expect(errors).toEqual(['timeout'])
   })
@@ -110,7 +110,7 @@ describe('resume', () => {
       </html>
     )
     const { html, postponed } = await aborted(<App />)
-    expect(html).toBe('<!DOCTYPE html><html><body><h1>Title</h1><?start name="B:0">wait a<?end><!--$--><b>ready</b><!--/$--><?start name="B:2">wait b<?end></body></html>')
+    expect(html).toBe('<!DOCTYPE html><html><head></head><body><h1>Title</h1><?start name="B:0">wait a<?end><!--$--><b>ready</b><!--/$--><?start name="B:2">wait b<?end></body></html>')
     const b = later(<u>b</u>, 10)
     data = { a: Promise.resolve(<u>a</u>), b }
     const stream = await resume(<App />, kept(postponed))
@@ -382,7 +382,7 @@ describe('resumeAndPrerender', () => {
       </html>
     )
     const first = await aborted(<App />)
-    expect(first.html).toBe('<!DOCTYPE html><html><body><?start name="B:0">a…<?end><?start name="B:1">b…<?end></body></html>')
+    expect(first.html).toBe('<!DOCTYPE html><html><head></head><body><?start name="B:0">a…<?end><?start name="B:1">b…<?end></body></html>')
     data = { a: Promise.resolve('a'), b: never }
     const second = await aborted(<App />, {}, (children, options) => resumeAndPrerender(children, kept(first.postponed), options))
     expect(second.html).toBe('<template for="B:0"><!--$-->a<!--/$--></template>')

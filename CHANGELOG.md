@@ -31,6 +31,19 @@ minor version may change the API.
   longer reports it as a mismatch ([#87](https://github.com/uhyo/riakuto/issues/87)).
 - The children of a `<noscript>` are not created on the client, as in React; hydration keeps what the server sent
   ([#88](https://github.com/uhyo/riakuto/issues/88)).
+- Server rendering of an `<html>` without a `<head>` adds one at its start, as React does, for the titles, metas,
+  links and resources that go into the head; they were written before `<html>`
+  ([#97](https://github.com/uhyo/riakuto/issues/97)).
+- A `javascript:` address in the `data` of an `<object>` is replaced as in `href` and `src`, on the client and on
+  the server ([#98](https://github.com/uhyo/riakuto/issues/98)).
+- A prop that starts with `on` and is not an event handler, like a string `onclick`, is not written as an attribute
+  on an element that is not a custom element, as in React, on the client and on the server
+  ([#99](https://github.com/uhyo/riakuto/issues/99)).
+- An error thrown by `componentWillUnmount` or by a ref when it is detached goes to the nearest error boundary that
+  stays, as in React, when the boundaries closer to it are removed in the same commit
+  ([#100](https://github.com/uhyo/riakuto/issues/100)).
+- `preload` and the like add nothing when the document has that `<link>` already, for example from the server; an
+  image preload with an `imageSrcSet` was added again ([#102](https://github.com/uhyo/riakuto/issues/102)).
 
 ### Added
 
