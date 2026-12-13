@@ -22,11 +22,11 @@ async function measure(name, budget, contents) {
 }
 
 // Gzip budgets in bytes. Raise one deliberately, in the same change that needs it.
-const core = await measure('riakuto', 19750, "export * from './dist/index'")
+const core = await measure('riakuto', 19680, "export * from './dist/index'")
 // Use real named exports so a regression in tree shaking will show up here.
 const names = core.filter((n) => !['hydrateRoot', 'ViewTransition', 'addTransitionType'].includes(n))
-await measure('riakuto, no hydrateRoot or ViewTransition', 15990, `export { ${names.join(', ')} } from './dist/index'`)
-await measure('riakuto/compat (all)', 21690, compatAll)
+await measure('riakuto, no hydrateRoot or ViewTransition', 15920, `export { ${names.join(', ')} } from './dist/index'`)
+await measure('riakuto/compat (all)', 21620, compatAll)
 await measure('Counter', 10720, client(false))
 await measure('Counter (compat)', 11030, client(true))
 await measure('Counter (compat, external classes)', 12500, `import 'riakuto/compat/external-classes'; ${client(true)}`)

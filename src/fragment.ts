@@ -379,7 +379,7 @@ class FragmentInstance implements Instance {
       if (isText(t)) return scrollText(n, top)
       if (n.nodeType === 11) {
         if (n.host) n.host.scrollIntoView(alignToTop)
-        else console.warn('You are attempting to scroll a FragmentInstance that is only mounted inside a detached DocumentFragment. No scroll was performed.')
+        else if (DEV && process.env.NODE_ENV !== 'production') console.warn('You are attempting to scroll a FragmentInstance that is only mounted inside a detached DocumentFragment. No scroll was performed.')
       } else if (n.nodeType !== 9) n.scrollIntoView(alignToTop)
       return
     }

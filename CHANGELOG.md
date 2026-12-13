@@ -39,6 +39,11 @@ minor version may change the API.
   `{ __html }`, and an empty `src` or `href`. A production build has no code for these checks
   ([#87](https://github.com/uhyo/riakuto/issues/87), [#89](https://github.com/uhyo/riakuto/issues/89)).
 
+### Changed
+
+- The warning about scrolling a `FragmentInstance` that is only in a detached `DocumentFragment` is only in a
+  development build, as in React. A production build is about 70 bytes (gzip) smaller with `Fragment` refs.
+
 ### Differences from React
 
 - Newly listed in the documentation: a controlled input is put back in a microtask rather than at the end of the
