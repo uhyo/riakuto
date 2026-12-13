@@ -188,9 +188,31 @@ const rootOf = (f: Fiber): Root | null => {
   return f.tag_ === T.Root ? f.node_ : null // unmounted subtrees are detached from their parent
 }
 
+/**
+ * Infinite update loops. As React does, the commits of a root that are each made because of an
+ * update during the commit before (`committing`: also in its synchronous passive effects) are
+ * counted (`nested`), and an update that would make a 51st throws. `hit`: there was such an update
+ * since the last commit started. A commit after none starts the count again.
+ */
+let nested = 0
+let hit = false
+let committing: Root | null = null
+
 function scheduleUpdate(f: Fiber, lane: number, queue?: Queue, update?: Update) {
   const root = rootOf(f)
   if (!root) return
+  if (!hit && root === committing) {
+    hit = true
+    if (++nested > 50) {
+      nested = 0
+      throw Error(
+        'Maximum update depth exceeded' +
+          (DEV && process.env.NODE_ENV !== 'production'
+            ? '. This can happen when a component repeatedly calls setState inside componentWillUpdate or componentDidUpdate. React limits the number of nested updates to prevent infinite loops.'
+            : ''),
+      )
+    }
+  }
   if (wipRoot) interleaved.push(f, lane, queue, update)
   else {
     if (queue) queue.p.push(update!)
@@ -726,6 +748,8 @@ function begin(f: Fiber): Fiber | null {
       if (H) H.root_(f.node_.c)
       break
     case T.Host:
+      if (props.ref != null && typeof props.ref !== 'function' && typeof props.ref !== 'object')
+        throw Error('Expected ref to be a function' + (DEV && process.env.NODE_ENV !== 'production' ? ', an object returned by React.createRef(), or undefined/null.' : ''))
       if (!f.node_) {
         const at = hostAt(f.parent_!)
         if ((f.node_ = hoist(type, props, at, H && H.on_))) {
@@ -1043,22 +1067,31 @@ const hasRef = (f: Fiber) => f.tag_ === T.Host || f.type_ === VIEW_TRANSITION
 
 // The ref a node is attached to, and its cleanup, are kept on the node (`_r`): detaching is then
 // safe to ask for twice, which happens when hidden content is unmounted.
+// What a ref throws goes to the nearest error boundary, as an error of an effect does.
 const detachRef = (f: Fiber) => {
   const n = f.node_
   const a = n._r
   if (a) {
     n._r = 0
-    if (typeof a[1] === 'function') a[1]()
-    else if (typeof a[0] === 'function') a[0](null)
-    else a[0].current = null
+    try {
+      if (typeof a[1] === 'function') a[1]()
+      else if (typeof a[0] === 'function') a[0](null)
+      else a[0].current = null
+    } catch (e) {
+      commitError(f, e)
+    }
   }
 }
 const attachRef = (f: Fiber) => {
   const n = f.node_
   const r = f.props_.ref
   let c
-  if (typeof r === 'function') c = r(n)
-  else if (r) r.current = n
+  try {
+    if (typeof r === 'function') c = r(n)
+    else if (r) r.current = n
+  } catch (e) {
+    commitError(f, e)
+  }
   n._r = r && [r, c]
 }
 
@@ -1272,6 +1305,9 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
     H = h
     held = null
     working = true
+    if (!hit) nested = 0
+    hit = false
+    committing = root
     // As React: a commit after one that left the root empty (or the first, when not hydrating)
     // first clears the container.
     if (!root.cur_.child_ && (!root.h || root.d)) root.h ? root.h.clear_(root.c) : (root.c.textContent = '')
@@ -1292,6 +1328,7 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
       // Effects of a discrete event are flushed before the browser paints; others after.
       if (lanes & L.Sync) flushPassive()
     }
+    committing = null
   }
   // What is not urgent can be animated by a view transition, which makes the commit when the
   // browser has taken its picture of what is there now.
