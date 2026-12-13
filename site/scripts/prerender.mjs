@@ -4,7 +4,7 @@
 // Every page has Open Graph and Twitter tags, with a picture (og.png) of the sizes that the first page charts.
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { buildPages } from './pages.mjs'
-import { measureSizes, ogImage, sizeChartHtml } from './sizes.mjs'
+import { measureSizes, ogImage, ogImageAlt as ogImageAltOf, sizeChartHtml } from './sizes.mjs'
 
 const base = process.env.SITE_BASE ?? '/'
 // Where the site is published, for the absolute addresses that Open Graph needs.
@@ -17,11 +17,11 @@ const manifest = JSON.parse(await readFile(new URL('.vite/manifest.json', out), 
 const playgroundEntry = manifest['src/entry-playground.tsx']
 
 const sizes = await measureSizes()
-const pages = await buildPages(base, sizeChartHtml(sizes))
+const pages = await buildPages(base, sizeChartHtml(sizes, `${base}bundle-size/`))
 const nav = pages.map(({ slug, title, href }) => ({ slug, title, href }))
 
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
-const ogImageAlt = `Bundle sizes, min+gzip: ${sizes.groups.map((g) => `${g.title.toLowerCase()} is ${(g.react / 1024).toFixed(1)} KiB on ${sizes.react} and ${(g.riakuto / 1024).toFixed(1)} KiB on riakuto`).join('; ')}.`
+const ogImageAlt = ogImageAltOf(sizes)
 const documentOf = ({ path, title, description, body, head = '' }) => `<!doctype html>
 <html lang="en">
 <head>
