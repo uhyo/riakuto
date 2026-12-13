@@ -19,6 +19,33 @@ minor version may change the API.
 - Events that do not bubble in the DOM (`invalid`, `toggle`, `close`, `cancel`, `load`, `error` and the media
   events) reach the handlers of the parents, as in React; `scroll` still does not
   ([#82](https://github.com/uhyo/riakuto/issues/82)).
+- A `<select multiple>` or a `<select>` with a `size` above 1 has no option selected by default, as in React
+  ([#84](https://github.com/uhyo/riakuto/issues/84)).
+- An empty `src` or `href` (and `data` on an `<object>`) is left out, on the client and on the server, as in React:
+  a browser would load the page again from it. An `<a>` keeps an empty `href`
+  ([#85](https://github.com/uhyo/riakuto/issues/85)).
+- Calling the function of `useActionState` outside of a transition does not set `isPending`, and its new state is
+  an urgent update, as in React; a development build warns when the action is async
+  ([#86](https://github.com/uhyo/riakuto/issues/86)).
+- A boolean `className` is not written on the client, as in React and as the server already did, so hydration no
+  longer reports it as a mismatch ([#87](https://github.com/uhyo/riakuto/issues/87)).
+- The children of a `<noscript>` are not created on the client, as in React; hydration keeps what the server sent
+  ([#88](https://github.com/uhyo/riakuto/issues/88)).
+
+### Added
+
+- A development build warns, with React's words, about a boolean `className`, children of a `<textarea>`, children
+  or inner HTML on a void element, both `children` and `dangerouslySetInnerHTML`, inner HTML that is not
+  `{ __html }`, and an empty `src` or `href`. A production build has no code for these checks
+  ([#87](https://github.com/uhyo/riakuto/issues/87), [#89](https://github.com/uhyo/riakuto/issues/89)).
+
+### Differences from React
+
+- Newly listed in the documentation: a controlled input is put back in a microtask rather than at the end of the
+  event ([#90](https://github.com/uhyo/riakuto/issues/90)); elements have no `ref` field; an object with only an
+  `"@@iterator"` method is not rendered as a list ([#89](https://github.com/uhyo/riakuto/issues/89));
+  `onMouseEnter` and `onMouseLeave` follow `mouseenter` and `mouseleave`, so a test that dispatches only a
+  `mouseover` does not run them, though React does ([#83](https://github.com/uhyo/riakuto/issues/83)).
 
 ## 0.1.0
 

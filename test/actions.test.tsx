@@ -72,7 +72,8 @@ test('useActionState queues calls and exposes pending', async () => {
     return <p>{state}{pending ? ' pending' : ''}</p>
   }
   const { c } = await mount(<App />)
-  await act(() => { run(1); run(10) })
+  // As in React, isPending is only set for calls in a transition, as a form's action is.
+  await act(() => startTransition(() => { run(1); run(10) }))
   expect(c.textContent).toBe('0 pending')
   await act(() => gates[0].resolve())
   expect(c.textContent).toBe('0 pending')

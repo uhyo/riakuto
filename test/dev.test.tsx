@@ -200,3 +200,32 @@ test('a class without the class support of compat says how to load it', async ()
   ])
   expect(() => renderToString(<Outside />)).toThrow('Outside is a class component, but class support is not loaded.')
 })
+
+test('warns about what React throws for: content of a void element, and inner HTML that is not { __html }', async () => {
+  await mount(
+    <div>
+      <input>x</input>
+      <br dangerouslySetInnerHTML={{ __html: 'x' }} />
+      {/* @ts-expect-error: not { __html } */}
+      <p dangerouslySetInnerHTML="x" />
+      <p dangerouslySetInnerHTML={{ __html: 'x' }}>y</p>
+      <textarea>{['a', 'b']}</textarea>
+    </div>,
+  )
+  expect(errors).toEqual([
+    'input is a void element tag and must neither have `children` nor use `dangerouslySetInnerHTML`.',
+    'br is a void element tag and must neither have `children` nor use `dangerouslySetInnerHTML`.',
+    '`props.dangerouslySetInnerHTML` must be in the form `{__html: ...}`. Please visit https://react.dev/link/dangerously-set-inner-html for more information.',
+    'Can only set one of `children` or `props.dangerouslySetInnerHTML`.',
+    'Use the `defaultValue` or `value` props instead of setting children on <textarea>.',
+    '<textarea> can only have at most one child.',
+  ])
+})
+
+test('also on an update', async () => {
+  const { root } = await mount(<div className="a" />)
+  await act(() => root.render(<div className={false as any} />))
+  expect(errors).toEqual([
+    'Received `false` for a non-boolean attribute `className`.\n\nIf you want to write it to the DOM, pass a string instead: className="false" or className={value.toString()}.\n\nIf you used to conditionally omit it with className={condition && value}, pass className={condition ? value : undefined} instead.',
+  ])
+})

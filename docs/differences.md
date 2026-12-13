@@ -6,7 +6,9 @@ differ. These are the differences an application or a library can see.
 - **Events are native.** A handler receives the browser's own event, and compat adds what code written for React
   reads of it: `nativeEvent`, `persist()`, `isDefaultPrevented()` and `isPropagationStopped()`. `onChange` fires
   on every edit and `onFocus` and `onBlur` bubble, as in React; other events are the browser's: `onMouseEnter` has
-  the entered element as its `target`, `onLoad` does not bubble, and so on. Events of a portal's content still go on
+  the entered element as its `target`, `onLoad` does not bubble, and so on. `onMouseEnter` and `onMouseLeave` (and the pointer
+  ones) run for the browser's `mouseenter` and `mouseleave`, which it sends along with `mouseover` and `mouseout`.
+  A test that dispatches only a `mouseover` or `mouseout` does not run them; React works them out from those. Events of a portal's content still go on
   to the React parent of the portal, as in React.
 - **Transitions run in parallel.** Each transition renders on its own lane, so one that is waiting for data does not
   hold back an unrelated one. (React batches all pending transitions together.)
@@ -15,6 +17,23 @@ differ. These are the differences an application or a library can see.
 - **`<StrictMode>` runs effects again wherever it is.** React 19 only does that when the `<StrictMode>` is at the
   top of what is mounted (a `<StrictMode>` inside of a component that is mounted along with it does nothing for
   effects).
+- **A controlled input is put back in a microtask.** When an edit is not taken into the state, riakuto sets the input
+  back to its value after the handlers of the event, before the browser shows anything. React does it as the
+  dispatch of the event ends, so only code that reads `node.value` right after `dispatchEvent`, or in a later
+  listener of the same event, sees the edited text with riakuto.
+- **Elements have no `ref` field.** React 19 keeps `element.ref` as a deprecated way to read `element.props.ref`;
+  read `props.ref`.
+- **Iterables are recognized by `Symbol.iterator`.** An object that only has an `"@@iterator"` method, the name
+  from before ES2015, is not rendered as a list of children: it is an object, which throws as one.
+
+## Mistakes in props
+
+A development build warns, with React's words, about what React throws for or warns about as a mistake in the
+props: children or inner HTML on a void element such as `<input>`, both `children` and
+`dangerouslySetInnerHTML`, inner HTML that is not `{ __html }`, children of a `<textarea>`, a boolean
+`className`, and an empty `src` or `href`. A production build has no code for these checks, and where React
+throws it does what comes of it: `<textarea>{false}</textarea>` is empty where React shows "false". (A boolean
+`className` and an empty `src` or `href` are left out, as in React.)
 
 ## Errors
 

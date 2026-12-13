@@ -11,7 +11,7 @@
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY, RECOVERABLE } from './element.js'
 import { S, acquire, createNode, hoist, isResource, report, toHead, updateProps } from './dom.js'
 import { DEV_, queueTask, setImmediateNative, setTimeoutNative } from './env.js'
-import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender } from './dev.js'
+import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender, warn } from './dev.js'
 import type {
   ActionDispatch,
   AnyActionArg,
@@ -771,11 +771,12 @@ function begin(f: Fiber): Fiber | null {
           if (DEV && process.env.NODE_ENV !== 'production') {
             // What is in an `<svg>` or a `<math>` has no such rules.
             if (f.node_.namespaceURI.endsWith('xhtml')) checkNesting(type, htmlAround(f))
-            checkProps(props)
+            checkProps(type, props, true)
           }
         }
       }
-      kids = props.dangerouslySetInnerHTML ? null : props.children
+      // As in React, what is in a `<noscript>` is only for a browser without scripts: it is not built here.
+      kids = props.dangerouslySetInnerHTML || type === 'noscript' ? null : props.children
       break
     case T.Text:
       return null
@@ -853,12 +854,15 @@ function complete(f: Fiber) {
   const cur = f.alt_
   if (H) H.back_(f)
   if (f.tag_ === T.Host) {
-    // What the server put in there for an inner HTML or as the text of a textarea is not rendered.
-    if (f.flags_ & F.Hydrate) H!.close_(f.node_, f.props_.dangerouslySetInnerHTML || f.type_ === 'textarea')
+    // What the server put in there for an inner HTML, as the text of a textarea or in a noscript is not rendered.
+    if (f.flags_ & F.Hydrate) H!.close_(f.node_, f.props_.dangerouslySetInnerHTML || /^(textarea|noscript)$/.test(f.type_))
     else if (!cur) {
       for (let c = f.child_; c; c = c.sibling_) insert(c, f.node_, null)
       updateProps(f.node_, {}, f.props_)
-    } else if (cur.props_ !== f.props_) f.flags_ |= F.Update
+    } else if (cur.props_ !== f.props_) {
+      f.flags_ |= F.Update
+      if (DEV && process.env.NODE_ENV !== 'production') checkProps(f.type_, f.props_)
+    }
   } else if (f.tag_ === T.Text) {
     if (!f.node_) {
       if (DEV && process.env.NODE_ENV !== 'production') checkNesting('#text', htmlAround(f), f.props_)
@@ -1860,19 +1864,31 @@ export function useActionState(action: any, initial: any, _permalink?: string): 
   const ref = useRef<any>(null)
   const inst = (ref.current ||= { a: action, q: Promise.resolve(initial) })
   inst.a = action
-  const run = useCallback(
-    (payload: P) =>
-      start(
-        // Calls are queued: each one receives the state produced by the previous one.
-        () =>
-          (inst.q = inst.q.then(async (prev: S) => {
-            const next = await inst.a(prev, payload)
-            startTransition(() => setState(next))
-            return next
-          })),
-      ),
-    [],
-  )
+  const run = useCallback((payload: P) => {
+    // As in React, a call outside of a transition is not one: isPending stays as it is, and the
+    // new state is an update like any other.
+    const t = transition
+    // Calls are queued: each one receives the state produced by the previous one.
+    const go = () =>
+      (inst.q = inst.q.then(async (prev: S) => {
+        const r = inst.a(prev, payload)
+        if (DEV && process.env.NODE_ENV !== 'production' && !t && r && typeof r.then === 'function')
+          warn(
+            'An async function with useActionState was called outside of a transition. This is likely not what you intended (for example, isPending will not update correctly). ' +
+              'Either call the returned function inside startTransition, or pass it to an `action` or `formAction` prop.',
+          )
+        const next = await r
+        t ? startTransition(() => setState(() => next)) : setState(() => next)
+        return next
+      }))
+    if (t) start(go)
+    else
+      go().then(undefined, (e: any) =>
+        setState(() => {
+          throw e
+        }),
+      )
+  }, [])
   return [state, run, pending]
 }
 

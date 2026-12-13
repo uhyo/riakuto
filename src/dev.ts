@@ -195,13 +195,45 @@ export const noClassSupport = (fn: any) => {
 // Props
 // ---------------------------------------------------------------------------------------------
 
-/** An element is created or hydrated with these props. */
-export const checkProps = (props: any) => {
-  if (props.contentEditable && !props.suppressContentEditableWarning && props.children != null)
+/** Elements that cannot have content. */
+const VOID = /^(?:area|base|br|col|embed|hr|img|input|keygen|link|meta|param|source|track|wbr|menuitem)$/
+
+/**
+ * An element is created, hydrated or updated with these props. What React throws for, or treats in
+ * its own way, as a mistake of the program, is only written here: a production build does what
+ * comes of it and has no code for it.
+ */
+export const checkProps = (type: string, props: any, created?: boolean) => {
+  const { children, dangerouslySetInnerHTML: inner, className } = props
+  if (created && props.contentEditable && !props.suppressContentEditableWarning && children != null)
     warn(
       'A component is `contentEditable` and contains `children` managed by riakuto. It is now your responsibility to guarantee that ' +
         'none of those nodes are unexpectedly modified or duplicated. This is probably not intentional.',
     )
+  if (VOID.test(type) && (children != null || inner != null))
+    warn(`${type} is a void element tag and must neither have \`children\` nor use \`dangerouslySetInnerHTML\`.`)
+  if (inner != null) {
+    if (children != null) warn('Can only set one of `children` or `props.dangerouslySetInnerHTML`.')
+    if (typeof inner !== 'object' || !('__html' in inner))
+      warn('`props.dangerouslySetInnerHTML` must be in the form `{__html: ...}`. Please visit https://react.dev/link/dangerously-set-inner-html for more information.')
+  }
+  if (type === 'textarea' && children != null) {
+    warn('Use the `defaultValue` or `value` props instead of setting children on <textarea>.')
+    if (Array.isArray(children) && children.length > 1) warn('<textarea> can only have at most one child.')
+  }
+  // The client would write "true" or "false"; React, and the server, leave it out.
+  if (typeof className === 'boolean' && !type.includes('-'))
+    warn(
+      `Received \`${className}\` for a non-boolean attribute \`className\`.\n\nIf you want to write it to the DOM, pass a string instead: className="${className}" or className={value.toString()}.` +
+        (className ? '' : '\n\nIf you used to conditionally omit it with className={condition && value}, pass className={condition ? value : undefined} instead.'),
+    )
+  for (const k of ['src', 'href'])
+    if (props[k] === '' && !(type === 'a' && k === 'href') && !type.includes('-'))
+      warn(
+        `An empty string ("") was passed to the ${k} attribute. ` +
+          (k === 'src' ? 'This may cause the browser to download the whole page again over the network. ' : '') +
+          `To fix this, either do not render the element at all or pass null to ${k} instead of an empty string.`,
+      )
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
-// Differences that React's own tests found (issues #78 to #82), checked against React and riakuto/compat alike.
-import { Component, useLayoutEffect, useState, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
+// Differences that React's own tests found (issues #78 to #89), checked against React and riakuto/compat alike.
+import { Component, startTransition, useActionState, useLayoutEffect, useState, type ReactNode } from "react";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { createPortal } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -396,5 +396,186 @@ describe("events that do not bubble (#82)", () => {
     expect(log).toEqual(["parent"]);
     expect(c.innerHTML).toBe("<div></div>");
     target.remove();
+  });
+});
+
+describe("select list boxes (#84)", () => {
+  it("a select with multiple or a size above 1 selects nothing by default", async () => {
+    const { c } = await mount(
+      <>
+        <select multiple>
+          <option>a</option>
+          <option>b</option>
+        </select>
+        <select size={2}>
+          <option>a</option>
+          <option>b</option>
+        </select>
+        <select>
+          <option>a</option>
+          <option>b</option>
+        </select>
+      </>,
+    );
+    const [m, s, one] = c.querySelectorAll("select");
+    expect([...m.options].map((o) => o.selected)).toEqual([false, false]);
+    expect([...s.options].map((o) => o.selected)).toEqual([false, false]);
+    expect(one.options[0].selected).toBe(true);
+  });
+
+  it("a value or default value still selects its options", async () => {
+    const { c } = await mount(
+      <select multiple defaultValue={["b"]}>
+        <option>a</option>
+        <option>b</option>
+      </select>,
+    );
+    expect([...c.querySelector("select")!.options].map((o) => o.selected)).toEqual([false, true]);
+  });
+});
+
+describe("empty addresses (#85)", () => {
+  it("leaves out an empty src or href, but not the href of a link", async () => {
+    const { c, render } = await mount(
+      <>
+        <img src="" />
+        <link href="" />
+        <a href="">x</a>
+        <object data="" />
+        <iframe src="x" />
+      </>,
+    );
+    expect(c.innerHTML).toBe('<img><link><a href="">x</a><object></object><iframe src="x"></iframe>');
+    await render(
+      <>
+        <img src="y" />
+        <link href="" />
+        <a href="">x</a>
+        <object data="" />
+        <iframe src="" />
+      </>,
+    );
+    expect(c.innerHTML).toBe('<img src="y"><link><a href="">x</a><object></object><iframe></iframe>');
+  });
+
+  it("on the server too", () => {
+    expect(renderToString(<div><img src="" /><a href="">x</a><script src="" /></div>)).toBe('<div><img/><a href="">x</a><script></script></div>');
+  });
+});
+
+describe("useActionState outside of a transition (#86)", () => {
+  it("does not set isPending, and the new state is an urgent update", async () => {
+    let dispatch!: () => void;
+    let resolve!: () => void;
+    function App() {
+      const [s, d, pending] = useActionState(async (n: number) => {
+        await new Promise<void>((r) => (resolve = r));
+        return n + 1;
+      }, 0);
+      dispatch = d;
+      return <span>{pending ? "pending" : "count " + s}</span>;
+    }
+    const { c } = await mount(<App />);
+    await act(async () => dispatch());
+    expect(c.textContent).toBe("count 0");
+    await act(async () => resolve());
+    expect(c.textContent).toBe("count 1");
+  });
+
+  it("inside of a transition, it does", async () => {
+    let dispatch!: () => void;
+    let resolve!: () => void;
+    function App() {
+      const [s, d, pending] = useActionState(async (n: number) => {
+        await new Promise<void>((r) => (resolve = r));
+        return n + 1;
+      }, 0);
+      dispatch = d;
+      return <span>{pending ? "pending" : "count " + s}</span>;
+    }
+    const { c } = await mount(<App />);
+    await act(async () => startTransition(() => dispatch()));
+    expect(c.textContent).toBe("pending");
+    await act(async () => resolve());
+    expect(c.textContent).toBe("count 1");
+  });
+
+  it("an error of the action goes to the error boundary", async () => {
+    let dispatch!: () => void;
+    function App() {
+      const [s, d] = useActionState((n: number): number => {
+        throw new Error("nope");
+      }, 0);
+      dispatch = d;
+      return <span>{"count " + s}</span>;
+    }
+    const { c } = await mount(
+      <Boundary>
+        <App />
+      </Boundary>,
+    );
+    await act(async () => dispatch());
+    expect(c.textContent).toBe("caught nope");
+  });
+});
+
+describe("noscript (#88)", () => {
+  it("its children are not created on the client", async () => {
+    const { c, render } = await mount(
+      <noscript>
+        <img src="a.png" />
+      </noscript>,
+    );
+    expect(c.innerHTML).toBe("<noscript></noscript>");
+    await render(
+      <noscript>
+        <div>b</div>
+      </noscript>,
+    );
+    expect(c.innerHTML).toBe("<noscript></noscript>");
+  });
+
+  it("the server writes them, and hydration keeps them", async () => {
+    const el = (
+      <div>
+        <noscript>
+          <div>Enable JavaScript</div>
+        </noscript>
+        <p>after</p>
+      </div>
+    );
+    const html = renderToString(el);
+    expect(html).toBe("<div><noscript><div>Enable JavaScript</div></noscript><p>after</p></div>");
+    const c = document.createElement("div");
+    c.innerHTML = html;
+    document.body.append(c);
+    const errors: unknown[] = [];
+    const root = await act(async () => hydrateRoot(c, el, { onRecoverableError: (e) => void errors.push(e) }));
+    expect(errors).toEqual([]);
+    expect(c.querySelector("noscript")!.childNodes.length).toBe(1);
+    expect(c.querySelector("p")!.textContent).toBe("after");
+    await act(async () => root.unmount());
+    c.remove();
+  });
+});
+
+describe("smaller differences (#89)", () => {
+  it("a function as the value of a control is an empty string", async () => {
+    const { c } = await mount(
+      <>
+        <input value={(() => {}) as any} onChange={() => {}} />
+        <input defaultValue={(() => {}) as any} />
+        <textarea value={(() => {}) as any} onChange={() => {}} />
+      </>,
+    );
+    const [a, b] = c.querySelectorAll("input");
+    expect([a.value, b.value, c.querySelector("textarea")!.value]).toEqual(["", "", ""]);
+  });
+
+  it("creates a customized built-in element with its is", async () => {
+    class Custom extends HTMLDivElement {}
+    if (!customElements.get("fixes-custom-div")) customElements.define("fixes-custom-div", Custom, { extends: "div" });
+    const { c } = await mount(<div is="fixes-custom-div" />);
+    expect(c.firstChild).toBeInstanceOf(Custom);
   });
 });

@@ -1,7 +1,7 @@
 # The core API: `riakuto`
 
 `riakuto/compat` is riakuto with what code written for React expects of it. An application written for riakuto can
-import `riakuto` itself, which is a little smaller (a minimal application, a counter, is 10.2 KiB, and everything
+import `riakuto` itself, which is a little smaller (a minimal application, a counter, is 10.4 KiB, and everything
 16.8 KiB) and leaves out what is there only for React's sake:
 
 ```tsx
