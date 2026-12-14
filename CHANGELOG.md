@@ -13,7 +13,10 @@ minor version may change the API.
   Actions written as React writes them so that the browser can send a form before hydration, and `formState` in
   `renderToReadableStream`, `renderToPipeableStream` and `hydrateRoot` for `useActionState`. What a Server Component
   preloads after it has awaited goes into the page that reads it, also when several pages stream at once (with
-  `AsyncLocalStorage`, as React). Nothing has to be turned on; about 50 bytes (gzip) more for the counter. See [Server Components](docs/server-components.md).
+  `AsyncLocalStorage`, as React). Nothing has to be turned on; about 50 bytes (gzip) more for the counter. See
+  [Server Components](https://uhyo.github.io/riakuto/server-components/).
+- Examples of Server Components in the repository, with `@vitejs/plugin-rsc`, Waku and React Router, which CI builds
+  and tries in Chromium: see [examples](https://github.com/uhyo/riakuto/tree/master/examples).
 
 ### Fixed
 
@@ -26,10 +29,10 @@ minor version may change the API.
   is a function.
 - `memo` takes any type of element, as React does: a context, a host element such as `'div'`, `forwardRef` or a
   class. It threw on the server and never finished on the client with one that is not a function component, which
-  Waku uses (`memo(ChildrenContext)`). (#110)
+  Waku uses (`memo(ChildrenContext)`) ([#110](https://github.com/uhyo/riakuto/issues/110)).
 - On the server, a component that suspended is rendered again with the thenables of its last try, as in React: `use`
   at the same place reads the one that has settled, so a component that makes its promise in render (React Router's
-  RSC server rendering does) finishes. (#111)
+  RSC server rendering does) finishes ([#111](https://github.com/uhyo/riakuto/issues/111)).
 
 ## 0.2.0 - 2026-12-14
 
