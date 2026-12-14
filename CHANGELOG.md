@@ -49,6 +49,8 @@ minor version may change the API.
   ([#101](https://github.com/uhyo/riakuto/issues/101)).
 - `preload` and the like add nothing when the document has that `<link>` already, for example from the server; an
   image preload with an `imageSrcSet` was added again ([#102](https://github.com/uhyo/riakuto/issues/102)).
+- An event whose target is a text node has the parent element as its `target`, as in React
+  ([#93](https://github.com/uhyo/riakuto/pull/93)).
 
 ### Added
 
@@ -59,6 +61,19 @@ minor version may change the API.
   is cleared except the scripts, styles and stylesheets. Markup that does not match when a document is hydrated is
   rendered again on the client, as React does, instead of being mended in place. About 240 bytes (gzip) more for
   the counter.
+- Refs on a `<Fragment>`, as in React 19.3: the ref gets a `FragmentInstance`, with `addEventListener`,
+  `removeEventListener`, `dispatchEvent`, `focus`, `focusLast`, `blur`, `observeUsing`, `unobserveUsing`,
+  `getClientRects`, `getRootNode`, `compareDocumentPosition` and `scrollIntoView`, which follow the children as they
+  mount, hide, show and unmount. Its code comes in when `Fragment` is imported by name (about 2.2 KiB gzip);
+  `<>...</>` adds nothing ([#93](https://github.com/uhyo/riakuto/pull/93)).
+- Server rendering has `onHeaders` and `maxHeadersLength` (the `Link` headers of what is preloaded), a `nonce` that
+  is an object `{ script, style }`, the `nonce` and `integrity` of the import map, and the `digest` that `onError`
+  returns, which the client gets with the error of the boundary. A boundary that has sent its fallback and then
+  fails is told to the client ([#93](https://github.com/uhyo/riakuto/pull/93)).
+- `ReactDOM.browser()`, and `onBrowserBailout` in `hydrateRoot`; `cacheSignal()` (`null` outside of Server
+  Components), `unstable_useCacheRefresh()` (which does nothing, since riakuto has no Server Components), and
+  `version` from `react-dom/client`. A development build warns, as React does, when `digest` is read from the
+  `errorInfo` of `onRecoverableError` ([#93](https://github.com/uhyo/riakuto/pull/93)).
 - A development build warns, with React's words, about a boolean `className`, children of a `<textarea>`, children
   or inner HTML on a void element, both `children` and `dangerouslySetInnerHTML`, inner HTML that is not
   `{ __html }`, and an empty `src` or `href`. A production build has no code for these checks
