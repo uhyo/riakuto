@@ -17,8 +17,14 @@ export const warn = (message: string) => {
 interface FiberLike { type_: any; parent_: FiberLike | null; state_?: any; tag_?: number }
 
 const nameOfType = (type: any): string => {
-  // What a memo wraps, and what a lazy has loaded.
-  while (type && (type.$$typeof === MEMO || type._s === 1)) type = type.$$typeof === MEMO ? type.type : type._r
+  // What a memo wraps, and what a lazy (riakuto's or Flight's) has loaded: as in React, one still
+  // loading has no name.
+  while (type && (type.$$typeof === MEMO || type._init))
+    try {
+      type = type.$$typeof === MEMO ? type.type : type._init(type._payload)
+    } catch {
+      return ''
+    }
   return (typeof type === 'function' && (type.displayName || type.name)) || ''
 }
 /** The name of the component that `f` is, or else is rendered by. */
@@ -70,7 +76,9 @@ export function checkKeys(kids: any[], parent: FiberLike) {
   for (const c of kids)
     if (c && (c.$$typeof === ELEMENT || c.$$typeof === PORTAL)) {
       if (c.key == null) {
-        if (!missing && c.$$typeof === ELEMENT) {
+        // An element that Flight made says whether the server checked it: `validated` 1 is a child
+        // written in the element itself, which needs no key.
+        if (!missing && c.$$typeof === ELEMENT && !(c._store && c._store.validated === 1)) {
           missing = true
           warn('Each child in a list should have a unique "key" prop.' + by())
         }
@@ -292,8 +300,7 @@ export const hydrationMismatch = (client?: any, server?: any) =>
 
 /**
  * What a form control holds is the user's, a `nonce` is hidden by the browser, and an `xlink:href`
- * is written as `href` by the client. Nor is the action that the server writes for one that is a
- * function, which the client runs itself.
+ * is written as `href` by the client.
  */
 const NOT_COMPARED = /^(?:value|checked|selected|muted|nonce|is|style)$|:/
 
@@ -301,13 +308,16 @@ const NOT_COMPARED = /^(?:value|checked|selected|muted|nonce|is|style)$|:/
  * An element of the server's markup is taken over, and keeps the attributes that it has. `probe`:
  * an element that was given the props of the client, to compare it with.
  */
-export const checkAttributes = (node: any, probe: any) => {
+export const checkAttributes = (node: any, probe: any, props: any) => {
   let diff = ''
+  // What the server writes for an action that is a function is up to it (a Server Action has the
+  // browser send it somewhere until the client takes over), as React says.
+  const acts = typeof props.action === 'function' ? /^(?:action|enctype|method|target)$/ : typeof props.formAction === 'function' ? /^(?:name|form(?:action|enctype|method|target))$/ : NEVER
   const differs = (name: string, c: any, s: any) => {
     if (c !== s) diff += (c == null ? '' : `+   ${name}=${JSON.stringify(c)}\n`) + (s == null ? '' : `-   ${name}=${JSON.stringify(s)}\n`)
   }
   for (const name of new Set<string>([...probe.getAttributeNames(), ...node.getAttributeNames()]))
-    if (!NOT_COMPARED.test(name) && !(name === 'href' && node.hasAttribute('xlink:href')) && !(/action$/.test(name) && /^javascript:throw/.test(node.getAttribute(name))))
+    if (!NOT_COMPARED.test(name) && !(name === 'href' && node.hasAttribute('xlink:href')) && !acts.test(name))
       differs(name, probe.getAttribute(name), node.getAttribute(name))
   // Styles are compared as the browser understands them, not as they are written.
   const style = probe.style.cssText

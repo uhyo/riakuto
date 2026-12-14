@@ -509,17 +509,26 @@ const tagOf = (type: any, props: any): number => {
   return t
 }
 
+// As in React, a thenable with a status that is not its own (Flight's chunks have several) is
+// listened to all the same, which lets it start whatever lazy work it does, and may settle it then
+// and there. What settles it is written down in React's way.
 const readThenable = (t: any) => {
-  if (t.status === 'fulfilled') return t.value
-  if (t.status === 'rejected') throw t.reason
-  if (!t.status) {
-    t.status = 'pending'
+  for (let listened = 0; ; listened = 1) {
+    if (t.status === 'fulfilled') return t.value
+    if (t.status === 'rejected') throw t.reason
+    if (listened) throw t
+    t.status ||= 'pending'
     t.then(
       (v: any) => { t.status = 'fulfilled'; t.value = v },
       (e: any) => { t.status = 'rejected'; t.reason = e },
     )
   }
-  throw t
+}
+
+/** What a lazy (a child or a type) or a thenable stands for: React reads them where it meets them. */
+const unwrap = (c: any): any => {
+  while (c && (c._init || typeof c.then === 'function')) c = c._init ? c._init(c._payload) : readThenable(c)
+  return c
 }
 
 const lookup = (f: Fiber, ctx: any) => {
@@ -598,7 +607,8 @@ function reconcile(parent: Fiber, kids: any) {
     let c = kids[i]
     let nf: Fiber | null = null
     let o: Fiber | null | undefined
-    if (c && typeof c.then === 'function') c = readThenable(c)
+    // A lazy child (one that Flight has yet to receive) is what it resolves to, as is a thenable.
+    c = unwrap(c)
     const t = typeof c
     if ((t === 'string' && c !== '') || t === 'number' || t === 'bigint') {
       o = take(null, i)
@@ -607,7 +617,9 @@ function reconcile(parent: Fiber, kids: any) {
       if (c.$$typeof === ELEMENT) {
         const tag = tagOf(c.type, c.props)
         o = take(c.key, i)
-        nf = o && o.tag_ === tag && o.type_ === c.type ? clone(o, c.props) : mk(tag, c.props, c.key, c.type)
+        // As in React, a lazy type is the same as the type it resolves to: Flight makes new ones
+        // for each payload that it reads, and what it renders must keep its state.
+        nf = o && o.tag_ === tag && (o.type_ === c.type || unwrap(o.type_) === unwrap(c.type)) ? clone(o, c.props) : mk(tag, c.props, c.key, c.type)
       } else if (c.$$typeof === PORTAL) {
         o = take(c.key, i)
         const props = { children: c.children }
@@ -769,7 +781,7 @@ function begin(f: Fiber): Fiber | null {
           if (H) H.off_(f, f.node_.parentNode && f.node_)
           f.flags_ |= F.Placement
         } else {
-          if ((f.node_ = H && H.element_(type))) f.flags_ |= F.Hydrate
+          if ((f.node_ = H && H.element_(type, props))) f.flags_ |= F.Hydrate
           else {
             // Not in the server's markup: built here, with everything in it.
             if (H && H.off_(f)) {
@@ -795,7 +807,7 @@ function begin(f: Fiber): Fiber | null {
     case T.Func: {
       let fn = type
       if (typeof fn === 'string') fn = Resource
-      else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : fn._i(fn)
+      else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : unwrap(fn)
       // A class of compat calls what StrictMode calls twice itself, in the order of React.
       if (DEV && process.env.NODE_ENV !== 'production' && !S.w) noClassSupport(fn)
       const w = S.w ? S.w(fn) : fn
@@ -976,13 +988,15 @@ export interface Hydration {
   /** `f` is complete. */
   back_(f: Fiber): void
   /** The element of this type that is next in the markup, if there is one; then goes into it. */
-  element_(type: string): any
+  element_(type: string, props: any): any
   /** A singleton is rendered: whether it is hydrated, which then goes on in it. */
   single_(node: any): any
   /** Leaves an element that `element_` returned, or a singleton. Unless `kept`, what is left in it is removed. */
   close_(node: any, kept: any): void
   /** The text that is next in the markup, if there is one. */
   text_(): any
+  /** `useActionState` is mounted: its state, which is what a Server Action gave back (`formState`) when the server says it is for this one. */
+  form_(initial: any): any
   /**
    * A Suspense boundary is begun. `at`: where its markup starts, when it is one that stayed as the
    * server sent it. Returns nothing when there is nothing to hydrate, 0 when the content is
@@ -1904,14 +1918,16 @@ export function useActionState<State, Payload>(
   initialState: Awaited<State>,
   permalink?: string,
 ): [state: Awaited<State>, dispatch: (payload: Payload) => void, isPending: boolean]
-export function useActionState(action: any, initial: any, _permalink?: string): any {
+export function useActionState(action: any, initial: any, permalink?: string): any {
   if (DEV && process.env.NODE_ENV !== 'production') hookCalled('useActionState', 6)
+  // On the server: see server.ts.
+  if (srv) return S.as!(action, initial, permalink, rendering, nextHook())
   type S = any
   type P = any
-  const [state, setState] = useState<S>(initial)
+  const [state, setState] = useState<S>(() => (H && H.on_ ? H.form_(initial) : initial))
   const [pending, start] = useTransition()
   const ref = useRef<any>(null)
-  const inst = (ref.current ||= { a: action, q: Promise.resolve(initial) })
+  const inst = (ref.current ||= { a: action, q: Promise.resolve(state) })
   inst.a = action
   const run = useCallback((payload: P) => {
     // As in React, a call outside of a transition is not one: isPending stays as it is, and the
@@ -2040,7 +2056,7 @@ export function act(fn?: () => any): any {
  * the fiber to pass as `parent` when rendering them. `id` and `zeros` say where the element is in
  * the tree, as `useId` writes it: the id up to the last index that is not 0, and the zeros since.
  */
-export function serverRender(type: any, props: any, parent: Fiber | null, id: string, zeros: number): [kids: any, parent: Fiber | null] {
+export function serverRender(type: any, props: any, parent: Fiber | null, id: string, zeros: number): [kids: any, parent: Fiber | null, f: Fiber] {
   const f = mk(tagOf(type, props), props, null, type)
   f.parent_ = parent
   // Where it is in the tree, for `useId`.
@@ -2051,11 +2067,11 @@ export function serverRender(type: any, props: any, parent: Fiber | null, id: st
   else if (f.tag_ === T.Cons) kids = kids(lookup(f, type._c))
   else if (f.tag_ === T.Func) {
     let fn = type
-    while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : fn._i(fn)
+    while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : fn._init(fn._payload)
     if (DEV && process.env.NODE_ENV !== 'production' && !S.w) noClassSupport(fn)
     kids = renderWithHooks(f, S.w ? S.w(fn) : fn, props)
   }
-  return [kids, parent]
+  return [kids, parent, f]
 }
 
 /** Runs `fn` with the state of the hooks set aside, so that it can render even in the middle of a render. */

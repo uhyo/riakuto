@@ -46,6 +46,9 @@ const mark = (n: any): string => (n.nodeType === 8 ? n.data : n.nodeType === 7 ?
  */
 const HEAD = /^(title|meta|link|style|script)$/
 
+/** A hidden input, which the client may not render: one that the server wrote for a Server Action. */
+const hidden = (n: any) => n.localName === 'input' && n.type === 'hidden'
+
 /**
  * The nodes of a boundary in the server's markup, from `n`: its first marker or a node in front of
  * that, up to the marker that ends it. `?start` ends at `?end`, the others at `/$`. While the
@@ -94,7 +97,7 @@ const arrival = (parent: any): Promise<void> =>
 let inert: any
 
 /** The hydration of one root. `prefix` starts the ids of `useId`. `tell`: the `onRecoverableError` of the root. */
-function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError']): Hydration {
+function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'], fs: HydrateRootOptions['formState']): Hydration {
   /** The first render has not been committed: it hydrates the container. */
   let first = true
   /** Hydrating: fibers take their nodes from the server's markup. */
@@ -144,8 +147,9 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
   const marks = new WeakMap<Fiber, any[]>()
 
   const drop = (n: any) => {
-    // The preloads that the server wrote for the head stay, as in React.
-    if (!foreign(n) && n.rel !== 'preload') {
+    // The preloads that the server wrote for the head stay, as in React, and so do hidden inputs,
+    // which are the fields that a Server Action has the browser send.
+    if (!foreign(n) && n.rel !== 'preload' && !hidden(n)) {
       stale.push(n)
       // An element or a text that the client does not render. Not what may be for the head.
       if (n.nodeType === 1 ? !HEAD.test(n.localName) : n.nodeType === 3 && /\S/.test(n.data)) miss(undefined, n)
@@ -164,7 +168,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
         for (; at !== n; at = at.nextSibling) drop(at)
         return n
       }
-      if (/^([$?]|\/\$)/.test(k) || (n.nodeType === 1 && n.rel !== 'preload' && !foreign(n) && (strict || !HEAD.test(n.localName)))) return
+      if (/^([$?]|\/\$)/.test(k) || (n.nodeType === 1 && n.rel !== 'preload' && !hidden(n) && !foreign(n) && (strict || !HEAD.test(n.localName)))) return
     }
   }
   /** Drops what is left, up to `end`. */
@@ -255,8 +259,9 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
         on = true
       }
     },
-    element_(type) {
-      const n = on && claim((n) => n.localName === type)
+    element_(type, props) {
+      // A hidden input of the server is the one that the client renders only when it has the same name, as in React.
+      const n = on && claim((n) => n.localName === type && (!hidden(n) || (props.type === 'hidden' && n.name === (props.name ?? '') + '')))
       if (n) at = n.firstChild
       return n
     },
@@ -278,6 +283,15 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
         if (!kept && !/^(form|button)$/.test(node.localName)) sweep()
         at = node.nextSibling
       }
+    },
+    form_(initial) {
+      // With `formState`, the server writes a comment for each `useActionState`, in front of what
+      // the component renders: `F!` for the one that the state is for.
+      if (!fs) return initial
+      const n = claim((_, k) => /^F!?$/.test(k))
+      if (!n) return miss(), initial
+      at = n.nextSibling
+      return n.data[1] ? fs[0] : initial
     },
     text_() {
       const n = on && claim((n) => n.nodeType === 3, 1)
@@ -351,7 +365,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
             if (!props.suppressHydrationWarning && !node.localName.includes('-') && !props.is) {
               const probe = (inert ||= node.ownerDocument.implementation.createHTMLDocument('')).createElementNS(node.namespaceURI, node.localName)
               updateProps(probe, {}, props)
-              checkAttributes(node, probe)
+              checkAttributes(node, probe, props)
             }
           }
         : hydrateProps,
@@ -407,7 +421,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
  */
 export function hydrateRoot(container: Container | Document, children: ReactNode, options?: HydrateRootOptions): Root {
   const o = options || {}
-  const root = makeRoot(container, o, hydration((o.identifierPrefix || '') + 'R_', o.onRecoverableError))
+  const root = makeRoot(container, o, hydration((o.identifierPrefix || '') + 'R_', o.onRecoverableError, o.formState))
   root.render(children)
   return root
 }

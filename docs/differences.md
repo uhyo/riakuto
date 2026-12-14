@@ -14,6 +14,8 @@ differ. These are the differences an application or a library can see.
   hold back an unrelated one. (React batches all pending transitions together.)
 - **Streaming and prerendering send no scripts**, and a page that is streamed is hydrated as it arrives: see
   [Server rendering](server-rendering.md#server-rendering).
+- **Server Components** differ in two details of their server rendering: see
+  [Server Components](server-components.md#differences).
 - **`<StrictMode>` runs effects again wherever it is.** React 19 only does that when the `<StrictMode>` is at the
   top of what is mounted (a `<StrictMode>` inside of a component that is mounted along with it does nothing for
   effects).
@@ -74,7 +76,6 @@ can hydrate each `<Activity>` on its own.)
 
 ## Known gaps
 
-- [Server Components](README.md#not-implemented-yet) are not implemented.
 - Legacy context (`contextTypes`, `getChildContext`) and string refs will not be supported: React 19 removed them.
 - CommonJS-only dependencies need a bundler that applies aliases to `require()` (Vite's dependency optimizer and
   webpack do). Vitest does not; see `test/ecosystem/shims` for how the test suite handles `use-sync-external-store`.

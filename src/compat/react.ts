@@ -1,6 +1,10 @@
 // The `react` module surface, on top of riakuto.
 import './setup.js'
 import { createElement, useMemo } from '../index.js'
+import { DEV_ } from '../env.js'
+
+/** This module's own copy of the flag: see env.ts. */
+const DEV = DEV_
 
 // What `react` has, and no more: what is of `react-dom` (`createRoot`, `hydrateRoot`, `createPortal`,
 // the preloads), and riakuto's own `ErrorBoundary`, would be kept in a bundle by an application's
@@ -47,12 +51,14 @@ export {
 } from '../index.js'
 export { Component, PureComponent } from './component.js'
 
-/** Libraries feature-detect on this; riakuto implements the React 19 API. */
-export const version = '19.2.0'
+export { version } from './version.js'
 
 export const createFactory = (type: any) => (createElement as any).bind(null, type)
 
-/** There are no Server Components, so there is nothing for these to memoize across or report. */
+/**
+ * As in React, `cache` memoizes only in Server Components (react.react-server.ts, for the `react-server`
+ * condition): here, as in React's client, the function is called every time.
+ */
 export const cache = <F>(fn: F): F => fn
 export const captureOwnerStack = () => null
 /** Outside of Server Components, React has no signal either. */
@@ -60,6 +66,14 @@ export const cacheSignal = (): AbortSignal | null => null
 const refresh = () => {}
 /**
  * As in React, a function that is the same on every render. React renders the root again with a
- * new cache, which only `cache` of Server Components reads: here there is nothing to throw away.
+ * new cache, which only `cache` of Server Components reads, and their server is not in the client.
  */
 export const unstable_useCacheRefresh = (): (() => void) => useMemo(() => refresh, [])
+
+/**
+ * Development: the development build of React Server Components' client (`react-server-dom-*`)
+ * puts a function on this while it replays what a Server Component wrote to the console. riakuto
+ * has nothing else of React's internals, and production has none.
+ */
+export const __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: {} | undefined =
+  DEV && process.env.NODE_ENV !== 'production' ? {} : undefined

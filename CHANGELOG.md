@@ -3,6 +3,27 @@
 Notable changes to riakuto, newest first. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a
 minor version may change the API.
 
+## Unreleased
+
+### Added
+
+- React Server Components, with React's own `react-server-dom-*` packages and the frameworks built on them, such as
+  `@vitejs/plugin-rsc`: entries for the `react-server` condition (`cache`, `cacheSignal`, `use`, `useId`, the
+  resource hints and the rest of what React has there), what Flight's client reads of `react` and `react-dom`, Server
+  Actions written as React writes them so that the browser can send a form before hydration, and `formState` in
+  `renderToReadableStream`, `renderToPipeableStream` and `hydrateRoot` for `useActionState`. Nothing has to be turned
+  on; about 50 bytes (gzip) more for the counter. See [Server Components](docs/server-components.md).
+
+### Fixed
+
+- `lazy` has React's shape (`_payload` and `_init`), and a lazy can be a child, as in React. A lazy type is the same
+  as the type it resolves to, so a component keeps its state when another lazy of it takes its place.
+- `use` and a thenable child listen to a thenable whose `status` is one they do not know, as React does, and read it
+  when that settles it at once: a payload of Server Components that has arrived is rendered without its fallback.
+- Hydration leaves alone an `<input type="hidden">` of the server that the client does not render, as React does,
+  and a development build does not compare `action`, `formAction` and the attributes that go with them when the prop
+  is a function.
+
 ## 0.2.0 - 2026-12-14
 
 ### Fixed

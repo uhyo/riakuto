@@ -75,6 +75,25 @@ describe('Suspense', () => {
     expect(c.innerHTML).toBe('<i>lazy</i>')
   })
 
+  it('keeps the state of a lazy component when another lazy of the same component takes its place', async () => {
+    // As Flight does for each payload it reads: a new lazy for the same client component.
+    const A = lazy(async () => ({ default: Counter }))
+    const B = lazy(async () => ({ default: Counter }))
+    const App = ({ L }: { L: typeof A }) => (
+      <Suspense fallback="loading">
+        <L />
+      </Suspense>
+    )
+    const { c, render } = await mount(<App L={A} />)
+    await act(async () => {})
+    const button = c.querySelector('button')!
+    await click(button)
+    await render(<App L={B} />)
+    await act(async () => {})
+    expect(c.querySelector('button')).toBe(button)
+    expect(button.textContent).toBe('1')
+  })
+
   it('hides existing content without losing its state when an urgent update suspends', async () => {
     const d = deferred<string>()
     const App = ({ p }: { p?: Promise<string> }) => (

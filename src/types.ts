@@ -287,7 +287,15 @@ export interface RootOptions {
 export interface HydrateRootOptions extends RootOptions {
   /** What `identifierPrefix` was on the server, so that `useId` gives the same ids. */
   identifierPrefix?: string
+  /** The `formState` that the server rendered with, for `useActionState`. */
+  formState?: ReactFormState | null
 }
+
+/**
+ * What a Server Action that the browser sent by itself gave back, as the server of React Server
+ * Components decodes it (`decodeFormState`): the state, and what says which `useActionState` it is for.
+ */
+export type ReactFormState = [state: unknown, key: string, referenceId: string, boundArgsLength: number]
 
 // ---------------------------------------------------------------------------------------------
 // JSX

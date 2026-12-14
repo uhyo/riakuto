@@ -7,8 +7,8 @@ concurrent rendering, from a package that a bundler cuts down to what the applic
 
 | min+gzip | React 19.3 | riakuto |
 | --- | --- | --- |
-| Everything included (every export of `react`, `react-dom` and `react-dom/client`) | 67.6 KiB | **21.5 KiB** |
-| With tree shaking: minimal application (counter: only `createRoot`, `useState` and the JSX runtime) | 67.6 KiB | **11.1 KiB** |
+| Everything included (every export of `react`, `react-dom` and `react-dom/client`) | 67.6 KiB | **21.9 KiB** |
+| With tree shaking: minimal application (counter: only `createRoot`, `useState` and the JSX runtime) | 67.6 KiB | **11.2 KiB** |
 
 <!-- /size-chart -->
 
@@ -17,9 +17,10 @@ concurrent rendering, from a package that a bundler cuts down to what the applic
   use them, and no development code is ever in a production bundle. See
   [Bundle size and tree shaking](bundle-size.md#bundle-size-and-tree-shaking).
 - **React's behaviour.** Concurrent rendering, transitions, Suspense and `use`, actions, `<Activity>`,
-  `<ViewTransition>`, streaming server rendering, prerendering and hydration do what they do in React. The test suite
-  runs the same tests on React and on riakuto, a fuzzer compares the two on random programs, and the libraries that
-  applications use most are tested in CI. Where riakuto differs, it is on purpose, and
+  `<ViewTransition>`, streaming server rendering, prerendering and hydration do what they do in React, and
+  [Server Components](server-components.md#server-components) run on it with React's own packages for them. The
+  test suite runs the same tests on React and on riakuto, a fuzzer compares the two on random programs, and the
+  libraries that applications use most are tested in CI. Where riakuto differs, it is on purpose, and
   [listed](differences.md#differences-from-react).
 - **Streaming without scripts.** A streamed page puts the content of a Suspense boundary in place with HTML alone,
   so it works with JavaScript turned off and needs no `nonce` for a Content Security Policy. See
@@ -78,7 +79,3 @@ cache with `useMemo` on any React; it needs no alias of its own.
 
 An application can also be written against riakuto's own entry point, which is a little smaller and leaves out
 what is there only for React's sake: see [The core API](core-api.md#the-core-api-riakuto).
-
-# Not implemented yet
-
-- Server Components

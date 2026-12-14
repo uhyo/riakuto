@@ -17,6 +17,7 @@ export const layout = [
   { slug: 'bundle-size', title: 'Bundle size', file: 'bundle-size.md' },
   { slug: 'differences', title: 'Differences from React', file: 'differences.md' },
   { slug: 'server-rendering', title: 'Server rendering', file: 'server-rendering.md' },
+  { slug: 'server-components', title: 'Server Components', file: 'server-components.md' },
   { slug: 'core-api', title: 'The core API', file: 'core-api.md' },
   { slug: 'contributing', title: 'Contributing', file: 'contributing.md' },
 ]
