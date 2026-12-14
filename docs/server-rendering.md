@@ -62,8 +62,5 @@ What is rendered, and when, is the same.
   `<script type="module">` runs when the document has loaded; add `async` to hydrate earlier.
 - **Events from before an element was hydrated are not replayed.** (React replays some of them, such as a
   `mouseover`, for a boundary that it hydrates later.)
-- **In a `Document` container, markup that differs is mended in place**, since a document cannot be rendered again:
-  a text that differs is replaced, an element that is missing is built, and what the client does not render is
-  removed.
 - **`useSyncExternalStore` without a `getServerSnapshot`** uses `getSnapshot` when hydrating. (React renders the
   boundary again on the client, which comes to the same.)

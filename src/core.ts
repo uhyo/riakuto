@@ -9,7 +9,7 @@
 //   Only non-urgent lanes are time-sliced.
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY, RECOVERABLE } from './element.js'
-import { S, acquire, createNode, hoist, isResource, report, toHead, updateProps } from './dom.js'
+import { S, SINGLE, acquire, body, clear, createNode, hoist, isResource, report, single, toHead, updateProps } from './dom.js'
 import { DEV_, queueTask, setImmediateNative, setTimeoutNative } from './env.js'
 import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender, warn } from './dev.js'
 import type {
@@ -38,7 +38,8 @@ const DEV = DEV_
 
 // Root, Host and Portal come first: `tag < 3` means "owns a DOM container".
 // transition.ts knows the numbers of Host, Text and Off, and of the flags.
-const enum T { Root, Host, Portal, Text, Func, Frag, Susp, Off, Prov, Cons, Err }
+// Single: an `<html>`, `<head>` or `<body>`, which is the document's own (see "Singletons").
+const enum T { Root, Host, Portal, Text, Func, Frag, Susp, Off, Prov, Cons, Err, Single }
 /** `VT` is only in `sub_`, and is not reset: there is a <ViewTransition> in the subtree, or this is one. */
 const enum F { Placement = 1, Update = 2, Deletion = 4, Ref = 8, Layout = 16, Passive = 32, Visibility = 64, Capture = 128, Hydrate = 256, Strict = 512, VT = 1024, Mutation = 351 }
 const enum L { Sync = 1, Default = 2, Urgent = 3, T1 = 4, Transitions = 0x3fffc, Retry = 1 << 18, Deferred = 1 << 19, Idle = 1 << 20 }
@@ -56,7 +57,7 @@ export interface Fiber {
    */
   state_: any
   /**
-   * Host/Text: DOM node. Root: the Root. Portal: container. Err: shared instance.
+   * Host/Text/Single: DOM node. Root: the Root. Portal: container. Err: shared instance.
    * A <ViewTransition>: what its `ref` and its events are given.
    * Susp: while it has no child, where the server's markup for it starts (see "Hydration").
    */
@@ -388,26 +389,21 @@ function handleThrow(e: any) {
     // in React, the client renders the boundary whose content is being hydrated again, or else the
     // whole root, whose container is cleared in the commit. An error boundary does not catch what
     // is thrown while hydrating: it may catch it then.
-    const s = subLanes
     for (; b && !H.hydrating_(b); b = b.parent_) if (b.tag_ === T.Off) subLanes = b.pl_
-    if (H.fail_(b, e)) {
-      if (b) {
-        H.restore_(b)
-        b.flags_ &= F.Placement
-        b.lanes_ |= subLanes // not to be passed over
-        b.del_ = null
-        wip = b
-      } else {
-        wipRoot!.d = 1
-        subLanes = rootLanes
-        delayed = false
-        wip = clone(wipRoot!.cur_, null)
-      }
-      return
+    H.fail_(b, e)
+    if (b) {
+      H.restore_(b)
+      b.flags_ &= F.Placement
+      b.lanes_ |= subLanes // not to be passed over
+      b.del_ = null
+      wip = b
+    } else {
+      wipRoot!.d = 1
+      subLanes = rootLanes
+      delayed = false
+      wip = clone(wipRoot!.cur_, null)
     }
-    // In a document, the root cannot be rendered again: the error is handled as any other.
-    subLanes = s
-    b = wip
+    return
   }
   for (; b; b = b.parent_) {
     if (b.tag_ === T.Off) {
@@ -478,24 +474,31 @@ const unwind = (b: Fiber) => {
 // Render phase
 // ---------------------------------------------------------------------------------------------
 
+// Singletons: an `<html>`, a `<head>` or a `<body>` is not created, inserted or removed, as in
+// React. Its fiber takes the document's own element (`T.Single`), and the element's attributes are
+// what the fiber's props say for as long as it is rendered and shown: what it had before goes. What
+// is in an `<html>` or a `<body>` goes where it would go without them, which in a document, or in
+// its `<html>`, is the `<body>`. What is in a `<head>` goes into the head.
+
+/** The fiber whose DOM node is where the nodes of `f` go. */
 const hostFiber = (f: Fiber) => {
-  while (f.tag_ > 2) f = f.parent_!
+  while (f.tag_ > 2 && f.type_ !== 'head') f = f.parent_!
   return f
 }
-const hostAt = (f: Fiber): any => ((f = hostFiber(f)).tag_ ? f.node_ : f.node_.c)
+const hostAt = (f: Fiber): any => ((f = hostFiber(f)).tag_ ? f.node_ : body(f.node_.c))
 
 // Development: for the warning about HTML that a parser would not build as it is written.
 /** The tags of the elements that `f` is in, from the inside out, up to the container. */
 const htmlAround = (f: Fiber) => {
   const tags: string[] = []
-  while ((f = hostFiber(f.parent_!)).tag_ === T.Host) tags.push(f.type_)
-  tags.push(hostAt(f).localName)
+  while ((f = f.parent_!).tag_ && f.tag_ !== T.Portal) if (f.tag_ === T.Host || f.tag_ === T.Single) tags.push(f.type_)
+  tags.push((f.tag_ ? f.node_ : f.node_.c).localName)
   return tags
 }
 
 const tagOf = (type: any, props: any): number => {
   const t =
-    typeof type === 'string' ? (isResource(type, props) ? T.Func : T.Host)
+    typeof type === 'string' ? (isResource(type, props) ? T.Func : SINGLE.test(type) ? T.Single : T.Host)
     : typeof type === 'function' ? T.Func
     : type === Fragment || type === StrictMode || type === Profiler || type === VIEW_TRANSITION ? T.Frag
     : type === Suspense ? T.Susp
@@ -746,14 +749,21 @@ function begin(f: Fiber): Fiber | null {
   switch (f.tag_) {
     case T.Root:
       kids = f.node_.el_
-      if (H) H.root_(f.node_.c)
+      if (H) H.root_(hostAt(f))
       break
     case T.Host:
+    case T.Single:
       if (props.ref != null && typeof props.ref !== 'function' && typeof props.ref !== 'object')
         throw Error('Expected ref to be a function' + (DEV && process.env.NODE_ENV !== 'production' ? ', an object returned by React.createRef(), or undefined/null.' : ''))
       if (!f.node_) {
         const at = hostAt(f.parent_!)
-        if ((f.node_ = hoist(type, props, at, H && H.on_))) {
+        if (f.tag_ === T.Single) {
+          // The document's own: see "Singletons".
+          const doc = at.ownerDocument
+          f.node_ = doc[type] || doc.documentElement
+          if (H && H.single_(f.node_)) f.flags_ |= F.Hydrate
+          if (DEV && process.env.NODE_ENV !== 'production') checkNesting(type, htmlAround(f))
+        } else if ((f.node_ = hoist(type, props, at, H && H.on_))) {
           // It goes into the head, in the commit: the markup does not have it here. One that the
           // document has already (it has a parent) is hydrated where it is.
           if (H) H.off_(f, f.node_.parentNode && f.node_)
@@ -855,9 +865,11 @@ function begin(f: Fiber): Fiber | null {
 function complete(f: Fiber) {
   const cur = f.alt_
   if (H) H.back_(f)
-  if (f.tag_ === T.Host) {
+  if (f.tag_ === T.Host || f.tag_ === T.Single) {
     // What the server put in there for an inner HTML, as the text of a textarea or in a noscript is not rendered.
     if (f.flags_ & F.Hydrate) H!.close_(f.node_, f.props_.dangerouslySetInnerHTML || /^(textarea|noscript)$/.test(f.type_))
+    // A singleton is the document's, and changes when the commit has made the changes in it: see `layout`.
+    else if (!cur && f.tag_ === T.Single) f.flags_ |= F.Layout
     else if (!cur) {
       for (let c = f.child_; c; c = c.sibling_) insert(c, f.node_, null)
       updateProps(f.node_, {}, f.props_)
@@ -937,7 +949,7 @@ export interface Hydration {
   /**
    * The markup is not what the client renders, which has `client` there, a text, or an element
    * of `type`, and the markup `server`, a node. Any of them may be missing. Throws this hydration
-   * (see `handleThrow`), except in a document, which the client goes on to correct.
+   * (see `handleThrow`).
    */
   miss_(client?: any, server?: any, type?: string): void
   /** Whether the content of this boundary is being hydrated. */
@@ -945,11 +957,9 @@ export interface Hydration {
   /**
    * What `miss_` threw, or `e`, an error thrown while hydrating, is caught: the client renders the
    * boundary `f` from the start, without its markup, or with none, the root, which no longer
-   * hydrates. Returns nothing for the root of a document, which cannot be rendered again.
+   * hydrates.
    */
-  fail_(f: Fiber | null, e: any): any
-  /** Empties the container, as React does: in an <html>, a <head> or a <body>, scripts, styles and stylesheets stay. */
-  clear_(c: any): void
+  fail_(f: Fiber | null, e: any): void
   /** An error boundary caught an error, or nothing did: the errors that hydrating recovered from are not told, as in React. */
   drop_(): void
   /** A boundary is begun: remembers where hydration is, for `restore_`. */
@@ -967,7 +977,9 @@ export interface Hydration {
   back_(f: Fiber): void
   /** The element of this type that is next in the markup, if there is one; then goes into it. */
   element_(type: string): any
-  /** Leaves an element that `element_` returned. Unless `kept`, what is left in it is removed. */
+  /** A singleton is rendered: whether it is hydrated, which then goes on in it. */
+  single_(node: any): any
+  /** Leaves an element that `element_` returned, or a singleton. Unless `kept`, what is left in it is removed. */
   close_(node: any, kept: any): void
   /** The text that is next in the markup, if there is one. */
   text_(): any
@@ -1008,19 +1020,20 @@ const insert = (f: Fiber, parent: any, before: any, owner?: any) => {
     else if (!wipRoot) toHead(f.node_)
     if (owner) S.pt!(f.node_, owner)
   } else if (dehydrated(f)) for (const n of H!.range_(f.node_)) parent.insertBefore(n, before)
-  else if (f.tag_ !== T.Portal) for (let c = f.child_; c; c = c.sibling_) insert(c, parent, before, owner)
+  else if (f.tag_ !== T.Portal) for (let c = f.child_; c; c = c.sibling_) f.type_ === 'head' ? insert(c, f.node_, null) : insert(c, parent, before, owner)
 }
 
 const hostSibling = (f: Fiber): any => {
   outer: for (;;) {
     while (!f.sibling_) {
-      if (!f.parent_ || f.parent_.tag_ < 3) return null
+      if (!f.parent_ || hostFiber(f.parent_) === f.parent_) return null
       f = f.parent_
     }
     f = f.sibling_
     while (f.tag_ !== T.Host && f.tag_ !== T.Text) {
       if (!(f.flags_ & F.Placement) && dehydrated(f)) return f.node_
-      if (f.flags_ & F.Placement || !f.child_ || f.tag_ === T.Portal) continue outer
+      // What is in a <head> is not where the nodes around it go.
+      if (f.flags_ & F.Placement || !f.child_ || f.tag_ === T.Portal || f.type_ === 'head') continue outer
       f = f.child_
     }
     if (!(f.flags_ & F.Placement) && !f.node_._h) return f.node_
@@ -1073,7 +1086,7 @@ const runCreate = (f: Fiber, t: number) => {
 }
 
 /** Whether `f` is what a `ref` can be given for: an element, or a <ViewTransition>. */
-const hasRef = (f: Fiber) => f.tag_ === T.Host || f.type_ === VIEW_TRANSITION || (f.type_ === Fragment && !!S.fi)
+const hasRef = (f: Fiber) => f.tag_ === T.Host || f.tag_ === T.Single || f.type_ === VIEW_TRANSITION || (f.type_ === Fragment && !!S.fi)
 
 // The ref a node is attached to, and its cleanup, are kept on the node (`_r`): detaching is then
 // safe to ask for twice, which happens when hidden content is unmounted.
@@ -1110,6 +1123,7 @@ function unmount(f: Fiber, host: any) {
     for (const e of f.fx_) e.t & E.Passive ? dying.push(e.i) : destroy(e.i, f)
   const own = f.tag_ === T.Host || f.tag_ === T.Text
   if (hasRef(f)) detachRef(f)
+  if (f.tag_ === T.Single) single(f.node_, f.props_)
   S.fc?.(f, -1)
   if (host && dehydrated(f)) for (const n of H!.range_(f.node_)) n.remove()
   for (let c = f.child_; c; c = c.sibling_) unmount(c, f.tag_ === T.Portal ? f.node_ : own ? null : host)
@@ -1166,6 +1180,8 @@ const disconnect = (f: Fiber, t: number) => {
       runDestroy(c, t)
       if (t & E.Layout) {
         if (hasRef(c)) detachRef(c)
+        // A singleton that is hidden is given up: see `layout`.
+        if (c.tag_ === T.Single) single(c.node_, c.props_)
         S.fc?.(c, 0)
       }
       disconnect(c, t)
@@ -1225,6 +1241,8 @@ function layout(f: Fiber, all?: any) {
     all ||= f.flags_ & F.Visibility
   }
   const ref = f.flags_ & F.Ref || (all && hasRef(f) && f.props_.ref)
+  // A singleton that is mounted or shown again takes the element, before what is in it has its effects.
+  if (f.tag_ === T.Single && (all || f.flags_ & F.Layout)) single(f.node_, f.props_, 1)
   if (ref && f.type_ === Fragment) attachRef(f)
   if (all || f.sub_ & (F.Layout | F.Ref | F.Visibility)) for (let c = f.child_; c; c = c.sibling_) layout(c, all)
   if (all || f.flags_ & F.Layout) runCreate(f, all ? E.Layout : E.Layout | E.Has)
@@ -1334,7 +1352,7 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
     committing = root
     // As React: a commit after one that left the root empty (or the first, when not hydrating)
     // first clears the container.
-    if (!root.cur_.child_ && (!root.h || root.d)) root.h ? root.h.clear_(root.c) : (root.c.textContent = '')
+    if (!root.cur_.child_ && (!root.h || root.d)) clear(root.c)
     root.d = 1
     snapshot(finished)
     mutate(finished)

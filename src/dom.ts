@@ -154,6 +154,31 @@ export const hoist = (type: string, props: any, parent: any, adopt: any) => {
   }
 }
 
+/** The elements that a document has one of, which are never created: see "Singletons" in core.ts. */
+export const SINGLE = /^(html|head|body)$/
+
+/** Where what is rendered in a container goes: in a document, or in its `<html>`, the `<body>`. */
+export const body = (c: any) => c.body || (c.localName === 'html' ? c.ownerDocument.body : c)
+
+/**
+ * A singleton is rendered (`on`): what it had before goes, and it gets its props. Or it is no
+ * longer rendered, or is hidden: what its props put there goes.
+ */
+export const single = (n: any, p: any, on?: any) => {
+  if (on) for (const a of [...n.attributes]) n.removeAttribute(a.name)
+  else if (p.dangerouslySetInnerHTML) n.textContent = ''
+  updateProps(n, on ? {} : p, on ? p : {})
+}
+
+/**
+ * Empties a container, as React does. In a document and in its `<html>`, `<head>` and `<body>`,
+ * the doctype, scripts, styles and stylesheets stay, and so do those three.
+ */
+export const clear = (c: any) => {
+  if (c.nodeType !== 9 && !SINGLE.test(c.localName)) c.textContent = ''
+  else for (const n of [...c.childNodes]) SINGLE.test(n.localName) ? clear(n) : (n.matches?.('script,style,link[rel=stylesheet i]') ?? n.nodeType === 10) || n.remove()
+}
+
 /** Puts the node of `hoist` into the head. The title of a document is its first one, so a new one goes in front. */
 export const toHead = (n: any) => {
   const head = n._h

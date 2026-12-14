@@ -43,7 +43,7 @@ const componentOf = (f: FiberLike | null) => {
 export const componentStack = (f: FiberLike | null, host: number) => {
   let stack = ''
   for (; f; f = f.parent_) {
-    const name = f.tag_ === host ? f.type_ : f.type_ === Suspense ? 'Suspense' : f.type_ === Activity ? 'Activity' : f.type_ === VIEW_TRANSITION ? 'ViewTransition' : nameOfType(f.type_)
+    const name = f.tag_ === host || typeof f.type_ == 'string' ? f.type_ : f.type_ === Suspense ? 'Suspense' : f.type_ === Activity ? 'Activity' : f.type_ === VIEW_TRANSITION ? 'ViewTransition' : nameOfType(f.type_)
     if (name) stack += '\n    at ' + name
   }
   return stack
@@ -370,8 +370,13 @@ const open = (ancestors: string[], target: RegExp, stop: RegExp) => {
  * is in, from the inside out, up to the container of the root or of the portal.
  */
 export function checkNesting(tag: string, ancestors: string[], text?: string) {
-  const parent = ancestors[0]
+  let parent = ancestors[0]
   if (!parent) return
+  // In a root or a portal in an <html> or a <body>, as React has it: what is not a singleton goes into the body.
+  if (ancestors.length < 2 && /^(html|body)$/.test(parent)) {
+    if (tag === 'head' || (tag === 'body' && parent === 'html')) return
+    ancestors = [(parent = 'body')]
+  }
   const allowed = CHILDREN[parent]
   const what = tag !== '#text' ? `<${tag}>` : /\S/.test(text!) ? 'text nodes' : 'whitespace text nodes'
   let bad: string | undefined
