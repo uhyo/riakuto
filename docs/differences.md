@@ -76,18 +76,8 @@ can hydrate each `<Activity>` on its own.)
 
 ## Renderers that libraries bring
 
-Libraries such as React Three Fiber render their part of the page with React's react-reconciler, which they bring
-with them. With `react` aliased to `riakuto/compat/renderers` (see
-[Libraries that bring a renderer of their own](README.md#libraries-that-bring-a-renderer-of-their-own)), that renderer
-works as on React, with two differences:
-
-- **`act` does not run its work.** React's `act` collects what that renderer schedules and runs it before it returns;
-  riakuto's `act` runs riakuto's roots only, and that renderer's work runs a moment later on its own scheduler. A
-  test waits for it (with `waitFor` of Testing Library, say) where on React `act` was enough.
-- **The fibers that `riakuto/compat/its-fine` gives** for the components of the page are riakuto's, shown with the
-  fields of React's that its-fine's own functions read: `return`, `child`, `sibling`, `alternate`, `type`,
-  `elementType`, `key`, `memoizedProps` and `stateNode` (the DOM node of an element, `{ containerInfo }` for a root
-  or a portal). Code that reads other fields of React's fibers through `useFiber` gets `undefined` for them.
+What differs for a library that brings a renderer of its own, such as React Three Fiber, is on its own page:
+[React Three Fiber](react-three-fiber.md#differences-from-react).
 
 ## Known gaps
 

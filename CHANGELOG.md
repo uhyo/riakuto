@@ -15,9 +15,22 @@ minor version may change the API.
   `riakuto/compat/its-fine` takes the place of its-fine, with which such libraries carry the contexts,
   `<StrictMode>` and `<Activity>` above them into their tree: alias `its-fine` to it. With `riakuto/compat`,
   development says in the console which alias to use when such a library is loaded. See
-  [Libraries that bring a renderer of their own](https://uhyo.github.io/riakuto/#libraries-that-bring-a-renderer-of-their-own).
+  [React Three Fiber](https://uhyo.github.io/riakuto/react-three-fiber/).
   `riakuto/compat` is the same size as before; everything in `riakuto/compat/renderers` and `riakuto/compat/its-fine`
-  is about 1.9 KiB (gzip) more than everything in `riakuto/compat`.
+  is about 1.9 KiB (gzip) more than everything in `riakuto/compat`. In development, `act` runs the work that
+  such a renderer schedules inside it, as React's does, so a test waits for it no more than on React.
+
+### Changed
+
+- In development, `act` is React's in what it says and throws: in a test (`IS_REACT_ACT_ENVIRONMENT`), an update
+  outside of `act` warns that it "was not wrapped in act(...)", as does a promise that a render waits for settling
+  there; and an error that nothing catches in `act` is thrown by `act` (several as an `AggregateError`), in place of
+  telling `onUncaughtError` or reporting it. A test that expected the root to be told of such an error renders it
+  outside of `act`. Production builds are the same size.
+- An awaited `act` ends as React's does, after a macrotask (setImmediate, or a message where there is none) rather
+  than a timer: a timer that its callback sets to run at once (`setTimeout(fn)`) runs after it, outside of `act`, as on
+  React. A test that relied on `act` waiting for such a timer awaits it inside `act`, as on React. Applications are the
+  same size; everything in `riakuto/compat` is about 20 bytes (gzip) more.
 
 ## 0.3.0 - 2026-12-14
 

@@ -156,7 +156,8 @@ export const forwardRef =
   <T, P = {}>(render: ForwardRefRenderFunction<T, PropsWithoutRef<P>>): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<T>> => {
     const f: ForwardRefExoticComponent<any> = (props: any) => render(props, props.ref ?? null)
     // Development: what it is called in a warning or a component stack, unless it is given another name.
-    if (DEV && process.env.NODE_ENV !== 'production') f.displayName = render.displayName || render.name
+    // `_fwd`: what React calls it where it says what was updated (see `updateNotInAct` in dev.ts).
+    if (DEV && process.env.NODE_ENV !== 'production') (f as any)._fwd = f.displayName = render.displayName || render.name
     return f
   }
 

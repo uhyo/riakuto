@@ -12,6 +12,7 @@ import * as R from '../index.js'
 import { rendering } from '../core.js'
 import { Component } from './component.js'
 import { DEV_ } from '../env.js'
+import { S } from '../dom.js'
 
 /** This module's own copy of the flag: see env.ts. */
 const DEV = DEV_
@@ -31,7 +32,8 @@ export default React as typeof import('./renderers.js')
 const internals: { H: any; A: any; T: any; S: any } = { H: null, A: null, T: null, S: null }
 export const __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: {} = internals
 if (DEV && process.env.NODE_ENV !== 'production')
-  Object.assign(internals, {
+  // `act` sets `actQueue` and runs what that renderer puts there (see core.ts), as React's does.
+  S.i = Object.assign(internals, {
     actQueue: null,
     asyncTransitions: 0,
     isBatchingLegacy: false,

@@ -22,11 +22,12 @@ async function measure(name, budget, contents) {
 }
 
 // Gzip budgets in bytes. Raise one deliberately, in the same change that needs it.
-const core = await measure('riakuto', 20240, "export * from './dist/index'")
+const core = await measure('riakuto', 20260, "export * from './dist/index'")
 // Use real named exports so a regression in tree shaking will show up here.
 const names = core.filter((n) => !['hydrateRoot', 'ViewTransition', 'addTransitionType'].includes(n))
-await measure('riakuto, no hydrateRoot or ViewTransition', 16450, `export { ${names.join(', ')} } from './dist/index'`)
-await measure('riakuto/compat (all)', 22430, compatAll)
+await measure('riakuto, no hydrateRoot or ViewTransition', 16470, `export { ${names.join(', ')} } from './dist/index'`)
+// The ceiling for this one is a third of React's react + react-dom (all) below (67.61 KiB / 3 = 22.54 KiB): never raise it past that.
+await measure('riakuto/compat (all)', 22450, compatAll)
 // What an application whose libraries bring a renderer of their own (React Three Fiber) aliases instead: `react` to
 // riakuto/compat/renderers, and `its-fine`. riakuto/compat (all) above has none of it.
 await measure('riakuto/compat/renderers + its-fine (all)', 24450, `

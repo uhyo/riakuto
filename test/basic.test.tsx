@@ -323,9 +323,16 @@ test('a root tells its options about errors, in place of the console and the bro
     ),
   )
   expect(c.innerHTML).toBe('caught')
-  await act(() => root.render(<Boom m="two" />))
+  // In development, `act` throws what nothing catches, as React's does: the root is told outside of it.
+  const outsideOfAct = async (fn: () => void) => {
+    fn()
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  await outsideOfAct(() => root.render(<Boom m="two" />))
   expect(c.innerHTML).toBe('')
   expect(log).toEqual(['caught one < Boom < p', 'boundary one', 'uncaught two < Boom'])
+  expect(() => act(() => root.render(<Boom m="five" />))).toThrow('five')
+  expect(log).toHaveLength(3)
   expect(error).not.toHaveBeenCalled()
   expect(reported).toEqual([])
 
@@ -339,7 +346,7 @@ test('a root tells its options about errors, in place of the console and the bro
     ),
   )
   expect(error.mock.calls.map((args) => (args[0] as Error).message)).toEqual(['three'])
-  await act(() => plain.render(<Boom m="four" />))
+  await outsideOfAct(() => plain.render(<Boom m="four" />))
   expect(reported).toEqual(['four'])
   window.removeEventListener('error', onError)
   error.mockRestore()

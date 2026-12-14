@@ -187,6 +187,27 @@ export const updateInRender = (target: FiberLike, rendering: FiberLike) => {
   )
 }
 
+/** The name of what has the state, as React gives it: a forwardRef that is not given a name of its own is `ForwardRef(name)`. */
+const updatedName = (type: any) => {
+  while (type && type.$$typeof === MEMO) type = type.type
+  const name = nameOfType(type)
+  return type && type._fwd !== undefined && type._fwd === type.displayName ? (name ? `ForwardRef(${name})` : 'ForwardRef') : name || null
+}
+const wrapNote =
+  "When testing, code that causes React state updates should be wrapped into act(...):\n\nact(() => {\n  /* fire events that update state */\n});\n/* assert on the output */\n\nThis ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act"
+/** In a test (`IS_REACT_ACT_ENVIRONMENT`), what React says of an update outside of `act`, each time. `f`: what is updated, or null for a root. */
+export const updateNotInAct = (f: FiberLike | null) => {
+  if ((globalThis as any).IS_REACT_ACT_ENVIRONMENT)
+    console.error('An update to %s inside a test was not wrapped in act(...).\n\n' + wrapNote, f ? updatedName(f.type_) : 'Root')
+}
+/** In a test, what React says when something that a render waits for settles outside of `act`. */
+export const pingNotInAct = () => {
+  if ((globalThis as any).IS_REACT_ACT_ENVIRONMENT)
+    console.error(
+      'A suspended resource finished loading inside a test, but the event was not wrapped in act(...).\n\nWhen testing, code that resolves suspended data should be wrapped into act(...):\n\nact(() => {\n  /* finish loading suspended data */\n});\n/* assert on the output */\n\nThis ensures that you\'re testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act',
+    )
+}
+
 /**
  * Without compat's class support (`S.w` in dom.ts), a class cannot be called: say how to load it,
  * instead of failing to call `fn`.

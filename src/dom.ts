@@ -44,6 +44,11 @@ export const S: {
   /** Set by fragment.ts: the instance that the `ref` of a <Fragment> is given, and what changes in it. */
   fi?: (f: any) => any
   fc?: (f: any, how: number) => void
+  /**
+   * Development: React's internals, as riakuto/compat/renderers exports them, so that `act` (core.ts) also runs the
+   * work that another renderer (a react-reconciler that a library brings) puts in their act queue, as React's does.
+   */
+  i?: any
 } = {
   busy: () => (open = open.filter(([e, k]) => e[k] && e.eventPhase)).length > 0,
 }

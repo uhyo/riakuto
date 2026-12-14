@@ -177,6 +177,6 @@ test('useActionState as a form action', async () => {
   c.querySelector('button')!.click()
   await Promise.resolve()
   expect(c.querySelector('button')!.textContent).toBe('0…')
-  await act()
+  await act(() => tick())
   expect(c.querySelector('button')!.textContent).toBe('2')
 })

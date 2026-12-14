@@ -18,6 +18,7 @@ export const layout = [
   { slug: 'differences', title: 'Differences from React', file: 'differences.md' },
   { slug: 'server-rendering', title: 'Server rendering', file: 'server-rendering.md' },
   { slug: 'server-components', title: 'Server Components', file: 'server-components.md' },
+  { slug: 'react-three-fiber', title: 'React Three Fiber', file: 'react-three-fiber.md' },
   { slug: 'core-api', title: 'The core API', file: 'core-api.md' },
   { slug: 'contributing', title: 'Contributing', file: 'contributing.md' },
 ]
