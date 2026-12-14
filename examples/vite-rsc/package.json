@@ -1,0 +1,21 @@
+{
+  "name": "riakuto-example-vite-rsc",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "vite preview"
+  },
+  "dependencies": {
+    "@vitejs/plugin-rsc": "^0.5.41",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-server-dom-webpack": "^19.3.1",
+    "riakuto": "file:../..",
+    "rsc-html-stream": "^0.0.8"
+  },
+  "devDependencies": {
+    "vite": "^8.4.2"
+  }
+}

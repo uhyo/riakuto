@@ -807,7 +807,7 @@ function begin(f: Fiber): Fiber | null {
     case T.Func: {
       let fn = type
       if (typeof fn === 'string') fn = Resource
-      else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : unwrap(fn)
+      else while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn._r : unwrap(fn)
       // A class of compat calls what StrictMode calls twice itself, in the order of React.
       if (DEV && process.env.NODE_ENV !== 'production' && !S.w) noClassSupport(fn)
       const w = S.w ? S.w(fn) : fn
@@ -1421,6 +1421,15 @@ let ids = 0
 let idn = 0
 /** Rendering on the server. */
 let srv = false
+/**
+ * On the server, the thenables that `use` has read in the render of a component, in order. A component that suspended
+ * is rendered again with the ones of its last try, as in React: a promise that it makes in its render (and so is new
+ * each time) is read as the one of the last try, which has settled.
+ */
+let thens: any[] = []
+let ti = 0
+/** The thenables of the component rendered last, for its next try. */
+export const thenables = () => thens
 
 /** `act` is rendering: see `Resource`. */
 let acting = 0
@@ -1457,7 +1466,7 @@ const renderWithHooks = (f: Fiber, fn: any, props: any, once?: boolean) => {
     tail = null
     rerender = false
     rendering = f
-    idn = 0
+    idn = ti = 0
     f.state_ = f.fx_ = f.deps_ = f.cv_ = null
     f.flags_ &= ~(F.Layout | F.Passive)
     if (DEV && process.env.NODE_ENV !== 'production') hooksBegin(f, src)
@@ -1665,7 +1674,7 @@ export function use(usable: any): any {
     return
   }
   changed = true
-  return readThenable(usable)
+  return readThenable(srv ? (thens[ti++] ||= usable) : usable)
 }
 
 /**
@@ -2056,7 +2065,7 @@ export function act(fn?: () => any): any {
  * the fiber to pass as `parent` when rendering them. `id` and `zeros` say where the element is in
  * the tree, as `useId` writes it: the id up to the last index that is not 0, and the zeros since.
  */
-export function serverRender(type: any, props: any, parent: Fiber | null, id: string, zeros: number): [kids: any, parent: Fiber | null, f: Fiber] {
+export function serverRender(type: any, props: any, parent: Fiber | null, id: string, zeros: number, tried?: any[]): [kids: any, parent: Fiber | null, f: Fiber] {
   const f = mk(tagOf(type, props), props, null, type)
   f.parent_ = parent
   // Where it is in the tree, for `useId`.
@@ -2067,8 +2076,9 @@ export function serverRender(type: any, props: any, parent: Fiber | null, id: st
   else if (f.tag_ === T.Cons) kids = kids(lookup(f, type._c))
   else if (f.tag_ === T.Func) {
     let fn = type
-    while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn.type : fn._init(fn._payload)
+    while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn._r : fn._init(fn._payload)
     if (DEV && process.env.NODE_ENV !== 'production' && !S.w) noClassSupport(fn)
+    thens = tried || []
     kids = renderWithHooks(f, S.w ? S.w(fn) : fn, props)
   }
   return [kids, parent, f]

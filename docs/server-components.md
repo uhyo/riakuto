@@ -59,6 +59,17 @@ their support, uses the same packages: an application of it works in its product
 on its development server. Other setups that use `react-server-dom-*`, such as Parcel's, should work the same way.
 Next.js has its own copy of React, which an alias does not replace.
 
+## Examples
+
+Small applications that you can run and change, each with a Server Component, a Client Component with state, a part
+that streams in with `<Suspense>`, and Server Actions, also without JavaScript. CI builds each one and tries it in
+Chromium.
+
+- [`examples/vite-rsc`](../examples/vite-rsc): `@vitejs/plugin-rsc` itself. Its `vite.config.ts` is the setup above.
+- [`examples/waku`](../examples/waku): [Waku](https://waku.gg/), with the same setup under `vite` in
+  `waku.config.ts`.
+- [`examples/react-router`](../examples/react-router): [React Router](https://reactrouter.com/)'s RSC Framework Mode.
+
 ## Differences
 
 - **`$ACTION_KEY`**, the hidden input that tells `useActionState` that a `formState` is its own, is made from the

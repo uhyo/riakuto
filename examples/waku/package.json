@@ -1,0 +1,17 @@
+{
+  "name": "riakuto-example-waku",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "waku dev",
+    "build": "waku build",
+    "start": "waku start"
+  },
+  "dependencies": {
+    "react": "~19.3.1",
+    "react-dom": "~19.3.1",
+    "react-server-dom-webpack": "~19.3.1",
+    "riakuto": "file:../..",
+    "waku": "1.0.0-rc.6"
+  }
+}

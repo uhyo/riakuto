@@ -323,6 +323,28 @@ describe('renderToReadableStream', () => {
     expect(await read(stream)).toBe('<div><!--$--><b>yes</b><!--/$--></div>')
   })
 
+  it('reads a promise that a component makes in its render as the one of its last try', async () => {
+    // A promise made in render is new each time. When the component is rendered again after it suspended, `use` reads
+    // the promise of the same place in the last try instead, which has settled: otherwise it would never finish.
+    // React Router's server renders its payload this way.
+    const Fresh = ({ n }: { n: number }) => (
+      <b>
+        {use(later(`a${n}`))}
+        {use(later('b'))}
+      </b>
+    )
+    const stream = await renderToReadableStream(
+      <div>
+        <Fresh n={1} />
+        <Suspense fallback="no">
+          <Fresh n={2} />
+        </Suspense>
+      </div>,
+    )
+    await stream.allReady
+    expect(await read(stream)).toBe('<div><b>a1<!-- -->b</b><!--$--><b>a2<!-- -->b</b><!--/$--></div>')
+  })
+
   it('sends the bootstrap scripts after the shell', async () => {
     const stream = await renderToReadableStream(<div>x</div>, { bootstrapModules: ['/m.js'], bootstrapScriptContent: 'go()' })
     expect(scripts(await read(stream))).toBe(
