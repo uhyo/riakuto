@@ -55,7 +55,7 @@ beforeAll(async () => {
   // The server: on the `react-server` condition, which has riakuto's entries for it.
   server = await bundle(
     'server.tsx',
-    ['--conditions=react-server,workerd'],
+    ['--conditions=react-server,workerd', `--inject:${here('async-local-storage.ts')}`],
     __RIAKUTO__
       ? {
           react: compat('react.react-server.ts'),
@@ -128,6 +128,21 @@ describe('React Server Components', () => {
   it('writes what the server components preload', async () => {
     const html = await ssr()
     expect(html).toMatch(/<link rel="preload" href="\/style.css" as="style"\/>/)
+  })
+
+  it('writes what arrives to preload while nothing renders into the page that reads it, when several pages render at once', async () => {
+    const page = async (tag: string) => {
+      let payload: any
+      const Root = () => use((payload ||= flight.forSsr(server.renderLate(tag), { serverConsumerManifest } as any))) as any
+      const stream = await renderToReadableStream(<Root />)
+      await stream.allReady
+      return new Response(stream).text()
+    }
+    const [a, b] = await Promise.all([page('a'), page('b')])
+    expect(a).toMatch(/<link rel="preload" href="\/a.css" as="style"\/>/)
+    expect(a).not.toMatch(/b\.css/)
+    expect(b).toMatch(/<link rel="preload" href="\/b.css" as="style"\/>/)
+    expect(b).not.toMatch(/a\.css/)
   })
 
   it('hydrates the HTML with the payload', async () => {

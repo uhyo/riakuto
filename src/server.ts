@@ -138,8 +138,16 @@ const kindOf = (c: any): string =>
   c && c.$$typeof === ELEMENT ? (typeof c.type === 'string' ? c.type : c.type?.displayName || c.type?.name || '?') + '#' + c.key : c && typeof c.then === 'function' ? 'then' : typeof c
 /** The stream that is rendering now. */
 let req: Request | null = null
-/** The streams that have not ended. */
-const live = new Set<Request>()
+/**
+ * Which stream what runs now is for, as React keeps track of it: an `AsyncLocalStorage`, where
+ * the runtime has one, that each task of a stream runs in. What a task starts, such as the reading
+ * of a payload of Server Components, is then known to be that stream's when it goes on later.
+ */
+let als: any
+try {
+  const G: any = globalThis
+  als = new (G.AsyncLocalStorage || G.process.getBuiltinModule('node:async_hooks').AsyncLocalStorage)()
+} catch {}
 
 // What is rendered anywhere and written into the <head>: see dom.ts. It is collected while the
 // rest is rendered, and written where the `<head>` starts, or in front of everything when there
@@ -203,9 +211,9 @@ const collect = (S.rs = (type: string, props: any, api?: any, img?: any): boolea
   const c = head
   if (!c && api) {
     // Asked for while nothing renders: by the payload of Server Components that a stream renders,
-    // as it arrives. It is that stream's, which is known when it is the only one.
-    for (const x of live) if (x.s > 1) live.delete(x)
-    const r = live.size === 1 && [...live][0]
+    // as it arrives. It is the stream's that started to read it; where that is not known, it is
+    // left out, as in React.
+    const r = als && als.getStore()
     if (r) {
       const saved = req
       req = r
@@ -1127,13 +1135,14 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     const savedHead = head
     req = r
     forms = r.fm
-    for (const x of live) if (x.s > 1) live.delete(x)
-    live.add(r)
     head = replayed(r, task.o) ? r.x! : r.c
     plain = false
     trail = task.t
     try {
-      serverScope(() => task.f(task.o, task.c, task.parent, task.h, task.id, task.z))
+      serverScope(() => {
+        const f = () => task.f(task.o, task.c, task.parent, task.h, task.id, task.z)
+        als ? als.run(r, f) : f()
+      })
     } finally {
       req = saved
       plain = savedPlain

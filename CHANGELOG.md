@@ -11,8 +11,9 @@ minor version may change the API.
   `@vitejs/plugin-rsc`: entries for the `react-server` condition (`cache`, `cacheSignal`, `use`, `useId`, the
   resource hints and the rest of what React has there), what Flight's client reads of `react` and `react-dom`, Server
   Actions written as React writes them so that the browser can send a form before hydration, and `formState` in
-  `renderToReadableStream`, `renderToPipeableStream` and `hydrateRoot` for `useActionState`. Nothing has to be turned
-  on; about 50 bytes (gzip) more for the counter. See [Server Components](docs/server-components.md).
+  `renderToReadableStream`, `renderToPipeableStream` and `hydrateRoot` for `useActionState`. What a Server Component
+  preloads after it has awaited goes into the page that reads it, also when several pages stream at once (with
+  `AsyncLocalStorage`, as React). Nothing has to be turned on; about 50 bytes (gzip) more for the counter. See [Server Components](docs/server-components.md).
 
 ### Fixed
 

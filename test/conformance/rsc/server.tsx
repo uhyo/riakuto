@@ -79,6 +79,22 @@ export const render = () => {
 }
 export const cacheCalls = () => calls
 
+/** Preloads what is named after `tag` once it has waited: then the page that reads it is not rendering. */
+async function Late({ tag }: { tag: string }) {
+  await delay(10)
+  preload('/' + tag + '.css', { as: 'style' })
+  await delay(10)
+  return <i>{tag}</i>
+}
+/** The payload of a page that preloads late. */
+export const renderLate = (tag: string) =>
+  renderToReadableStream(
+    <Suspense fallback="...">
+      <Late tag={tag} />
+    </Suspense>,
+    manifest,
+  )
+
 /** A form that the browser sent by itself: runs its action, and returns the `formState`. */
 export async function post(data: FormData) {
   const run = await decodeAction(data, serverManifest)

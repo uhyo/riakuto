@@ -44,6 +44,10 @@ export default {
   with React's. `riakuto/compat/client`, `/server` and `/static` throw there, as React's do.
 - **The server of the HTML** reads the payload with Flight's client and renders it with `react-dom/server`, then
   the browser hydrates it with `hydrateRoot`. Client components keep their state when the page gets a new payload.
+  What a Server Component preloads after it has awaited goes into the page that reads the payload, as in React, also
+  when the server streams several pages at once, where the runtime has `AsyncLocalStorage` (Node 20.16 or later, and
+  the runtimes of the edge that have it as a global). Start to read the payload while the page renders, as
+  `@vitejs/plugin-rsc`'s examples do: that is what ties it to the page.
 - **Server Actions** work as in React. A client calls them through Flight. A `<form>` or a `<button>` whose action is
   a Server Action is written as React writes it, with the hidden inputs that let the browser send the form before
   the client has loaded; `decodeAction` and `decodeFormState` read what it sends. Give the `formState` that comes back
@@ -58,9 +62,5 @@ Next.js has its own copy of React, which an alias does not replace.
 ## Differences
 
 - **`$ACTION_KEY`**, the hidden input that tells `useActionState` that a `formState` is its own, is made from the
-  place of the component in the tree, where React hashes it. A page that riakuto rendered is sent back to riakuto,
-  so the two never meet.
-- **A hint from Flight that arrives outside of a render**, such as a `preload` that a Server Component called after
-  the HTML started to stream, goes into the page that is streaming when only one is. React knows which page it is
-  for in every case, since it keeps track of the request (with `AsyncLocalStorage`). When a server streams several
-  pages at the same time, riakuto leaves such a hint out of the HTML.
+  place of the component in the tree, where React hashes it (and its Node build hashes it differently from the
+  others). A page that riakuto rendered is sent back to riakuto, so the two never meet.
