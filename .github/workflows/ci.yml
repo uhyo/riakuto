@@ -54,7 +54,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        example: [vite-rsc]
+        # `url`: where `npm start` serves the example, the port that its server takes by default.
+        include:
+          - { example: vite-rsc, url: 'http://localhost:4173/' }
+          - { example: waku, url: 'http://localhost:8080/' }
+          - { example: react-router, url: 'http://localhost:3000/' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -72,9 +76,9 @@ jobs:
       - name: Start the example and try it
         working-directory: examples/${{ matrix.example }}
         run: |
-          PORT=4173 npm start -- --port 4173 --strictPort > server.log 2>&1 &
-          for i in $(seq 60); do curl -s -o /dev/null http://localhost:4173/ && break; sleep 1; done
-          node ../e2e.mjs http://localhost:4173/ || { cat server.log; exit 1; }
+          npm start > server.log 2>&1 &
+          for i in $(seq 60); do curl -s -o /dev/null ${{ matrix.url }} && break; sleep 1; done
+          node ../e2e.mjs ${{ matrix.url }} || { cat server.log; exit 1; }
 
   # The js-framework-benchmark operations in Chromium, on riakuto, riakuto/compat and React; the table is in the run's summary,
   # and the job fails when riakuto has got slower against React than bench/baseline.json allows.

@@ -5,6 +5,8 @@ Applications that run on riakuto in place of React. Each one is a small, complet
 | Example | What it shows |
 | --- | --- |
 | [`vite-rsc`](vite-rsc) | [Server Components](../docs/server-components.md) with [`@vitejs/plugin-rsc`](https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-rsc) and Vite |
+| [`waku`](waku) | Server Components with [Waku](https://waku.gg/) |
+| [`react-router`](react-router) | Server Components with [React Router](https://reactrouter.com/)'s RSC Framework Mode |
 
 Every Server Components example shows the same page: a Server Component, a Client Component with state, a part
 that streams in with `<Suspense>`, a Server Action, and `useActionState`. Both forms also work without JavaScript.
@@ -22,5 +24,7 @@ CI builds each example, starts it, and tries it in Chromium with [`e2e.mjs`](e2e
 
 ```sh
 npm run build && npm start               # in an example
-node ../e2e.mjs http://localhost:4173/   # in another terminal; needs `npx playwright install chromium`
+node ../e2e.mjs http://localhost:4173/   # in another terminal, with the address that it serves
+                                         # (vite-rsc 4173, waku 8080, react-router 3000);
+                                         # needs `npx playwright install chromium`
 ```
