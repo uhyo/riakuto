@@ -27,6 +27,10 @@ minor version may change the API.
   there; and an error that nothing catches in `act` is thrown by `act` (several as an `AggregateError`), in place of
   telling `onUncaughtError` or reporting it. A test that expected the root to be told of such an error renders it
   outside of `act`. Production builds are the same size.
+- An awaited `act` ends as React's does, after a macrotask (setImmediate, or a message where there is none) rather
+  than a timer: a timer that its callback sets to run at once (`setTimeout(fn)`) runs after it, outside of `act`, as on
+  React. A test that relied on `act` waiting for such a timer awaits it inside `act`, as on React. Applications are the
+  same size; everything in `riakuto/compat` is about 20 bytes (gzip) more.
 
 ## 0.3.0 - 2026-12-14
 

@@ -10,7 +10,7 @@
 // - Context is read by walking up the fiber parents, so there is no stack to unwind.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY, RECOVERABLE } from './element.js'
 import { S, SINGLE, acquire, body, clear, createNode, hoist, isResource, report, single, toHead, updateProps } from './dom.js'
-import { DEV_, queueTask, setImmediateNative, setTimeoutNative } from './env.js'
+import { DEV_, queueTask, setImmediateNative } from './env.js'
 import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, pingNotInAct, updateInRender, updateNotInAct, warn } from './dev.js'
 import type {
   ActionDispatch,
@@ -2037,8 +2037,8 @@ export function withSync(fn?: () => any): any {
 /**
  * Test helper: runs `fn`, then renders everything that is scheduled and runs the effects, before it
  * returns. When `fn` is async, or when the result is awaited, it also waits until rendering that
- * was started later (by a promise or a timer of `fn`) has settled. In development, as React's, it throws what nothing
- * caught while it ran (see `tell`), and an update outside of it warns in a test (`updateNotInAct` in dev.ts); with
+ * was started later (by a promise of `fn`) has settled, but not for a timer that `fn` set, as React's. In
+ * development, as React's, it throws what nothing caught while it ran (see `tell`), and an update outside of it warns in a test (`updateNotInAct` in dev.ts); with
  * riakuto/compat/renderers, it does for another renderer what React's does: see `actWithQueue`.
  */
 export function act<R>(fn: () => R | Promise<R>): Promise<R>
@@ -2050,7 +2050,16 @@ export function act(fn?: () => any): any {
   const settle = async () => {
     try {
       const v = await r
-      do await new Promise((resolve) => setTimeoutNative(resolve))
+      // A macrotask as React's `act` waits for one, so a timer that `fn` set runs after it, as on React.
+      do
+        await new Promise<void>((resolve) => {
+          if (setImmediateNative) setImmediateNative(resolve)
+          else {
+            const c = new MessageChannel()
+            c.port1.onmessage = resolve as any
+            c.port2.postMessage(0)
+          }
+        })
       // Not for a commit that the browser has yet to make: see `held`.
       while ((roots.size && !held) || passiveRoot || macroQueued || microQueued)
       return v

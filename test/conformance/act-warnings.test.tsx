@@ -150,3 +150,25 @@ it('throws what nothing catches to the caller of act, even with onUncaughtError'
   expect(told).toEqual([])
   expect(said()).toEqual([])
 })
+
+// Where there is no setImmediate (a browser), a timer and React's MessageChannel come in no set order.
+it.skipIf(typeof setImmediate !== 'function')('does not wait, when awaited, for a timer that its callback set', async () => {
+  let set!: (n: number) => void
+  function Counter() {
+    const [n, s] = useState(0)
+    set = s
+    return <p>{n}</p>
+  }
+  const c = document.createElement('div')
+  const root = createRoot(c)
+  await act(() => root.render(<Counter />))
+  await act(() => {
+    setTimeout(() => set(1))
+  })
+  expect(c.textContent).toBe('0')
+  expect(said()).toEqual([])
+  await tick()
+  expect(c.textContent).toBe('1')
+  expect(said()).toEqual(['An update to Counter inside a test was not wrapped in act(...).'])
+  await act(() => root.unmount())
+})
