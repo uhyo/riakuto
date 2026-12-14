@@ -59,6 +59,12 @@ their support, uses the same packages: an application of it works in its product
 on its development server. Other setups that use `react-server-dom-*`, such as Parcel's, should work the same way.
 Next.js has its own copy of React, which an alias does not replace.
 
+## Example
+
+[`examples/vite-rsc`](../examples/vite-rsc) is a small application of `@vitejs/plugin-rsc` on riakuto that you can run
+and change: a Server Component, a Client Component with state, a part that streams in with `<Suspense>`, and Server
+Actions, also without JavaScript. Its `vite.config.ts` is the setup above. CI builds it and tries it in Chromium.
+
 ## Differences
 
 - **`$ACTION_KEY`**, the hidden input that tells `useActionState` that a `formState` is its own, is made from the
