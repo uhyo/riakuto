@@ -48,7 +48,8 @@ jobs:
           if-no-files-found: ignore
 
   # The apps in examples/: each one built and started as its README says, then tried in Chromium by examples/e2e.mjs,
-  # with JavaScript and without it. They use riakuto from this repository (dist/), not from npm.
+  # with JavaScript and without it. Their package.json asks for riakuto from npm; here the package packed from this
+  # commit takes its place, so that a change that breaks a framework fails before it is released.
   examples:
     runs-on: ubuntu-latest
     strategy:
@@ -69,9 +70,10 @@ jobs:
             package-lock.json
             examples/${{ matrix.example }}/package-lock.json
       - run: npm ci
-      - run: npm run build
+      # prepack builds dist/ first.
+      - run: npm pack --pack-destination examples
       - run: npx playwright install --with-deps chromium
-      - run: npm ci && npm run build
+      - run: npm ci && npm install --no-save ../riakuto-*.tgz && npm run build
         working-directory: examples/${{ matrix.example }}
       - name: Start the example and try it
         working-directory: examples/${{ matrix.example }}

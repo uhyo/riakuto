@@ -11,10 +11,7 @@ place of `react` and `react-dom`. The page has:
 
 ## Running it
 
-riakuto comes from this repository, so build it first:
-
 ```sh
-npm ci && npm run build   # at the root of the repository
 cd examples/vite-rsc
 npm install
 npm run dev               # the development server, http://localhost:5173/
@@ -51,8 +48,13 @@ The files in [`src/framework/`](src/framework) are the plumbing that `@vitejs/pl
 own examples: the server of Server Components, the server of the HTML, and the browser's entry. They are written for
 React and run on riakuto unchanged.
 
-## Using riakuto from npm
+## Trying a change to riakuto
 
-Server Components support is not in a release yet: riakuto 0.2.0 does not have it. Once 0.3.0 is out, this example
-can use riakuto from npm: replace `"riakuto": "file:../.."` in `package.json` with the version, such as `"riakuto": "^0.3.0"`, and remove
-`optimizeDeps` from `vite.config.ts`, which only the link to the repository needs.
+The example uses riakuto from npm. To run it on the riakuto of this repository instead, pack it and install the
+package in place of the one from npm (CI does this):
+
+```sh
+npm ci && npm pack --pack-destination examples   # at the root of the repository
+cd examples/vite-rsc
+npm install --no-save ../riakuto-*.tgz
+```

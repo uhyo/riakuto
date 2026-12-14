@@ -2,3 +2,4 @@ node_modules
 dist
 .react-tests
 .react-tests-results
+examples/riakuto-*.tgz

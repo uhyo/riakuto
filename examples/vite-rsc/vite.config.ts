@@ -23,12 +23,6 @@ export default defineConfig({
       { find: /^react$/, replacement: 'riakuto/compat' },
     ],
   },
-  // Only because this example links riakuto from the repository (`file:../..`): with the link, Vite's development
-  // server prebundles `react-dom/client` with a copy of riakuto in it but serves `react` from the link, and two copies
-  // do not share their state. Listed here, they are prebundled together. Installed from npm, they are anyway.
-  optimizeDeps: {
-    include: ['riakuto/compat', 'riakuto/compat/jsx-runtime', 'riakuto/compat/dom', 'riakuto/compat/client'],
-  },
   environments: {
     // The two servers bundle their dependencies, so that the aliases also apply to what those import
     // (react-server-dom-webpack and @vitejs/plugin-rsc's runtime).

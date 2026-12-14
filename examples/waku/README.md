@@ -13,10 +13,7 @@
 
 ## Running it
 
-riakuto comes from this repository, so build it first:
-
 ```sh
-npm ci && npm run build   # at the root of the repository
 cd examples/waku
 npm install
 npm run dev                  # the development server, http://localhost:3000/
@@ -53,8 +50,13 @@ export default defineConfig({
 `react`, `react-dom` and `react-server-dom-webpack` stay in [`package.json`](package.json), because Waku asks for
 them, but the aliases keep React's own code out of the app.
 
-## Using riakuto from npm
+## Trying a change to riakuto
 
-Server Components support is not in a release yet: riakuto 0.2.0 does not have it, and Waku also needs the fix of
-[#110](https://github.com/uhyo/riakuto/issues/110). Once 0.3.0 is out, this example can use riakuto from npm: replace
-`"riakuto": "file:../.."` in `package.json` with the version, such as `"riakuto": "^0.3.0"`.
+The example uses riakuto from npm. To run it on the riakuto of this repository instead, pack it and install the
+package in place of the one from npm (CI does this):
+
+```sh
+npm ci && npm pack --pack-destination examples   # at the root of the repository
+cd examples/waku
+npm install --no-save ../riakuto-*.tgz
+```
