@@ -309,7 +309,7 @@ describe('React Three Fiber', () => {
     // R3F's own root reports what its error boundary catches (`onCaughtError`), before <Canvas> throws it again.
     const reported: string[] = []
     const onError = (e: ErrorEvent) => {
-      reported.push(e.message)
+      reported.push(e.error?.message) // a browser's `message` says "Uncaught Error: …"
       e.preventDefault()
     }
     window.addEventListener('error', onError)
