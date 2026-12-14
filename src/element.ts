@@ -140,8 +140,16 @@ const shallowEqual = (a: any, b: any) => {
   return true
 }
 // `_e` tells whether two sets of props are equal. The reconciler has no comparison of its own, so
-// that a bundle without `memo` has none.
-export const memo: Memo = (type: any, compare?: any): any => ({ $$typeof: MEMO, type, compare, _e: compare || shallowEqual })
+// that a bundle without `memo` has none. `_r` is what the reconciler renders: the component, or, as in React, for a type
+// that is not one (a context, a host element), a component that renders it, so that a bundle without `memo` has no
+// code for that either.
+export const memo: Memo = (type: any, compare?: any): any => ({
+  $$typeof: MEMO,
+  type,
+  compare,
+  _e: compare || shallowEqual,
+  _r: typeof type === 'function' || type?.$$typeof === MEMO || type?._init ? type : (props: any) => jsx(type, props),
+})
 
 /** Kept only for compatibility: `ref` is a regular prop. */
 export const forwardRef =

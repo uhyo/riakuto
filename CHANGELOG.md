@@ -24,6 +24,12 @@ minor version may change the API.
 - Hydration leaves alone an `<input type="hidden">` of the server that the client does not render, as React does,
   and a development build does not compare `action`, `formAction` and the attributes that go with them when the prop
   is a function.
+- `memo` takes any type of element, as React does: a context, a host element such as `'div'`, `forwardRef` or a
+  class. It threw on the server and never finished on the client with one that is not a function component, which
+  Waku uses (`memo(ChildrenContext)`). (#110)
+- On the server, a component that suspended is rendered again with the thenables of its last try, as in React: `use`
+  at the same place reads the one that has settled, so a component that makes its promise in render (React Router's
+  RSC server rendering does) finishes. (#111)
 
 ## 0.2.0 - 2026-12-14
 

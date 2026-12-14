@@ -9,7 +9,7 @@
 // `<!--$!--><template></template>fallback<!--/$-->`, which tells the client to render the content.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, RECOVERABLE } from './element.js'
 import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps, toValue, urlValue } from './dom.js'
-import { readThenable, serverRender, serverScope, type Fiber } from './core.js'
+import { readThenable, serverRender, serverScope, thenables, type Fiber } from './core.js'
 import { DEV_ } from './env.js'
 import { componentStack } from './dev.js'
 //
@@ -81,6 +81,8 @@ interface Task {
   z: number
   /** Development: the elements that it is in. */
   t: Trail | null
+  /** The thenables that the component read before it suspended, for its next try. */
+  u?: any[]
 }
 interface Request {
   /** The shell. */
@@ -613,15 +615,18 @@ function hole(o: Out, x: Out | Boundary) {
   o.t = false
 }
 
+/** The thenables of the component that a task renders again, which it starts with. */
+let tried: any[] | undefined
+
 /**
  * When `e` is a promise thrown while a stream renders `c`: makes a task that renders `c` into a
  * segment of `o` once the promise settles, and returns true.
  */
-function defer(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: number, e: any): boolean {
+function defer(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: number, e: any, u?: any[]): boolean {
   const r = req
   if (!r || !e || typeof e.then !== 'function') return false
   // The task renders `c` again, which is the last of the trail when it is an element.
-  const task: Task = { f: node, c, parent, h, o: out(o.b, o.t), id, z, t: trail && c.$$typeof === ELEMENT ? trail.parent_ : trail }
+  const task: Task = { f: node, c, parent, h, o: out(o.b, o.t), id, z, t: trail && c.$$typeof === ELEMENT ? trail.parent_ : trail, u }
   task.o.a = segmentBefore(o)
   task.o.w = task
   hole(o, task.o)
@@ -839,10 +844,12 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
       }
       else {
         let r
+        const u = tried
+        tried = undefined
         try {
-          r = serverRender(type, props, parent, id, z)
+          r = serverRender(type, props, parent, id, z, u)
         } catch (e) {
-          if (!defer(o, c, parent, h, id, z, e)) throw e
+          if (!defer(o, c, parent, h, id, z, e, thenables())) throw e
         }
         if (r) {
           // With `formState`, a comment for each `useActionState` of the component, for the client
@@ -1138,6 +1145,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     head = replayed(r, task.o) ? r.x! : r.c
     plain = false
     trail = task.t
+    tried = task.u
     try {
       serverScope(() => {
         const f = () => task.f(task.o, task.c, task.parent, task.h, task.id, task.z)

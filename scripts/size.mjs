@@ -32,7 +32,7 @@ await measure('Counter (compat)', 11500, client(true))
 await measure('Counter (compat, external classes)', 12960, `import 'riakuto/compat/external-classes'; ${client(true)}`)
 
 // A looser guard against accidentally pulling the client renderer into server builds.
-await measure('Counter (compat SSR)', 9500, `
+await measure('Counter (compat SSR)', 9550, `
   import { useState } from './dist/compat/index'
   import { jsx } from './dist/compat/jsx-runtime'
   import { renderToString } from './dist/compat/server'
