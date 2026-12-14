@@ -26,13 +26,22 @@ const core = await measure('riakuto', 20240, "export * from './dist/index'")
 // Use real named exports so a regression in tree shaking will show up here.
 const names = core.filter((n) => !['hydrateRoot', 'ViewTransition', 'addTransitionType'].includes(n))
 await measure('riakuto, no hydrateRoot or ViewTransition', 16450, `export { ${names.join(', ')} } from './dist/index'`)
-await measure('riakuto/compat (all)', 22880, compatAll)
+await measure('riakuto/compat (all)', 22430, compatAll)
+// What an application whose libraries bring a renderer of their own (React Three Fiber) aliases instead: `react` to
+// riakuto/compat/renderers, and `its-fine`. riakuto/compat (all) above has none of it.
+await measure('riakuto/compat/renderers + its-fine (all)', 24450, `
+  export * as react from './dist/compat/renderers'
+  export * as reactDom from './dist/compat/dom'
+  export * as reactDomClient from './dist/compat/client'
+  export * as jsxRuntime from './dist/compat/jsx-runtime'
+  export * as itsFine from './dist/compat/its-fine'
+`)
 await measure('Counter', 11180, client(false))
-await measure('Counter (compat)', 11545, client(true))
-await measure('Counter (compat, external classes)', 12995, `import 'riakuto/compat/external-classes'; ${client(true)}`)
+await measure('Counter (compat)', 11500, client(true))
+await measure('Counter (compat, external classes)', 12960, `import 'riakuto/compat/external-classes'; ${client(true)}`)
 
 // A looser guard against accidentally pulling the client renderer into server builds.
-await measure('Counter (compat SSR)', 9615, `
+await measure('Counter (compat SSR)', 9550, `
   import { useState } from './dist/compat/index'
   import { jsx } from './dist/compat/jsx-runtime'
   import { renderToString } from './dist/compat/server'

@@ -23,7 +23,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      # Unit tests, plus the conformance and ecosystem suites on both real React and riakuto/compat.
+      # Unit tests, plus the conformance and ecosystem suites on real React, riakuto/compat and riakuto/compat/renderers.
       - run: npm test
       - run: npm run size:check
       # The compat suites once more, on dist/ as built, with its private fields shortened.
@@ -32,7 +32,7 @@ jobs:
       # Real clicks and key presses in Chromium, on both React and riakuto/compat, and a streamed page.
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
-      # The conformance and ecosystem suites again, in Chromium instead of jsdom, on both React and riakuto/compat.
+      # The conformance and ecosystem suites again, in Chromium instead of jsdom, on React, riakuto/compat and riakuto/compat/renderers.
       - run: npm run test:chromium
       # The documentation site: built from docs/ and dist/, then its links and its playground checked in Chromium.
       - run: npm ci

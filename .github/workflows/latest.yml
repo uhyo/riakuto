@@ -23,4 +23,4 @@ jobs:
       - run: npm ci
       - run: npm install --no-save its-fine@latest @react-three/fiber@latest three@latest
       - run: npm ls its-fine @react-three/fiber three || true
-      - run: npx vitest run test/ecosystem/its-fine.test.tsx test/ecosystem/three-fiber.test.tsx
+      - run: npx vitest run test/renderers

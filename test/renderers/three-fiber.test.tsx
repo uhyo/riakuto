@@ -1,6 +1,6 @@
 // React Three Fiber: a renderer of its own (react-reconciler, which it bundles) inside the page's root. It renders
-// the components below <Canvas> with React's hooks, so the hooks that riakuto/compat exports must work there too, and
-// it bridges the contexts, <StrictMode> and <Activity> above <Canvas> into its tree with its-fine
+// the components below <Canvas> with React's hooks, so the hooks that `react` exports (riakuto/compat/renderers on
+// riakuto) must work there too, and it bridges the contexts, <StrictMode> and <Activity> above <Canvas> into its tree with its-fine
 // (riakuto/compat/its-fine on riakuto). The WebGL renderer is a stand-in: jsdom has no WebGL.
 import {
   Activity,

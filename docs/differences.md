@@ -77,8 +77,9 @@ can hydrate each `<Activity>` on its own.)
 ## Renderers that libraries bring
 
 Libraries such as React Three Fiber render their part of the page with React's react-reconciler, which they bring
-with them (see [Getting started](README.md#getting-started)). That renderer works as on React, with two
-differences:
+with them. With `react` aliased to `riakuto/compat/renderers` (see
+[Libraries that bring a renderer of their own](README.md#libraries-that-bring-a-renderer-of-their-own)), that renderer
+works as on React, with two differences:
 
 - **`act` does not run its work.** React's `act` collects what that renderer schedules and runs it before it returns;
   riakuto's `act` runs riakuto's roots only, and that renderer's work runs a moment later on its own scheduler. A

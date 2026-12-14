@@ -8,6 +8,7 @@
   "include": [
     "test/conformance",
     "test/ecosystem",
+    "test/renderers",
     "test/browser"
   ],
   "exclude": []

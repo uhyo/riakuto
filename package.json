@@ -21,7 +21,9 @@
     "./dist/compat/setup.js",
     "./src/compat/setup.ts",
     "./dist/compat/external-classes.js",
-    "./src/compat/external-classes.ts"
+    "./src/compat/external-classes.ts",
+    "./dist/compat/renderers.js",
+    "./src/compat/renderers.ts"
   ],
   "files": [
     "dist",
@@ -71,6 +73,11 @@
       "types": "./dist/compat/dom.d.ts",
       "react-server": "./dist/compat/dom.react-server.js",
       "default": "./dist/compat/dom.js"
+    },
+    "./compat/renderers": {
+      "types": "./dist/compat/renderers.d.ts",
+      "react-server": "./dist/compat/react.react-server.js",
+      "default": "./dist/compat/renderers.js"
     },
     "./compat/its-fine": {
       "types": "./dist/compat/its-fine.d.ts",

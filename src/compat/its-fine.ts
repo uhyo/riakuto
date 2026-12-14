@@ -10,9 +10,9 @@
 // The fibers of riakuto are shown in the shape that its-fine's `Fiber` has, as far as that goes here: `return`,
 // `child`, `sibling`, `alternate`, `type` (and `elementType`), `key`, `memoizedProps` and `stateNode` (the DOM node of
 // an element; `{ containerInfo }` for a root or a portal). `useFiber` returns the fiber of the component that calls
-// it, as its-fine's does. test/ecosystem/its-fine.test.ts checks that this module exports what its-fine does.
-import { Activity, Component, createContext, createElement as ce, use as u, useId, useLayoutEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore } from './react.js'
-import { renderingFiber, type Fiber as RFiber } from '../core.js'
+// it, as its-fine's does. test/renderers/its-fine.test.tsx checks that this module exports what its-fine does.
+import { Activity, Component, createContext, createElement as ce, use as u, useId, useLayoutEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore } from './renderers.js'
+import { rendering, type Fiber as RFiber } from '../core.js'
 import type { Context, FC, PropsWithChildren, ReactNode, RefObject } from '../types.js'
 
 // Loosely typed: the elements and contexts here are any library's.
@@ -123,7 +123,7 @@ export class FiberProvider extends Component<{ children?: ReactNode }> {
 export function useFiber(): Fiber<null> | undefined {
   const root = use(FiberContext)
   if (root === null) throw new Error('its-fine: useFiber must be called within a <FiberProvider />!')
-  const f = renderingFiber()
+  const f = rendering
   // riakuto renders it: its own fiber (the same one each time, as the hooks below need).
   if (f) return useMemo(() => view(f), [])
   // Another renderer: its-fine's way, which finds the fiber that has this `useId` among its hooks.
@@ -242,7 +242,7 @@ const hiddenAbove = (f: RFiber): boolean => {
  */
 export function useActivityBridge(): FC<PropsWithChildren<{}>> {
   const fiber = useFiber()
-  const ours = renderingFiber()
+  const ours = rendering
   const [bridge] = useState(() => {
     // Another renderer: its-fine's way, with React's <Activity> internals.
     const activities: any[] = []
