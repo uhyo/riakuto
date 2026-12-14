@@ -306,7 +306,16 @@ describe('React Three Fiber', () => {
     onTestFinished(() => error.mockRestore())
     render(canvas(<Breaks />))
     await settle(() => expect(names()).toEqual(['whole']))
+    // R3F's own root reports what its error boundary catches (`onCaughtError`), before <Canvas> throws it again.
+    const reported: string[] = []
+    const onError = (e: ErrorEvent) => {
+      reported.push(e.message)
+      e.preventDefault()
+    }
+    window.addEventListener('error', onError)
+    onTestFinished(() => window.removeEventListener('error', onError))
     expect(() => act(() => fail())).toThrow('scene broke')
+    expect(reported).toEqual(['scene broke'])
   })
 
   it('takes <StrictMode> above <Canvas> into its tree', async () => {
