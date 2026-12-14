@@ -40,6 +40,12 @@ for (const level of ['log', 'info', 'warn', 'error']) {
 }
 addEventListener('error', (e) => send('error', [e.error ?? e.message]))
 addEventListener('unhandledrejection', (e) => send('error', [e.reason]))
+// A module that cannot be fetched is an error on the script that imports it, which does not reach the window.
+addEventListener('error', (e) => {
+  if (e.target instanceof HTMLScriptElement && e.target.type === 'module') {
+    send('error', ['A module that the program imports could not be loaded. Check the connection, then press Run again.'])
+  }
+}, true)
 `
 
 /** The document of the preview. `code` is JavaScript already, with its imports left as they are. */

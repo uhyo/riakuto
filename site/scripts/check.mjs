@@ -1,7 +1,8 @@
 // Checks the built site in out/ (run `npm run build` first).
 // 1. Every link from one page of the site to another, and to a heading on it, leads somewhere.
 // 2. Unless SKIP_BROWSER is set, in Chromium (from the repository's Playwright): the playground hydrates,
-//    each example compiles and runs in the preview without an error, and the counter counts.
+//    each example compiles and runs in the preview without an error, and the counter counts; Run again compiles what
+//    the editor has; a module that cannot be fetched is reported in the console of the playground.
 import { readdir, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -105,7 +106,36 @@ if (!process.env.SKIP_BROWSER) {
     await page.getByRole('list', { name: 'Console' }).getByText(/boom/).waitFor()
 
     assert.deepEqual(problems.filter((p) => !/boom/.test(p)), [], 'errors or warnings in the console of the site')
-    console.log('browser: the playground hydrates, and runs every example and a program from the address')
+
+    // Run again compiles what the editor has: after an error, it shows the error, not the last program that ran (#104).
+    const code = page.getByRole('textbox', { name: 'Code' })
+    const consoleList = page.getByRole('list', { name: 'Console' })
+    await code.fill("console.log('valid run')")
+    await consoleList.getByText('valid run').waitFor()
+    await code.fill('const x = ;')
+    await consoleList.getByText('valid run').waitFor({ state: 'detached' })
+    const compileError = await consoleList.locator('li.error').textContent()
+    await page.getByRole('button', { name: 'Run again' }).click()
+    await page.waitForTimeout(1000)
+    assert.deepEqual(await consoleLines.allTextContents(), [compileError], 'Run again after a compilation error')
+    await code.fill("console.log('fixed')")
+    await page.getByRole('button', { name: 'Run again' }).click()
+    await consoleList.getByText('fixed').waitFor()
+    console.log('browser: the playground hydrates, and runs every example and a program from the address; Run again compiles the editor')
+
+    // When a module cannot be fetched, the console of the playground says so (#105): one that the program imports,
+    // and the playground's own script.
+    for (const [blocked, message] of [
+      ['**/riakuto/compat/index.js', /A module that the program imports could not be loaded/],
+      [`**${base}assets/playground-*.js`, /The playground could not start/],
+    ]) {
+      const failing = await browser.newPage()
+      await failing.route(blocked, (route) => route.abort())
+      await failing.goto(origin + base + 'playground/')
+      await failing.getByRole('list', { name: 'Console' }).getByText(message).waitFor({ timeout: 10000 })
+      await failing.close()
+    }
+    console.log('browser: a module that fails to load is reported in the console of the playground')
   } finally {
     await browser.close()
     await new Promise((resolve) => server.httpServer.close(resolve))
