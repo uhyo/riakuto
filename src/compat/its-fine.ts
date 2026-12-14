@@ -13,6 +13,8 @@
 // it, as its-fine's does. test/renderers/its-fine.test.tsx checks that this module exports what its-fine does.
 import { Activity, Component, createContext, createElement as ce, use as u, useId, useLayoutEffect, useInsertionEffect, useMemo, useRef, useState, useSyncExternalStore } from './renderers.js'
 import { rendering, type Fiber as RFiber } from '../core.js'
+import { S } from '../dom.js'
+import { DEV_ } from '../env.js'
 import type { Context, FC, PropsWithChildren, ReactNode, RefObject } from '../types.js'
 
 // Loosely typed: the elements and contexts here are any library's.
@@ -298,8 +300,12 @@ export function useActivityBridge(): FC<PropsWithChildren<{}>> {
     bridge.sync(false)
     return () => {
       bridge.connected = false
-      // Where riakuto renders it, its tree is read once the commit that hides it is over.
-      ours ? queueMicrotask(() => bridge.sync(true)) : bridge.sync(true)
+      // Where riakuto renders it, its tree is read once the commit that hides it is over. In development, inside `act`,
+      // that is with the other renderer's work, which `act` runs before it returns, as React's does (see `S.i`): React
+      // reads it in the commit, and `act` returns with what that renderer renders from it.
+      if (!ours) bridge.sync(true)
+      else if (DEV_ && process.env.NODE_ENV !== 'production' && S.i?.actQueue) S.i.actQueue.push(() => (bridge.sync(true), null))
+      else queueMicrotask(() => bridge.sync(true))
     }
   }, [bridge])
   return bridge.Bridge

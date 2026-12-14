@@ -15,9 +15,10 @@ minor version may change the API.
   `riakuto/compat/its-fine` takes the place of its-fine, with which such libraries carry the contexts,
   `<StrictMode>` and `<Activity>` above them into their tree: alias `its-fine` to it. With `riakuto/compat`,
   development says in the console which alias to use when such a library is loaded. See
-  [Libraries that bring a renderer of their own](https://uhyo.github.io/riakuto/#libraries-that-bring-a-renderer-of-their-own).
+  [React Three Fiber](https://uhyo.github.io/riakuto/react-three-fiber/).
   `riakuto/compat` is the same size as before; everything in `riakuto/compat/renderers` and `riakuto/compat/its-fine`
-  is about 1.9 KiB (gzip) more than everything in `riakuto/compat`.
+  is about 1.9 KiB (gzip) more than everything in `riakuto/compat`. In development, `act` runs the work that
+  such a renderer schedules inside it, as React's does, so a test waits for it no more than on React.
 
 ## 0.3.0 - 2026-12-14
 

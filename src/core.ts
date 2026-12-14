@@ -2024,11 +2024,13 @@ export function withSync(fn?: () => any): any {
 /**
  * Test helper: runs `fn`, then renders everything that is scheduled and runs the effects, before it
  * returns. When `fn` is async, or when the result is awaited, it also waits until rendering that
- * was started later (by a promise or a timer of `fn`) has settled.
+ * was started later (by a promise or a timer of `fn`) has settled. In development, with
+ * riakuto/compat/renderers, it does for another renderer what React's does: see `actWithQueue`.
  */
 export function act<R>(fn: () => R | Promise<R>): Promise<R>
 export function act(): Promise<void>
 export function act(fn?: () => any): any {
+  if (DEV && process.env.NODE_ENV !== 'production' && S.i && !plainAct) return actWithQueue(S.i, fn)
   let r: any
   acting++
   const settle = async () => {
@@ -2053,6 +2055,99 @@ export function act(fn?: () => any): any {
   }
   // As in React, nothing more happens unless the result is awaited.
   return { then: (res: any, rej: any) => (acting++, settle().then(res, rej)) }
+}
+
+/** Development: `act` runs as riakuto's alone, inside `actWithQueue`. */
+let plainAct = false
+const riakutoAct = (fn?: () => any): any => {
+  plainAct = true
+  try {
+    return act(fn!)
+  } finally {
+    plainAct = false
+  }
+}
+
+/**
+ * Development, with riakuto/compat/renderers: `act` as React's is for another renderer (a react-reconciler that a library
+ * brings, as @react-three/fiber does). While it runs, that renderer has an act queue (`actQueue` of React's internals
+ * `i`, which are `S.i`), where it puts its work instead of scheduling it, and so it does not warn that an update was not
+ * wrapped in `act`. The outermost call runs that work, and riakuto's again, until neither has any left: as far as that
+ * can go without waiting, and when the result is awaited, until all of it has settled. What that work threw is thrown.
+ */
+function actWithQueue(i: any, fn?: () => any): any {
+  const prev = i.actQueue
+  const q: any[] = (i.actQueue = prev || [])
+  const own = !prev
+  const end = () => {
+    i.actQueue = prev
+    actErrors(i)
+  }
+  // Until the other renderer's work and riakuto's have settled.
+  const settle = async (r: any) => {
+    try {
+      const v = await r
+      i.actQueue = q
+      while (own && q.length && !i.thrownErrors.length) {
+        runActQueue(i, q)
+        await riakutoAct()
+      }
+      return v
+    } finally {
+      end()
+    }
+  }
+  let r: any
+  try {
+    r = riakutoAct(fn)
+  } catch (e) {
+    i.actQueue = prev
+    throw e
+  }
+  if (r instanceof Promise) return settle(r)
+  while (own && q.length && runActQueue(i, q)) riakutoAct()
+  end()
+  return { then: (res: any, rej: any) => settle(r).then(res, rej) }
+}
+
+/**
+ * Development: runs the work that another renderer has put in its act queue `q` (see `actWithQueue`), as React's `act`
+ * does: each task until it is done, as React's scheduler would. A task that waits on a promise is left in the queue, with
+ * what is after it, to be tried again. What a task throws goes to `i.thrownErrors`. Whether it ran all of them.
+ */
+let runningActQueue = false
+function runActQueue(i: any, q: any[]): boolean {
+  if (runningActQueue) return false
+  runningActQueue = true
+  let k = 0
+  try {
+    for (; k < q.length; k++)
+      for (let task = q[k]; ; ) {
+        i.didUsePromise = false
+        const next = task(false)
+        if (!next) break
+        if (i.didUsePromise) return (q[k] = task), q.splice(0, k), false
+        task = next
+      }
+    q.length = 0
+    return true
+  } catch (e) {
+    q.splice(0, k + 1)
+    i.thrownErrors.push(e)
+    return false
+  } finally {
+    runningActQueue = false
+  }
+}
+
+/** Development: throws what the other renderer's work threw in `act` (see `runActQueue`), as React's `act` does. */
+function actErrors(i: any) {
+  const e = i.thrownErrors
+  if (e.length) {
+    const x = e.length > 1 && typeof AggregateError === 'function' ? new AggregateError(e.slice()) : e[0]
+    e.length = 0
+    throw x
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

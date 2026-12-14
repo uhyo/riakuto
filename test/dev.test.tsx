@@ -235,7 +235,7 @@ test('a renderer that a library brings, on riakuto/compat, says to use riakuto/c
   const compat: any = await import('../src/compat/index.js')
   compat.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.S = () => {}
   expect(errors).toEqual([
-    "riakuto: a library has brought a renderer of its own (react-reconciler, as @react-three/fiber has), which needs React's internals. Alias `react` to `riakuto/compat/renderers` instead of `riakuto/compat`: https://uhyo.github.io/riakuto/#libraries-that-bring-a-renderer-of-their-own",
+    "riakuto: a library has brought a renderer of its own (react-reconciler, as @react-three/fiber has), which needs React's internals. Alias `react` to `riakuto/compat/renderers` instead of `riakuto/compat`: https://uhyo.github.io/riakuto/react-three-fiber/",
   ])
   // riakuto/compat/renderers has those internals.
   const renderers: any = await import('../src/compat/renderers.js')

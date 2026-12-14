@@ -79,7 +79,17 @@ const canvas = (children: ReactNode) => (
   </div>
 )
 const names = (scene: Scene = state.scene) => scene.children.map((c) => c.name).filter(Boolean)
+// For what <Canvas> does once it has measured its container (a timer of ResizeObserver here), which `act` does not
+// wait for, on React either. What follows in `act` is done when `act` returns, as on React: in development, `act`
+// runs R3F's work too (riakuto/compat/renderers).
 const settle = async (check: () => void) => vi.waitFor(check, { timeout: 2000, interval: 10 })
+/** Runs `fn` in `act`, and checks that R3F did not warn of an update that was not wrapped in `act`. */
+const inAct = (fn: () => void) => {
+  const error = vi.spyOn(console, 'error')
+  const before = error.mock.calls.length
+  act(fn)
+  expect(error.mock.calls.slice(before).filter((c) => String(c[0]).includes('not wrapped in act'))).toEqual([])
+}
 
 describe('React Three Fiber', () => {
   it('renders objects from the page, with the contexts above <Canvas>, and updates and unmounts them', async () => {
@@ -100,11 +110,11 @@ describe('React Three Fiber', () => {
     expect(mesh.type).toBe('Mesh')
     expect(mesh.position.toArray()).toEqual([1, 2, 3])
 
-    act(() => setLabel('second'))
-    await settle(() => expect(names()).toEqual(['second:dark']))
+    inAct(() => setLabel('second'))
+    expect(names()).toEqual(['second:dark'])
     const scene = state.scene
     unmount()
-    await settle(() => expect(names(scene)).toEqual([]))
+    expect(names(scene)).toEqual([])
   })
 
   it('runs the hooks of components in its tree: state, effects, frames, and events', async () => {
@@ -138,10 +148,10 @@ describe('React Three Fiber', () => {
     expect(mesh.userData.width).toBe(400)
 
     const handlers = (mesh as any).__r3f.handlers
-    act(() => handlers.onPointerOver({}))
-    act(() => handlers.onClick({}))
-    await settle(() => expect(mesh.children.map((c) => c.name)).toEqual(['clicked 1 true']))
-    await settle(() => expect(log).toEqual(['layout Mesh', 'effect 0', 'cleanup 0', 'effect 1']))
+    inAct(() => handlers.onPointerOver({}))
+    inAct(() => handlers.onClick({}))
+    expect(mesh.children.map((c) => c.name)).toEqual(['clicked 1 true'])
+    expect(log).toEqual(['layout Mesh', 'effect 0', 'cleanup 0', 'effect 1'])
 
     act(() => {
       state.advance(1000)
@@ -205,10 +215,10 @@ describe('React Three Fiber', () => {
     expect(forwarded!.name).toBe('forwarded')
     expect(reported).toContain('boom')
 
-    act(() => bump())
-    await settle(() => expect(names()).toContain('n1'))
+    inAct(() => bump())
+    expect(names()).toEqual(['n1', 'caught boom', 'memo', 'forwarded', 'fallback'])
     await act(async () => load({ default: () => <group name="lazy" /> }))
-    await settle(() => expect(names()).toEqual(['n1', 'caught boom', 'memo', 'forwarded', 'lazy']))
+    expect(names()).toEqual(['n1', 'caught boom', 'memo', 'forwarded', 'lazy'])
   })
 
   it('reads a promise with use() in its tree', async () => {
@@ -226,7 +236,7 @@ describe('React Three Fiber', () => {
     )
     await settle(() => expect(names()).toEqual(['waiting']))
     await act(async () => resolve('read'))
-    await settle(() => expect(names()).toEqual(['read']))
+    expect(names()).toEqual(['read'])
   })
 
   it.each(['startTransition', 'useTransition'])(
@@ -256,8 +266,8 @@ describe('React Three Fiber', () => {
       start(() => setPromise(later))
       await new Promise((r) => setTimeout(r, 50))
       expect(names()).toEqual(['old'])
-      resolve('new')
-      await settle(() => expect(names()).toEqual(['new']))
+      await act(async () => resolve('new'))
+      expect(names()).toEqual(['new'])
     },
   )
 
@@ -278,10 +288,10 @@ describe('React Three Fiber', () => {
     }
     render(<App />)
     await settle(() => expect(log).toEqual(['mount']))
-    act(() => setMode('hidden'))
-    await settle(() => expect(log).toEqual(['mount', 'unmount']))
-    act(() => setMode('visible'))
-    await settle(() => expect(log).toEqual(['mount', 'unmount', 'mount']))
+    inAct(() => setMode('hidden'))
+    expect(log).toEqual(['mount', 'unmount'])
+    inAct(() => setMode('visible'))
+    expect(log).toEqual(['mount', 'unmount', 'mount'])
   })
 
   it('takes <StrictMode> above <Canvas> into its tree', async () => {
