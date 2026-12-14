@@ -72,6 +72,7 @@ export default defineConfig({
             { find: /^react-dom\/static$/, replacement: src('compat/static.ts') },
             { find: /^react-dom\/test-utils$/, replacement: src('compat/test-utils.ts') },
             { find: /^react-dom$/, replacement: src('compat/dom.ts') },
+            { find: /^its-fine$/, replacement: src('compat/its-fine.ts') },
             { find: /^use-sync-external-store(\/.*)?$/, replacement: test('ecosystem/shims/use-sync-external-store.ts') },
           ],
         },

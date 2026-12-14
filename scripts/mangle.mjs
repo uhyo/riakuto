@@ -52,7 +52,7 @@ for (const { fields, rest } of groups) {
 if (kept.includes(mangleCache.tag_)) throw Error('mangle: the short name of tag_ is a property of Kept')
 const mangleProps = new RegExp(`^(${Object.keys(mangleCache).join('|')})$`)
 
-for (const name of ['core', 'dev', 'hydrate', 'transition', 'fragment', 'server']) {
+for (const name of ['core', 'dev', 'hydrate', 'transition', 'fragment', 'server', 'compat/its-fine']) {
   const file = `dist/${name}.js`
   const { code } = await transform(await readFile(file, 'utf8'), { mangleProps, mangleCache, mangleQuoted: true })
   // A field that the mapping does not know would stay as it is written, and work: say so instead.

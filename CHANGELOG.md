@@ -3,6 +3,19 @@
 Notable changes to riakuto, newest first. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a
 minor version may change the API.
 
+## Unreleased
+
+### Added
+
+- Libraries that bring a renderer of their own (React's react-reconciler), such as React Three Fiber,
+  work inside riakuto's root: `react` exports React's shared internals that such a renderer uses, the hooks of
+  `riakuto/compat` serve the components that it renders, `startTransition` and `useTransition` start transitions that
+  it sees as such, a context has the fields that it reads, and a class component that it renders can set its state.
+  `riakuto/compat/its-fine` takes the place of its-fine, with which they carry the contexts, `<StrictMode>` and
+  `<Activity>` above them into their tree: alias `its-fine` to it. See
+  [Getting started](https://uhyo.github.io/riakuto/#getting-started). About 75 bytes (gzip) more for the counter of
+  compat, and 440 for everything in compat.
+
 ## 0.3.0 - 2026-12-14
 
 ### Added

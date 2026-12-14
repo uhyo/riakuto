@@ -1403,6 +1403,12 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
 // ---------------------------------------------------------------------------------------------
 
 let rendering: Fiber | null = null
+/**
+ * The fiber of the component that riakuto is rendering, if any: riakuto/compat tells from it whether a hook is called
+ * by a component of riakuto or by one that another renderer renders (see `internals` in compat/react.ts), and
+ * compat/its-fine.ts reads it.
+ */
+export const renderingFiber = () => rendering
 let src: Hook | null = null
 let last: Hook | null = null
 let tail: Hook | null = null
