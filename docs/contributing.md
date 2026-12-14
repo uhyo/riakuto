@@ -88,13 +88,15 @@ change it in the same change that moves it.
 
 ## Tests
 
-`npm test` runs three Vitest projects:
+`npm test` runs four Vitest projects:
 
 - **unit** (`test/*.test.tsx`): tests of riakuto's own API.
 - **react** and **compat** (`test/conformance`, `test/ecosystem`): the same files, written against the React API,
   run once on real React and once with `react` aliased to `riakuto/compat`. The React run proves that a test
   describes React's actual behaviour; the compat run proves riakuto matches it. `npm run test:compat` and
   `npm run test:react` run one side only.
+- **compat-renderers** (the same files, and `test/renderers`): with `react` aliased to `riakuto/compat/renderers`,
+  for libraries that bring a renderer of their own. `test/renderers` runs on React too.
   `test/conformance/compiler.test.tsx` is compiled by React Compiler before it runs, so that its components
   memoize as compiled code does.
 

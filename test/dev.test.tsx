@@ -229,3 +229,16 @@ test('also on an update', async () => {
     'Received `false` for a non-boolean attribute `className`.\n\nIf you want to write it to the DOM, pass a string instead: className="false" or className={value.toString()}.\n\nIf you used to conditionally omit it with className={condition && value}, pass className={condition ? value : undefined} instead.',
   ])
 })
+
+test('a renderer that a library brings, on riakuto/compat, says to use riakuto/compat/renderers', async () => {
+  // react-reconciler (as @react-three/fiber bundles it) sets `S` on React's internals as it is loaded.
+  const compat: any = await import('../src/compat/index.js')
+  compat.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.S = () => {}
+  expect(errors).toEqual([
+    "riakuto: a library has brought a renderer of its own (react-reconciler, as @react-three/fiber has), which needs React's internals. Alias `react` to `riakuto/compat/renderers` instead of `riakuto/compat`: https://uhyo.github.io/riakuto/#libraries-that-bring-a-renderer-of-their-own",
+  ])
+  // riakuto/compat/renderers has those internals.
+  const renderers: any = await import('../src/compat/renderers.js')
+  renderers.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.S = () => {}
+  expect(errors).toHaveLength(1)
+})

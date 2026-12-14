@@ -14,6 +14,7 @@ runtime), and each feature adds its own code when the application uses it:
 | `<ViewTransition>` | 13.1 KiB |
 | a `ref` on a `<Fragment>` | 13.3 KiB |
 | everything in `riakuto/compat` | 21.9 KiB |
+| everything in `riakuto/compat/renderers` and `riakuto/compat/its-fine`, for a library's own renderer ([React Three Fiber](README.md#libraries-that-bring-a-renderer-of-their-own)) | 23.8 KiB |
 
 What keeps it that way:
 
@@ -26,9 +27,12 @@ What keeps it that way:
   `process.env.NODE_ENV !== 'production'`, which the bundler replaces, so a minifier removes them. `npm run
   size:check` fails if a byte of them is in a production bundle. Where nothing replaces the expression and there is
   no `process` (a browser without a bundler), the build is a production build.
-- **The package has no side effects** for a bundler to keep, except two modules of compat that set something up
-  when they are loaded: the event extras, and `riakuto/compat/external-classes` (`"sideEffects"` in
-  `package.json`).
+- **The package has no side effects** for a bundler to keep, except three modules of compat that set something up
+  when they are loaded: the event extras, `riakuto/compat/external-classes`, and `riakuto/compat/renderers`
+  (`"sideEffects"` in `package.json`).
+- **What only a library's own renderer needs** (React's internals, and hooks that serve that renderer's components
+  too) is in `riakuto/compat/renderers`, which only such an application aliases `react` to: `riakuto/compat` has
+  none of it.
 - **Each size has a budget** that CI checks, so a change that makes an application pay for what it does not use
   fails.
 

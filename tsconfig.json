@@ -38,6 +38,7 @@
   "exclude": [
     "test/conformance",
     "test/ecosystem",
+    "test/renderers",
     "test/browser",
     "test/types/portable",
     "test/types/node"

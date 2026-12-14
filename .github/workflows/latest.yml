@@ -1,0 +1,26 @@
+name: Latest libraries
+
+# riakuto/compat/its-fine takes the place of its-fine for React Three Fiber, which the lock file pins. Once a week,
+# the tests that depend on them run against their latest versions, so that a release of either that riakuto no
+# longer matches fails here rather than in an app.
+on:
+  schedule:
+    - cron: '0 0 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  three-fiber:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save its-fine@latest @react-three/fiber@latest three@latest
+      - run: npm ls its-fine @react-three/fiber three || true
+      - run: npx vitest run test/renderers

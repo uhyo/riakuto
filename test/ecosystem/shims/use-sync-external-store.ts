@@ -51,3 +51,6 @@ export function useSyncExternalStoreWithSelector<Snapshot, Selection>(
   useDebugValue(value)
   return value
 }
+
+// What `import x from` gives for the CommonJS module (zustand/traditional reads it so).
+export default { useSyncExternalStore, useSyncExternalStoreWithSelector }

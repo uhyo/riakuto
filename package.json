@@ -21,7 +21,9 @@
     "./dist/compat/setup.js",
     "./src/compat/setup.ts",
     "./dist/compat/external-classes.js",
-    "./src/compat/external-classes.ts"
+    "./src/compat/external-classes.ts",
+    "./dist/compat/renderers.js",
+    "./src/compat/renderers.ts"
   ],
   "files": [
     "dist",
@@ -72,6 +74,15 @@
       "react-server": "./dist/compat/dom.react-server.js",
       "default": "./dist/compat/dom.js"
     },
+    "./compat/renderers": {
+      "types": "./dist/compat/renderers.d.ts",
+      "react-server": "./dist/compat/react.react-server.js",
+      "default": "./dist/compat/renderers.js"
+    },
+    "./compat/its-fine": {
+      "types": "./dist/compat/its-fine.d.ts",
+      "default": "./dist/compat/its-fine.js"
+    },
     "./compat/external-classes": {
       "types": "./dist/compat/external-classes.d.ts",
       "default": "./dist/compat/external-classes.js"
@@ -120,6 +131,7 @@
     "@babel/core": "^8.1.7",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
+    "@react-three/fiber": "^9.8.2",
     "@reduxjs/toolkit": "^2.16.0",
     "@tanstack/react-query": "^5.108.7",
     "@testing-library/dom": "^10.4.2",
@@ -128,6 +140,7 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
     "@vitest/browser-playwright": "^5.1.2",
     "babel-plugin-react-compiler": "^1.0.0",
     "esbuild": "^0.28.2",
@@ -148,6 +161,7 @@
     "react-router": "^8.5.3",
     "react-server-dom-webpack": "^19.3.1",
     "swr": "^2.5.1",
+    "three": "^0.187.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "zustand": "^5.1.0"

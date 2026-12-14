@@ -2,6 +2,7 @@
 import './setup.js'
 import { createElement, useMemo } from '../index.js'
 import { DEV_ } from '../env.js'
+import { warn } from '../dev.js'
 
 /** This module's own copy of the flag: see env.ts. */
 const DEV = DEV_
@@ -74,6 +75,16 @@ export const unstable_useCacheRefresh = (): (() => void) => useMemo(() => refres
  * Development: the development build of React Server Components' client (`react-server-dom-*`)
  * puts a function on this while it replays what a Server Component wrote to the console. riakuto
  * has nothing else of React's internals, and production has none.
+ *
+ * A renderer that a library brings (react-reconciler, as @react-three/fiber has) sets `S` here as it is loaded,
+ * and needs the rest of React's internals: riakuto/compat/renderers has them, and development says so.
  */
 export const __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: {} | undefined =
-  DEV && process.env.NODE_ENV !== 'production' ? {} : undefined
+  DEV && process.env.NODE_ENV !== 'production'
+    ? Object.defineProperty({}, 'S', {
+        set: () =>
+          warn(
+            "riakuto: a library has brought a renderer of its own (react-reconciler, as @react-three/fiber has), which needs React's internals. Alias `react` to `riakuto/compat/renderers` instead of `riakuto/compat`: https://uhyo.github.io/riakuto/#libraries-that-bring-a-renderer-of-their-own",
+          ),
+      })
+    : undefined
