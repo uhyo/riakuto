@@ -40,13 +40,10 @@ it is clicked is 312.3 KiB (min+gzip) on React and 266.4 KiB on riakuto, with Re
 
 `act` does for React Three Fiber's renderer what React's does: what that renderer schedules inside `act` (rendering
 the scene, its effects, a state update of one of its components) is done when `act` returns, so a test needs no more
-waiting than on React. Otherwise React Three Fiber works as on React, with these differences:
+waiting than on React, and the warnings about an update outside of `act` and the errors that `act` throws are React's.
+Otherwise React Three Fiber works as on React, with one difference:
 
 - **The fibers that `riakuto/compat/its-fine` gives** for the components of the page are riakuto's, shown with the
   fields of React's that its-fine's own functions read: `return`, `child`, `sibling`, `alternate`, `type`,
   `elementType`, `key`, `memoizedProps` and `stateNode` (the DOM node of an element, `{ containerInfo }` for a root
   or a portal). Code that reads other fields of React's fibers through `useFiber` gets `undefined` for them.
-- **Warnings and errors of `act` are riakuto's.** React warns that an update "was not wrapped in act(...)" for a
-  component of the page too, such as `<Canvas>` when it measures itself on a timer; riakuto does not, as with any
-  component of a riakuto root. (The renderer of React Three Fiber still warns for its own components, as on React.)
-  An error that nothing catches is reported, as riakuto's `act` always does, where React's `act` throws it.

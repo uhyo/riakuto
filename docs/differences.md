@@ -28,6 +28,10 @@ differ. These are the differences an application or a library can see.
   `onChange` on every edit. React can miss a later click on it, with no `onChange` and the box left as clicked.
 - **Elements have no `ref` field.** React 19 keeps `element.ref` as a deprecated way to read `element.props.ref`;
   read `props.ref`.
+- **An awaited `act` ends a little later.** When the result of `act` is awaited, riakuto also waits for what a timer
+  that the callback set to run at once (`setTimeout(fn)`) renders, and that counts as inside of `act`: there is no
+  warning that it was not wrapped in `act`, and an error in it that nothing catches is thrown by `act`. React's ends
+  a moment after the callback, and such a timer runs after it.
 - **Iterables are recognized by `Symbol.iterator`.** An object that only has an `"@@iterator"` method, the name
   from before ES2015, is not rendered as a list of children: it is an object, which throws as one.
 

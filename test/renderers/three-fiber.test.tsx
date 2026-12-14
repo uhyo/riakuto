@@ -294,6 +294,21 @@ describe('React Three Fiber', () => {
     expect(log).toEqual(['mount', 'unmount', 'mount'])
   })
 
+  it('throws from act what its tree throws and nothing catches, as React does', async () => {
+    let fail!: () => void
+    function Breaks() {
+      const [broken, set] = useState(false)
+      fail = () => set(true)
+      if (broken) throw Error('scene broke')
+      return <group name="whole" />
+    }
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => error.mockRestore())
+    render(canvas(<Breaks />))
+    await settle(() => expect(names()).toEqual(['whole']))
+    expect(() => act(() => fail())).toThrow('scene broke')
+  })
+
   it('takes <StrictMode> above <Canvas> into its tree', async () => {
     const renders = { strict: 0, loose: 0 }
     function Counted({ kind }: { kind: 'strict' | 'loose' }) {

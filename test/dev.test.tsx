@@ -191,13 +191,11 @@ test('a class without the class support of compat says how to load it', async ()
     }
   }
   Outside.prototype.isReactComponent = {}
-  const caught: string[] = []
-  const c = document.createElement('div')
-  const root = createRoot(c, { onUncaughtError: (e: any) => void caught.push(e.message) })
-  await act(() => root.render(<Outside />))
-  expect(caught).toEqual([
+  const root = createRoot(document.createElement('div'))
+  // `act` throws what nothing catches, as React's does.
+  expect(() => act(() => root.render(<Outside />))).toThrow(
     "Outside is a class component, but class support is not loaded. Extend Component or PureComponent from the same 'react' as the app, or import 'riakuto/compat/external-classes' once before rendering.",
-  ])
+  )
   expect(() => renderToString(<Outside />)).toThrow('Outside is a class component, but class support is not loaded.')
 })
 

@@ -20,6 +20,14 @@ minor version may change the API.
   is about 1.9 KiB (gzip) more than everything in `riakuto/compat`. In development, `act` runs the work that
   such a renderer schedules inside it, as React's does, so a test waits for it no more than on React.
 
+### Changed
+
+- In development, `act` is React's in what it says and throws: in a test (`IS_REACT_ACT_ENVIRONMENT`), an update
+  outside of `act` warns that it "was not wrapped in act(...)", as does a promise that a render waits for settling
+  there; and an error that nothing catches in `act` is thrown by `act` (several as an `AggregateError`), in place of
+  telling `onUncaughtError` or reporting it. A test that expected the root to be told of such an error renders it
+  outside of `act`. Production builds are the same size.
+
 ## 0.3.0 - 2026-12-14
 
 ### Added

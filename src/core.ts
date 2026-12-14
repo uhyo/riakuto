@@ -11,7 +11,7 @@
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, StrictMode, Profiler, ErrorBoundary, VIEW_TRANSITION, CONTEXT, CONSUMER, MEMO, LAZY, RECOVERABLE } from './element.js'
 import { S, SINGLE, acquire, body, clear, createNode, hoist, isResource, report, single, toHead, updateProps } from './dom.js'
 import { DEV_, queueTask, setImmediateNative, setTimeoutNative } from './env.js'
-import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, updateInRender, warn } from './dev.js'
+import { checkKeys, checkNesting, checkProps, checkTransitionNames, componentStack, hookCalled, hookMade, hooksBegin, hooksEnd, memoCacheSize, noClassSupport, pingNotInAct, updateInRender, updateNotInAct, warn } from './dev.js'
 import type {
   ActionDispatch,
   AnyActionArg,
@@ -373,6 +373,11 @@ const attachPing = (thenable: any, root: Root, boundary: Fiber | null) => {
  * reported as the browser reports an uncaught error.
  */
 const tell = (root: Root | null, caught: any, e: any, info: ErrorInfo) => {
+  // Development: in `act`, as in React, it is thrown to the caller of `act` instead (`actErrors`).
+  if (DEV && process.env.NODE_ENV !== 'production' && !caught && inAct()) {
+    actThrown().push(e)
+    return
+  }
   const fn = root && (caught ? root.o.onCaughtError : root.o.onUncaughtError)
   fn ? fn(e, info) : caught ? console.error(e) : report(e)
 }
@@ -415,6 +420,7 @@ function handleThrow(e: any) {
     if (!(b.flags_ & F.Capture) && b.tag_ === (thenable ? T.Susp : T.Err)) break
   }
   if (thenable) {
+    if (DEV && process.env.NODE_ENV !== 'production') pingOutsideAct(e)
     attachPing(e, wipRoot!, b)
     // A render that keeps what is on screen (a transition) waits for the data, whatever else it finds.
     if (b ? waits(b) : !(rootLanes & L.Urgent)) delayed = true
@@ -846,6 +852,7 @@ function begin(f: Fiber): Fiber | null {
         const fb = props.fallback
         inst.r ||= () => {
           inst.p = null
+          if (DEV && process.env.NODE_ENV !== 'production' && !inAct()) updateNotInAct(inst.f)
           scheduleUpdate(inst.f, requestLane())
         }
         kids = typeof fb === 'function' ? fb(f.state_.error, inst.r, f.state_.info) : fb
@@ -1082,7 +1089,10 @@ const destroy = (i: { d: any }, f?: Fiber) => {
     try {
       d()
     } catch (e) {
-      f ? commitError(f, e) : report(e)
+      if (f) commitError(f, e)
+      // Development: in `act`, thrown to its caller as what nothing catches is (see `tell`).
+      else if (DEV && process.env.NODE_ENV !== 'production' && inAct()) actThrown().push(e)
+      else report(e)
     }
 }
 const runDestroy = (f: Fiber, t: number) => {
@@ -1511,6 +1521,7 @@ function dispatch(f: Fiber, q: Queue, action: any, lane?: number, revert?: numbe
     try {
       if (is(q.r(q.s, action), q.s)) return // same state: nothing to do
     } catch {}
+  if (DEV && process.env.NODE_ENV !== 'production' && !rendering && !inAct()) updateNotInAct(f)
   scheduleUpdate(f, u.l, q, u)
 }
 
@@ -1985,10 +1996,12 @@ export const makeRoot = (container: any, o: RootOptions = {}, h?: Hydration): Pu
   return {
     render(element: ReactNode) {
       root.el_ = element
+      if (DEV && process.env.NODE_ENV !== 'production' && !inAct()) updateNotInAct(null)
       scheduleUpdate(root.cur_, requestLane())
     },
     unmount() {
       root.el_ = null
+      if (DEV && process.env.NODE_ENV !== 'production' && !inAct()) updateNotInAct(null)
       scheduleUpdate(root.cur_, L.Sync)
       flush(true)
     },
@@ -2024,7 +2037,8 @@ export function withSync(fn?: () => any): any {
 /**
  * Test helper: runs `fn`, then renders everything that is scheduled and runs the effects, before it
  * returns. When `fn` is async, or when the result is awaited, it also waits until rendering that
- * was started later (by a promise or a timer of `fn`) has settled. In development, with
+ * was started later (by a promise or a timer of `fn`) has settled. In development, as React's, it throws what nothing
+ * caught while it ran (see `tell`), and an update outside of it warns in a test (`updateNotInAct` in dev.ts); with
  * riakuto/compat/renderers, it does for another renderer what React's does: see `actWithQueue`.
  */
 export function act<R>(fn: () => R | Promise<R>): Promise<R>
@@ -2042,6 +2056,8 @@ export function act(fn?: () => any): any {
       return v
     } finally {
       acting--
+      // Development: what nothing caught is thrown, as React's `act` throws it (see `tell`).
+      if (DEV && process.env.NODE_ENV !== 'production' && !acting) actErrors()
     }
   }
   try {
@@ -2053,6 +2069,7 @@ export function act(fn?: () => any): any {
   } finally {
     acting--
   }
+  if (DEV && process.env.NODE_ENV !== 'production' && !plainAct) actErrors()
   // As in React, nothing more happens unless the result is awaited.
   return { then: (res: any, rej: any) => (acting++, settle().then(res, rej)) }
 }
@@ -2081,7 +2098,7 @@ function actWithQueue(i: any, fn?: () => any): any {
   const own = !prev
   const end = () => {
     i.actQueue = prev
-    actErrors(i)
+    actErrors()
   }
   // Until the other renderer's work and riakuto's have settled.
   const settle = async (r: any) => {
@@ -2140,13 +2157,32 @@ function runActQueue(i: any, q: any[]): boolean {
   }
 }
 
-/** Development: throws what the other renderer's work threw in `act` (see `runActQueue`), as React's `act` does. */
-function actErrors(i: any) {
-  const e = i.thrownErrors
+/** Development: an `act` scope is open, riakuto's or one that another renderer's work runs in (see `actWithQueue`). */
+const inAct = () => acting || (S.i && S.i.actQueue)
+/**
+ * Development: what nothing caught in `act` (see `tell`), and what another renderer's work threw there. With
+ * riakuto/compat/renderers that renderer puts its errors in React's internals, so riakuto's go there too.
+ */
+const thrown: any[] = []
+const actThrown = (): any[] => (S.i ? S.i.thrownErrors : thrown)
+/** Development: throws what was put in `actThrown`, as React's `act` does: several as an AggregateError. */
+function actErrors() {
+  const e = actThrown()
   if (e.length) {
     const x = e.length > 1 && typeof AggregateError === 'function' ? new AggregateError(e.slice()) : e[0]
     e.length = 0
     throw x
+  }
+}
+/** Development: a promise that a render waits for settles outside of `act`, which React warns about in a test. */
+const watchedPings = new WeakSet<object>()
+const pingOutsideAct = (thenable: any) => {
+  if (!watchedPings.has(thenable)) {
+    watchedPings.add(thenable)
+    const w = () => {
+      if (!inAct()) pingNotInAct()
+    }
+    thenable.then(w, w)
   }
 }
 
