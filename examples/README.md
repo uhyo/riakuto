@@ -11,13 +11,20 @@ Applications that run on riakuto in place of React. Each one is a small, complet
 Every Server Components example shows the same page: a Server Component, a Client Component with state, a part
 that streams in with `<Suspense>`, a Server Action, and `useActionState`. Both forms also work without JavaScript.
 
-The examples use riakuto from this repository, not from npm, so build it first:
+Each example uses riakuto from npm and runs on its own:
 
 ```sh
-npm ci && npm run build   # at the root of the repository
 cd examples/vite-rsc
 npm install
 npm run dev
+```
+
+To try a change to riakuto in an example, pack the repository and install the package in its place:
+
+```sh
+npm ci && npm pack --pack-destination examples   # at the root of the repository
+cd examples/vite-rsc
+npm install --no-save ../riakuto-*.tgz
 ```
 
 CI builds each example, starts it, and tries it in Chromium with [`e2e.mjs`](e2e.mjs), with JavaScript and without:
