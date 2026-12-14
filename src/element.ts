@@ -161,9 +161,10 @@ const readLazy = (t: any) => {
     (e: any) => { t._s = 2; t._r = e },
   ))
 }
-// `_i` is what the reconciler calls with it, so that a bundle without `lazy` has no code to load one.
+// React's shape, which Flight also makes (as a component, or as a child that is still to come): the
+// reconciler calls `_init` with `_payload`, so that a bundle without `lazy` has no code to load one.
 export const lazy = <T extends JSXElementConstructor<any>>(load: () => Promise<{ default: T }>): LazyExoticComponent<T> =>
-  (<any>{ $$typeof: LAZY, _l: load, _i: readLazy })
+  (<any>{ $$typeof: LAZY, _payload: { _l: load }, _init: readLazy })
 
 // Children: keys are assigned the way React does it, so that what a component maps over keeps its
 // identity. A child at index 2 of an array at index 1 is `.1:2`, an explicit key `k` is `.$k`,
@@ -173,6 +174,8 @@ const keyOf = (c: any, i: number): string =>
   c && typeof c === 'object' && c.key != null ? '$' + ('' + c.key).replace(/[=:]/g, (m) => (m === '=' ? '=0' : '=2')) : i.toString(36)
 
 function walk(c: any, out: any[], prefix: string, name: string, fn: (child: any) => any) {
+  // A lazy child (of Flight) is what it resolves to, as in React.
+  while (c && c.$$typeof === LAZY) c = c._init(c._payload)
   if (c == null || typeof c === 'boolean') c = null
   else if (typeof c === 'object' && c.$$typeof !== ELEMENT && c.$$typeof !== PORTAL) {
     if (!c[Symbol.iterator]) throw Error('Objects are not valid as a child')

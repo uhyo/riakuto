@@ -7,13 +7,15 @@ sends scripts.
 - **`react-dom/server`** has `renderToString`, `renderToStaticMarkup`, `renderToReadableStream`,
   `renderToPipeableStream`, `resume`, `resumeToPipeableStream` and `version`. `renderToPipeableStream` loads no
   module of Node, so one alias serves every runtime (React has a different build of `react-dom/server` for each).
-  The options `progressiveChunkSize`, `onPostpone` and `formState` are ignored.
+  The options `progressiveChunkSize` and `onPostpone` are ignored.
 - **`react-dom/static`** has `prerender`, `resumeAndPrerender`, `prerenderToNodeStream`,
   `resumeAndPrerenderToNodeStream` and `version`. The last two take `stream` from Node itself when they are called,
   so they need Node 20.16 or later, and the alias can still be bundled for any runtime.
-- **A form submitted before hydration is lost.** A `<form action={fn}>` is written with the address that React
-  writes, which only throws, so that the browser does not send the form anywhere. React also sends a script that
-  keeps such a submit and runs the action after hydrating; riakuto sends no script.
+- **A form submitted before hydration is lost**, when its action is a function of the client. A
+  `<form action={fn}>` is written with the address that React writes, which only throws, so that the browser does not
+  send the form anywhere. React also sends a script that keeps such a submit and runs the action after hydrating;
+  riakuto sends no script. A form whose action is a Server Action is written as in React, and the browser sends it to
+  the server: see [Server Components](server-components.md#setting-up).
 
 ## Streaming
 

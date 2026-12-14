@@ -162,6 +162,18 @@ describe('useActionState and forms', () => {
     expect(c.textContent).toBe('10 idle')
   })
 
+  it('keeps an initial state that is a function as it is', async () => {
+    const initial = () => 'called'
+    let seen: unknown
+    function App() {
+      const [state] = useActionState(async (s: any) => s, initial)
+      seen = state
+      return null
+    }
+    await mount(<App />)
+    expect(seen).toBe(initial)
+  })
+
   it('runs a form action with the form data, reports status and resets the form', async () => {
     const d = deferred()
     const seen: unknown[] = []

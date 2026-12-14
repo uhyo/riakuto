@@ -37,6 +37,8 @@ export const S: {
   fl?: () => void
   fa?: (e: any) => void
   fs?: (form: any, data: FormData, action: any, result: any) => void
+  /** Set by server.ts: `useActionState` on the server. */
+  as?: (action: any, initial: any, permalink: any, f: any, h: any) => any
   /** Set by server.ts: the error that `use(browser(reason))` throws on the server. */
   rc?: (x: any) => Error
   /** Set by fragment.ts: the instance that the `ref` of a <Fragment> is given, and what changes in it. */

@@ -20,7 +20,7 @@ import { componentStack } from './dev.js'
 // `<?start name="B:0">fallback<?end>`, and its content follows later in the same response as
 // `<template for="B:0"><!--$-->content<!--/$--></template>`. The HTML parser of the browser puts
 // that in place of the fallback (Declarative Partial Updates), so no script is involved.
-import type { ErrorInfo, ReactNode } from './types.js'
+import type { ErrorInfo, ReactFormState, ReactNode } from './types.js'
 
 /** This module's own copy of the flag: see env.ts. */
 const DEV = DEV_
@@ -121,6 +121,10 @@ interface Request {
   hd?: { l: string[]; n: number } | null
   /** The keys of what went into the headers. */
   hk: string[]
+  /** See `forms`. */
+  fm: [string, number]
+  /** The `formState` option. */
+  fs?: ReactFormState | null
 }
 /** A boundary that was sent as its fallback, and waits for its content: where it is in the tree, and its number. */
 type Postponed = [id: string, z: number, n: number, s?: Skeleton | null]
@@ -134,6 +138,16 @@ const kindOf = (c: any): string =>
   c && c.$$typeof === ELEMENT ? (typeof c.type === 'string' ? c.type : c.type?.displayName || c.type?.name || '?') + '#' + c.key : c && typeof c.then === 'function' ? 'then' : typeof c
 /** The stream that is rendering now. */
 let req: Request | null = null
+/**
+ * Which stream what runs now is for, as React keeps track of it: an `AsyncLocalStorage`, where
+ * the runtime has one, that each task of a stream runs in. What a task starts, such as the reading
+ * of a payload of Server Components, is then known to be that stream's when it goes on later.
+ */
+let als: any
+try {
+  const G: any = globalThis
+  als = new (G.AsyncLocalStorage || G.process.getBuiltinModule('node:async_hooks').AsyncLocalStorage)()
+} catch {}
 
 // What is rendered anywhere and written into the <head>: see dom.ts. It is collected while the
 // rest is rendered, and written where the `<head>` starts, or in front of everything when there
@@ -193,8 +207,25 @@ const SCRIPT_ORDER = ['crossOrigin', 'integrity', 'fetchPriority', 'nonce']
  * A resource that is rendered, or with `api`, that `preload` and the like ask for. `img`: the
  * preload of an image that is rendered, which has a high priority when it is one of the first ten.
  */
-const collect = (S.rs = (type: string, props: any, api?: any, img?: any) => {
+const collect = (S.rs = (type: string, props: any, api?: any, img?: any): boolean => {
   const c = head
+  if (!c && api) {
+    // Asked for while nothing renders: by the payload of Server Components that a stream renders,
+    // as it arrives. It is the stream's that started to read it; where that is not known, it is
+    // left out, as in React.
+    const r = als && als.getStore()
+    if (r) {
+      const saved = req
+      req = r
+      head = r.c
+      try {
+        return collect(type, props, api)
+      } finally {
+        req = saved
+        head = null
+      }
+    }
+  }
   const key = resourceKey(type, props)
   if (!c || c.k.has(key)) return !!c
   c.k.add(key)
@@ -419,6 +450,59 @@ const preloadImage = ({ src, srcSet, sizes, loading, crossOrigin: x, integrity, 
   }
 }
 
+/** Where the hidden inputs of the actions of forms get their names from: a prefix, and how many there have been. */
+let forms: [string, number] = ['', 0]
+
+/** What the hook of a `useActionState` has, on the server: whether `formState` is for it. */
+const MATCH = {}
+const NOT = {}
+S.as = (action, initial, permalink, f, h) => {
+  // Which one it is of the component: its key, if it has no permalink, says so.
+  let n = 0
+  for (let x = f.state_; x !== h; x = x.n) if (x.s === MATCH || x.s === NOT) n++
+  h.s = NOT
+  const fs = req && req.fs
+  let state = initial
+  let key: string | undefined
+  const keyOf = () => (key ||= permalink !== undefined ? 'p' + permalink : 'k' + f.node_ + '_' + (f.index_ || 0) + '_' + n)
+  // As in React: the state that a Server Action gave back is for this one when it is the same
+  // action, and the same place in the tree or the same permalink.
+  if (typeof action.$$FORM_ACTION === 'function' && fs && typeof action.$$IS_SIGNATURE_EQUAL === 'function' && action.$$IS_SIGNATURE_EQUAL(fs[2], fs[3]) && fs[1] === keyOf()) {
+    h.s = MATCH
+    state = fs[0]
+  }
+  const bound = action.bind(null, state)
+  const run: any = (payload: any) => {
+    bound(payload)
+  }
+  // The browser sends it with the key, and to the permalink.
+  if (typeof action.$$FORM_ACTION === 'function' && typeof bound.$$FORM_ACTION === 'function')
+    run.$$FORM_ACTION = (prefix: string) => {
+      const m = bound.$$FORM_ACTION(prefix)
+      if (permalink !== undefined) m.action = permalink + ''
+      if (m.data) m.data.append('$ACTION_KEY', keyOf())
+      return m
+    }
+  return [state, run, false]
+}
+const hiddenInput = (name: string, value?: string) => '<input type="hidden"' + attr('name', name, false, false) + attr('value', value, false, false) + '/>'
+
+/** How the browser sends a Server Action by itself, as `$$FORM_ACTION` says, or nothing when that fails: then the client does. */
+function fields(fn: any): any {
+  if (typeof fn.$$FORM_ACTION === 'function')
+    try {
+      const f = fn.$$FORM_ACTION(forms[0] + forms[1]++)
+      if (f && f.data)
+        f.data.forEach((v: any) => {
+          if (typeof v !== 'string') throw Error('File/Blob fields are not yet supported in progressive forms. Will fallback to client hydration.')
+        })
+      return f
+    } catch (e: any) {
+      if (e && typeof e.then === 'function') throw e
+      if (DEV && process.env.NODE_ENV !== 'production') console.error('Failed to serialize an action for progressive enhancement:\n%s', e)
+    }
+}
+
 /** The text that is the value of an option without a `value`. */
 const textOf = (c: any): string => (isArray(c) ? c.map(textOf).join('') : c == null || typeof c === 'boolean' || typeof c === 'object' ? '' : '' + c)
 
@@ -450,11 +534,21 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
   // browser must not send it anywhere, so it gets what React writes: an address that only throws.
   // What says how to send it is left out, as in React.
   const action = type === 'form' ? 'action' : input || type === 'button' ? 'formAction' : ''
+  const form = type === 'form'
   const acts = action && typeof props[action] === 'function'
+  // A Server Action says what the browser sends instead (`$$FORM_ACTION`): where, and the fields
+  // that the hidden inputs carry. Then the form works before the client has taken it over.
+  const sa = acts && fields(props[action])
   for (const k in props)
-    if (!(control && k === 'value') && !(input && k === 'checked') && !(option && k === 'selected') && !(acts && (type === 'form' ? FORM_HOW : SUBMIT_HOW).test(k)))
+    if (!(control && k === 'value') && !(input && k === 'checked') && !(option && k === 'selected') && !(acts && (form ? FORM_HOW : SUBMIT_HOW).test(k)))
       html += attr(k, custom ? props[k] : urlValue(type, k, props[k]), svg, custom)
-  if (acts) html += attr(action, "javascript:throw new Error('React form unexpectedly submitted.')", false, false)
+  if (sa) {
+    if (!form) html += attr('name', sa.name, false, false)
+    html += attr(action, urlValue(type, action, sa.action || ''), false, false)
+    for (const k of ['encType', 'method', 'target']) html += attr(form ? k : 'form' + k[0].toUpperCase() + k.slice(1), sa[k], false, false)
+  }
+  else if (acts) html += attr(action, "javascript:throw new Error('React form unexpectedly submitted.')", false, false)
+  const hidden = sa ? (form && sa.name == null ? '' : (form ? hiddenInput(sa.name) : '') + (sa.data ? [...sa.data].map(([k, v]) => hiddenInput(k, v)).join('') : '')) : ''
   if (type === 'img' && !h.pic) preloadImage(props)
   if (input) {
     if (props.checked ?? props.defaultChecked) html += ' checked=""'
@@ -468,10 +562,10 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
   o.t = false
   if (VOID.test(type)) {
     if (inner || kids != null) throw Error(`<${type}> is a void element: it cannot have children`)
-    o.h += html + '/>'
+    o.h += html + '/>' + hidden
     return
   }
-  o.h += html + '>'
+  o.h += html + '>' + hidden
   // What is collected for the head is written here, once it is all known. As in React, an `<html>`
   // that turns out to have no `<head>` gets one, right at its start (`n`).
   if (head && !head.o) type === 'head' ? hole(o, (head.o = out(o.b))) : type === 'html' && hole(o, (head.n = out(o.b)))
@@ -712,6 +806,7 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
     if (c !== '') text(o, '' + c, h.raw)
   } else if (t === 'object' && c) {
     if (c.$$typeof === ELEMENT) {
+      const el = c
       const { type, props } = c
       const up = trail
       if (DEV && process.env.NODE_ENV !== 'production') trail = { tag_: +(typeof type === 'string'), type_: type, parent_: up }
@@ -720,7 +815,16 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
         if (c && isResource(type, props)) collect(type, props)
         else if (c && hoistable(type, props)) {
           if (!fallbacks) host(props.charSet != null || props.name === 'viewport' ? c.f : c.e, type, props, parent, h, id, z)
-        } else host(o, type, props, parent, h, id, z)
+        } else {
+          const n = o.h.length
+          try {
+            host(o, type, props, parent, h, id, z)
+          } catch (e) {
+            // The fields of a Server Action may not be ready (`$$FORM_ACTION` suspends), which is
+            // before anything of the element is written.
+            if (o.h.length !== n || !defer(o, el, parent, h, id, z, e)) throw e
+          }
+        }
       }
       else if (type === Suspense) suspense(o, props, parent, h, id, z)
       else if (type === Activity) {
@@ -740,14 +844,19 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
         } catch (e) {
           if (!defer(o, c, parent, h, id, z, e)) throw e
         }
-        if (r) list(o, r[0], r[1], h, id, z)
+        if (r) {
+          // With `formState`, a comment for each `useActionState` of the component, for the client
+          // to find the one that the state is for.
+          if (req && req.fs) for (let x = r[2].state_; x; x = x.n) if (x.s === MATCH || x.s === NOT) (o.h += x.s === MATCH ? '<!--F!-->' : '<!--F-->'), (o.t = false)
+          list(o, r[0], r[1], h, id, z)
+        }
       }
       trail = up
     } else if (c.$$typeof === PORTAL) throw Error('Portals cannot be rendered on the server')
-    else if (typeof c.then === 'function') {
+    else if (typeof c.then === 'function' || c._init) {
       let v
       try {
-        v = readThenable(c)
+        v = c._init ? c._init(c._payload) : readThenable(c)
       } catch (e) {
         if (defer(o, c, parent, h, id, z, e)) return
         throw e
@@ -797,10 +906,12 @@ function sync(children: ReactNode, options: RenderToStringOptions | undefined, i
   const savedTrail = trail
   const savedHead = head
   const c = (head = newHead())
+  const savedForms = forms
   const id = ids(options && options.identifierPrefix)
   req = null
   plain = isPlain
   trail = null
+  forms = [(options && options.identifierPrefix) || '', 0]
   try {
     serverScope(() => list(o, children, null, ROOT, id, 0))
   } catch (e: any) {
@@ -812,6 +923,7 @@ function sync(children: ReactNode, options: RenderToStringOptions | undefined, i
     plain = savedPlain
     trail = savedTrail
     head = savedHead
+    forms = savedForms
   }
   return placeHead(c, null) + html(null!, o)
 }
@@ -856,6 +968,12 @@ export interface RenderToReadableStreamOptions {
   onHeaders?: (headers: Headers) => void
   /** How long the `Link` header may get. 2000 when left out. */
   maxHeadersLength?: number
+  /**
+   * What a Server Action that the browser sent by itself gave back (`decodeFormState` of the
+   * server of Server Components): the `useActionState` that it is for starts with its state. The
+   * same has to be given to `hydrateRoot`.
+   */
+  formState?: ReactFormState | null
 }
 
 export interface BootstrapScript {
@@ -970,7 +1088,7 @@ export function renderToReadableStream(children: ReactNode, options: RenderToRea
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre?: false, rp?: PostponedState): Promise<RiakutoReadableStream>
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre: true, rp?: PostponedState): Promise<PrerenderResult>
 function start(children: ReactNode, options: RenderToReadableStreamOptions, pre = false, rp?: PostponedState): Promise<any> {
-  const { identifierPrefix = '', signal, onError = () => {}, onBrowserBailout = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce: n, importMap, namespaceURI = '', onHeaders, maxHeadersLength: m } = options
+  const { identifierPrefix = '', signal, onError = () => {}, onBrowserBailout = () => {}, bootstrapScriptContent, bootstrapScripts = [], bootstrapModules = [], nonce: n, importMap, namespaceURI = '', onHeaders, maxHeadersLength: m, formState } = options
   if (DEV && process.env.NODE_ENV !== 'production' && onHeaders && typeof m === 'number' && m <= 0)
     console.error(
       `React expected a positive non-zero \`maxHeadersLength\` option but found ${m || 'zero'} instead. When using the \`onHeaders\` option you may supply an optional \`maxHeadersLength\` option as well however, when setting this value to zero or less no headers will be captured.`,
@@ -1016,11 +1134,15 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     const savedPlain = plain
     const savedHead = head
     req = r
+    forms = r.fm
     head = replayed(r, task.o) ? r.x! : r.c
     plain = false
     trail = task.t
     try {
-      serverScope(() => task.f(task.o, task.c, task.parent, task.h, task.id, task.z))
+      serverScope(() => {
+        const f = () => task.f(task.o, task.c, task.parent, task.h, task.id, task.z)
+        als ? als.run(r, f) : f()
+      })
     } finally {
       req = saved
       plain = savedPlain
@@ -1137,6 +1259,8 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     st: n && typeof n === 'object' ? n.style : undefined,
     hd: onHeaders && { l: ['', '', ''], n: 2 + (typeof m === 'number' ? m : 2000) },
     hk: [],
+    fm: [identifierPrefix, 0],
+    fs: formState,
     fail(b, e, info) {
       b.s = 2
       b.g = isBailout(e) ? (onBrowserBailout(e, info), '') : digest(onError(e, info))

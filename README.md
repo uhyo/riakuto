@@ -7,14 +7,14 @@ concurrent rendering, from a package that a bundler cuts down to what the applic
 
 | min+gzip | React 19.3 | riakuto |
 | --- | --- | --- |
-| Everything included (every export of `react`, `react-dom` and `react-dom/client`) | 67.6 KiB | **21.5 KiB** |
-| With tree shaking: minimal application (counter: only `createRoot`, `useState` and the JSX runtime) | 67.6 KiB | **11.1 KiB** |
+| Everything included (every export of `react`, `react-dom` and `react-dom/client`) | 67.6 KiB | **21.9 KiB** |
+| With tree shaking: minimal application (counter: only `createRoot`, `useState` and the JSX runtime) | 67.6 KiB | **11.2 KiB** |
 
 - **Tree-shakeable.** riakuto is ES modules split by feature, so what an application doesn't use stays out of its
   bundle.
 - **React's behaviour.** Transitions, Suspense, actions, `<Activity>`, `<ViewTransition>`, streaming server
-  rendering, prerendering and hydration do what they do in React. Where riakuto differs, it is on purpose, and
-  listed.
+  rendering, prerendering, hydration and Server Components do what they do in React. Where riakuto differs, it is on
+  purpose, and listed.
 - **Drop-in.** Alias `react` and `react-dom` to `riakuto/compat`, and the application and its libraries run on it.
 
 ## Documentation
@@ -26,6 +26,7 @@ The documentation is at [uhyo.github.io/riakuto](https://uhyo.github.io/riakuto/
 - [Bundle size and tree shaking](docs/bundle-size.md)
 - [Differences from React](docs/differences.md)
 - [Server rendering](docs/server-rendering.md)
+- [Server Components](docs/server-components.md)
 - [The core API](docs/core-api.md)
 - [Development](docs/contributing.md)
 
