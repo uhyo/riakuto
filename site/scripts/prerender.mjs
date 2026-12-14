@@ -64,12 +64,14 @@ for (const page of pages) {
   }))
 }
 
+const entryFailed = `document.querySelector('.playground-console')?.insertAdjacentHTML('beforeend', '<li class="error">The playground could not start, because its script could not be loaded. Reload the page to try again.</li>')`
 await write('playground/', documentOf({
   path: 'playground/',
   title: 'Playground · riakuto',
   description: 'Write riakuto code and run it in the browser.',
   body: renderPlayground(nav, base, packagePath),
-  head: `<script type="module" src="${base}${playgroundEntry.file}"></script>\n`,
+  // If the script of the page (or a module it imports) cannot be fetched, the console of the playground says so.
+  head: `<script type="module" src="${base}${playgroundEntry.file}" onerror="${escape(entryFailed)}"></script>\n`,
 }))
 
 // The package as it is published: only its JavaScript, which browsers load as it is.

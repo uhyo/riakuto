@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'riakuto'
+import { useEffect, useRef, useState } from 'riakuto'
 import { examples } from './examples.ts'
 import { jsxImportSourceOf, previewDocument } from './preview.ts'
 
@@ -34,6 +34,9 @@ export function Playground({ packageUrl }: Props) {
   const [doc, setDoc] = useState<string | null>(null)
   const [lines, setLines] = useState<Line[]>([])
   const [runs, setRuns] = useState(0)
+  // Run again: the program in the editor is compiled again, so that an error in it is not hidden by the last one that ran.
+  const [requests, setRequests] = useState(0)
+  const requestsSeen = useRef(0)
 
   // The address can hold a program: taken after hydration, since the server rendered the first example.
   useEffect(() => {
@@ -47,9 +50,11 @@ export function Playground({ packageUrl }: Props) {
     }
   }, [])
 
-  // Compiles the program a moment after the last edit, and runs it.
+  // Compiles the program a moment after the last edit, or at once on Run again, and runs it.
   useEffect(() => {
     let current = true
+    const now = requests !== requestsSeen.current
+    requestsSeen.current = requests
     const timer = setTimeout(() => {
       compile(code).then(
         (js) => {
@@ -63,12 +68,12 @@ export function Playground({ packageUrl }: Props) {
           if (current) setLines([{ level: 'error', text: error.message }])
         },
       )
-    }, 400)
+    }, now ? 0 : 400)
     return () => {
       current = false
       clearTimeout(timer)
     }
-  }, [code, packageUrl])
+  }, [code, packageUrl, requests])
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -102,10 +107,7 @@ export function Playground({ packageUrl }: Props) {
             ))}
           </select>
         </label>
-        <button type="button" onClick={() => {
-            setLines([])
-            setRuns((n) => n + 1)
-          }}>
+        <button type="button" onClick={() => setRequests((n) => n + 1)}>
           Run again
         </button>
       </div>
