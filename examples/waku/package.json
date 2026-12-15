@@ -11,7 +11,7 @@
     "react": "~19.3.1",
     "react-dom": "~19.3.1",
     "react-server-dom-webpack": "~19.3.1",
-    "riakuto": "^0.3.0",
+    "riakuto": "^0.4.0",
     "waku": "1.0.0-rc.6"
   }
 }
