@@ -1,6 +1,6 @@
 // Measure the package after its build, including private field shortening. Each entry is
 // bundled independently so we also catch code retained by a small set of named imports.
-import { bundle, client, compatAll, counter, reactAll, reactCounter } from './bundles.mjs'
+import { budgeted, bundle, counter, reactAll, reactCounter } from './bundles.mjs'
 
 const check = process.argv.includes('--check')
 const kb = (n) => (n / 1024).toFixed(2) + ' KiB'
@@ -21,34 +21,12 @@ async function measure(name, budget, contents) {
   return output.exports
 }
 
-// Gzip budgets in bytes. Raise one deliberately, in the same change that needs it.
-const core = await measure('riakuto', 20260, "export * from './dist/index'")
-// Use real named exports so a regression in tree shaking will show up here.
-const names = core.filter((n) => !['hydrateRoot', 'ViewTransition', 'addTransitionType'].includes(n))
-await measure('riakuto, no hydrateRoot or ViewTransition', 16470, `export { ${names.join(', ')} } from './dist/index'`)
-// The ceiling for this one is a third of React's react + react-dom (all) below (67.61 KiB / 3 = 22.54 KiB): never raise it past that.
-await measure('riakuto/compat (all)', 22450, compatAll)
-// What an application whose libraries bring a renderer of their own (React Three Fiber) aliases instead: `react` to
-// riakuto/compat/renderers, and `its-fine`. riakuto/compat (all) above has none of it.
-await measure('riakuto/compat/renderers + its-fine (all)', 24450, `
-  export * as react from './dist/compat/renderers'
-  export * as reactDom from './dist/compat/dom'
-  export * as reactDomClient from './dist/compat/client'
-  export * as jsxRuntime from './dist/compat/jsx-runtime'
-  export * as itsFine from './dist/compat/its-fine'
-`)
-await measure('Counter', 11180, client(false))
-await measure('Counter (compat)', 11500, client(true))
-await measure('Counter (compat, external classes)', 12960, `import 'riakuto/compat/external-classes'; ${client(true)}`)
-
-// A looser guard against accidentally pulling the client renderer into server builds.
-await measure('Counter (compat SSR)', 9550, `
-  import { useState } from './dist/compat/index'
-  import { jsx } from './dist/compat/jsx-runtime'
-  import { renderToString } from './dist/compat/server'
-  ${counter}
-  export const render = () => renderToString(jsx(Counter, {}))
-`)
+// The bundles that have a gzip budget (scripts/bundles.mjs).
+let names = []
+for (const [name, budget, program] of budgeted) {
+  const exports = await measure(name, budget, typeof program === 'function' ? program(names) : program)
+  if (name === 'riakuto') names = exports
+}
 
 // For comparison, with no budget: React itself, and what each feature adds to the compat counter. docs/bundle-size.md
 // quotes these ("Bundle size and tree shaking"); update them there when they move. The site measures its chart itself.

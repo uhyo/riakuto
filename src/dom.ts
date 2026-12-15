@@ -417,10 +417,9 @@ function proxyCapture(this: any, e: Event) {
 // mouse enter and leave.) React listens for them only on the elements that fire them natively
 // (<video>, <dialog>, ...); riakuto passes them on from any element, which is the same for the
 // events that a browser fires, and simpler.
-const MEDIA =
-  'abort|canplay(through)?|durationchange|emptied|encrypted|ended|error|loaded(meta)?data|loadstart|pause|play(ing)?|progress|ratechange|resize|seek(ed|ing)|stalled|suspend|timeupdate|volumechange|waiting'
 /** Such an event's name. */
-export const PASSED = /* @__PURE__ */ RegExp(`^(invalid|(before)?toggle|cancel|close|load|${MEDIA})$`)
+export const PASSED =
+  /^(invalid|(before)?toggle|cancel|close|load|abort|canplay(through)?|durationchange|emptied|encrypted|ended|error|loaded(meta)?data|loadstart|pause|play(ing)?|progress|ratechange|resize|seek(ed|ing)|stalled|suspend|timeupdate|volumechange|waiting)$/
 /**
  * An element with a handler for such an event sees it on its way down to the target, and leaves
  * `pass` on the target, which runs after the target's own handlers. `e._rl`: it is passed on.

@@ -25,15 +25,15 @@ tests of React Three Fiber against the latest versions of both.
 
 An application that uses React Three Fiber pays more than for riakuto alone, in two ways:
 
-- **What riakuto adds for it.** Everything in `riakuto/compat/renderers` and `riakuto/compat/its-fine` is 23.8 KiB
-  (min+gzip), against 21.9 KiB for everything in `riakuto/compat`: about 1.9 KiB more, for React's internals and the
+- **What riakuto adds for it.** Everything in `riakuto/compat/renderers` and `riakuto/compat/its-fine` is 23.2 KiB
+  (min+gzip), against 21.4 KiB for everything in `riakuto/compat`: about 1.9 KiB more, for React's internals and the
   hooks that serve the other renderer's components. CI checks this size against a budget, as it does the others.
 - **The renderer that React Three Fiber brings.** Its own copy of react-reconciler is in the bundle on React too, so
   riakuto does not save it: the page has riakuto for its DOM and React's reconciler for the scene. (On React, the page
   has react-dom for its DOM and the same reconciler for the scene.)
 
 Most of such a page is three.js and React Three Fiber. A page with one `<Canvas>` and a box that changes color when
-it is clicked is 312.3 KiB (min+gzip) on React and 266.4 KiB on riakuto, with React Three Fiber 9.8.2 and three.js
+it is clicked is 312.3 KiB (min+gzip) on React and 266.1 KiB on riakuto, with React Three Fiber 9.8.2 and three.js
 0.187.0 (measured with esbuild, as the other sizes are; CI does not check these two).
 
 ## Differences from React

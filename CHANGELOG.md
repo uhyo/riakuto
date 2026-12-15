@@ -31,6 +31,11 @@ minor version may change the API.
   than a timer: a timer that its callback sets to run at once (`setTimeout(fn)`) runs after it, outside of `act`, as on
   React. A test that relied on `act` waiting for such a timer awaits it inside `act`, as on React. Applications are the
   same size; everything in `riakuto/compat` is about 20 bytes (gzip) more.
+- The published files are smaller in a bundle, with the same code in them: the build chooses the letters of the
+  private fields, the order of the declarations in a module, of the methods of a class and of the alternatives of a
+  regular expression that compress best, and writes a module's functions as arrow functions. Everything in
+  `riakuto/compat` is about 560 bytes (gzip) less (21.4 KiB, from 21.9), and a minimal application about 390 less
+  (10.8 KiB, from 11.2). Nothing behaves differently.
 
 ## 0.3.0 - 2026-12-14
 

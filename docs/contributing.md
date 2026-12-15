@@ -58,11 +58,33 @@ Development code is behind `DEV && process.env.NODE_ENV !== 'production'`, with 
 each module makes for itself (`const DEV = DEV_`, see `src/env.ts`): a bundler removes all of such a guard only
 when the flag is a variable of the module that has the guard.
 
-The package build uses `scripts/mangle.mjs` to shorten private fields marked with a trailing underscore:
-those of a fiber, of a root, and of the `Hydration` interface. Each kind of object has its own short names,
-which are checked not to collide within the kind. Keep the mapping consistent across all modules that read
-them. Public properties and application code are outside this transformation. `npm run test:dist` runs the
-compat suites on the built package, so a field that the mapping misses or makes collide shows up there.
+After tsc, the package build runs `scripts/mangle.mjs`, which does to `dist/` what a bundler cannot do for an
+application that imports it. All of it is for the size of a bundle after gzip:
+
+- It shortens the private fields marked with a trailing underscore: those of a fiber, of a root, and of the
+  `Hydration` interface. Each kind of object has its own short names, which are checked not to collide within the
+  kind. Keep the mapping consistent across all modules that read them. Public properties and application code are
+  outside this transformation.
+- It gives a letter to each name of what `S` (`src/dom.ts`) has, which no module outside of the package can name.
+- It writes the functions that a module declares as arrow functions (`const f = () => {}`), unless the function could
+  tell: one with `this` or `arguments`, a generator, or one that is used with `new`.
+- It puts in another order what may be in any order (`scripts/order.mjs`): the top-level declarations of a module that
+  do nothing when the module is evaluated, the alternatives of a regular expression that is only ever tested, the
+  methods of a class, and the members of an object that only has private fields. gzip writes what it has seen before
+  as a reference to it, and a near reference costs less than a far one, so the same code is smaller in one order than
+  in another.
+
+Which letter a field has and which order a module has is in `scripts/order.json`. Nobody writes that file:
+`npm run order` (`scripts/order-search.mjs`) looks for the letters and the orders that make the bundles with a budget
+smallest, and writes it. The file is a wish, not a description. A field that it does not have gets a letter that is
+free, a declaration that it does not have stays near its place, an order is only given to what still has the same
+parts, and a statement is never put before something that it needs. So a change to `src/` needs no change to it, and
+`test/build.test.tsx` checks that no wish, whatever it says, changes what a module does. But the best order for a
+module moves when its code does: after a change that leaves a budget a few bytes short, run `npm run order` and commit
+the file with the change. It goes on from the file as it is, for 6 minutes (`-- --minutes 30` gives it longer).
+
+`npm run test:dist` runs the compat suites on the built package, so a field that the mapping misses or makes collide,
+or an order that should not have been possible, shows up there.
 
 `dist/` is plain ES modules that Node loads as they are, with no bundler. For that, relative imports in `src/`
 name the file they import with a `.js` extension (`from './core.js'`), which TypeScript and Vite resolve to the
