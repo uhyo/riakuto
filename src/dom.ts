@@ -37,6 +37,8 @@ export const S: {
   fl?: () => void
   fa?: (e: any) => void
   fs?: (form: any, data: FormData, action: any, result: any) => void
+  /** Set by form.ts: a submit that `onSubmit` prevented, in whose event a transition was started (see `submit` in core.ts), with the async actions that run, as one thenable. */
+  fp?: (form: any, by: any, action: any, running: any) => void
   /** Set by server.ts: `useActionState` on the server. */
   as?: (action: any, initial: any, permalink: any, f: any, h: any) => any
   /** Set by server.ts: the error that `use(browser(reason))` throws on the server. */
@@ -289,6 +291,7 @@ function control(n: any, o: any, p: any, mount: boolean) {
     else if (p.defaultChecked != null) n.defaultChecked = !!p.defaultChecked
   }
   if (v != null || c != null) watch(n.ownerDocument)
+  track(n)
 }
 
 /** Selects the options of these values; `d`: they are also the default, which a form reset goes back to. */
@@ -322,6 +325,7 @@ export function hydrateProps(node: any, props: any) {
   if (node.localName === 'input') node.checked = node.checked
   else if (node.localName === 'textarea' && node.textContent) node.value = node.value
   if (props.value != null || props.checked != null) watch(node.ownerDocument)
+  track(node)
 }
 
 // As in React, a boolean is no value, and 0 needs no unit: `0px` is not valid for every property.
@@ -338,8 +342,15 @@ const sync = (n: any) => {
   if (p) {
     if (p.value != null) setValue(n, toValue(p.value))
     if (p.checked != null) n.checked = !!p.checked
+    track(n)
   }
 }
+/**
+ * What a control holds, as React tracks it (`_y`): its checked state or its value, as it was when it
+ * was last set here or seen by an `onChange`. Tells whether it holds something else now; a file
+ * input always does, as in React, which does not track it.
+ */
+const track = (n: any) => n.type === 'file' || n._y !== (n._y = /^(checkbox|radio)$/.test(n.type) ? n.checked : n.value)
 const restore = (e: Event) => {
   const n: any = e.composedPath()[0] // the control itself, also inside a shadow tree
   queueTask(() => {
@@ -395,7 +406,8 @@ export const fire = (node: any, e: any, id: string, k: string) => {
     // As in React, a disabled control gets none of the mouse events that a browser does not send it either.
     if (!(node._p?.disabled && /^(input|select|textarea|button)$/.test(node.localName) && /^(click|dblclick|mouse(down|move|up|enter))$/.test(e.type))) {
       if (l[id]) l[id](e)
-      if (l[id + '@']) l[id + '@'](e)
+      // onChange (see `setProp`) runs, as in React, only when the value of the control is not the one it had.
+      if (l[id + '@'] && (e.type !== 'input' || (e._z ??= track(e.composedPath()[0])))) l[id + '@'](e)
     }
   } finally {
     delete e._t

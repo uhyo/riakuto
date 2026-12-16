@@ -9,6 +9,7 @@ import {
   createPortal,
   hydrateRoot,
   lazy,
+  memo,
   use,
   useEffect,
   useId,
@@ -316,10 +317,11 @@ describe('a boundary that suspends when it is hydrated', () => {
 
   it('stays as the server sent it while what is around it is rendered again', async () => {
     const { gate, Item } = setup()
+    const Same = memo(Item)
     const App = ({ server, n, extra }: { server?: boolean; n: number; extra?: boolean }) => (
       <div>
         {extra && <u>extra</u>}
-        <Item server={server} n={n} />
+        <Same server={server} n={1} />
         <p>{n}</p>
       </div>
     )
@@ -327,24 +329,60 @@ describe('a boundary that suspends when it is hydrated', () => {
     const b = c.querySelector('b')
     const { render } = await hydrateIn(c, <App n={1} />)
     await render(<App n={2} extra />)
-    // New props do not reach it yet, and what is new goes in front of it.
+    // Nothing new reaches it, and what is new goes in front of it.
     expect(c.querySelector('b')).toBe(b)
     expect(c.textContent).toBe('extradata 12')
     expect(c.querySelector('u')!.nextSibling!.nodeType).toBe(8)
-    // Its text is not the server's any more, so the client renders it again (React has already
-    // done that on the update, behind the fallback).
     await act(() => gate.resolve('data'))
-    expect(c.querySelector('b')).not.toBe(b)
-    expect(c.textContent).toBe('extradata 22')
+    expect(c.querySelector('b')).toBe(b)
+    expect(c.textContent).toBe('extradata 12')
     expect(comments(c)).toBe(0)
+  })
+
+  it('shows its fallback when new props reach it while it still suspends, as React does (#135)', async () => {
+    const { gate, Item } = setup()
+    const App = ({ server, n }: { server?: boolean; n: number }) => (
+      <div>
+        <Item server={server} n={n} />
+      </div>
+    )
+    const tell = vi.fn()
+    const c = serve(renderToString(<App server n={1} />))
+    const { render } = await hydrateIn(c, <App n={1} />, { onRecoverableError: tell })
+    await render(<App n={2} />)
+    expect(c.innerHTML).toBe('<div><i>wait</i></div>')
+    await act(() => gate.resolve('data'))
+    expect(c.innerHTML).toBe('<div><b>data 2</b></div>')
+    expect(tell).not.toHaveBeenCalled()
+  })
+
+  it('is hydrated with its old props first when it can be, and then gets the new ones, as React does (#135)', async () => {
+    const { gate, Item } = setup()
+    const App = ({ server, n }: { server?: boolean; n: number }) => (
+      <div>
+        <Item server={server} n={n} />
+      </div>
+    )
+    const tell = vi.fn()
+    const c = serve(renderToString(<App server n={1} />))
+    const b = c.querySelector('b')
+    const { root } = await hydrateIn(c, <App n={1} />, { onRecoverableError: tell })
+    await act(async () => {
+      root.render(<App n={2} />)
+      gate.resolve('data')
+    })
+    expect(c.querySelector('b')).toBe(b)
+    expect(c.innerHTML).toBe('<div><b>data 2</b></div>')
+    expect(tell).not.toHaveBeenCalled()
   })
 
   it('moves with its key, and goes when it is removed', async () => {
     const { gate, Item } = setup()
+    const Same = memo(Item)
     const App = ({ server, order }: { server?: boolean; order: number[] }) => (
       <div>
         {order.map((n) => (
-          <Item key={n} server={server} n={n} />
+          <Same key={n} server={server} n={n} />
         ))}
       </div>
     )
@@ -435,11 +473,16 @@ describe('a stream', () => {
     const client = gates()
     const clicks: string[] = []
     const Wait = ({ on, name }: { on: Promise<string>; name: string }) => <b onClick={() => clicks.push(name)}>{use(on)}</b>
-    const App = ({ gates }: { gates: { a: Promise<string>; b: Promise<string> } }) => {
+    // The heading has a state of its own, which does not render the boundaries again: new props would
+    // have the client render them instead (#135).
+    const Title = () => {
       const [n, setN] = useState(0)
+      return <h1 onClick={() => setN(n + 1)}>shell {n}</h1>
+    }
+    const App = ({ gates }: { gates: { a: Promise<string>; b: Promise<string> } }) => {
       return (
         <main>
-          <h1 onClick={() => setN(n + 1)}>shell {n}</h1>
+          <Title />
           <Suspense fallback={<i>wait a</i>}>
             <Wait on={gates.a} name="a" />
             <div>
@@ -646,15 +689,17 @@ describe('a stream', () => {
 
   it('keeps the order when something is rendered in front of a boundary that waits', async () => {
     const { server, client } = setup()
+    // Memoized, so that the boundaries get nothing new: new props would have the client render them instead (#135).
+    const Part = memo(({ on, fallback }: { on: Promise<string>; fallback: string }) => (
+      <Suspense fallback={<i>{fallback}</i>}>
+        <Wait on={on} />
+      </Suspense>
+    ))
     const Shell = ({ gates, extra }: { gates: { a: Promise<string>; b: Promise<string> }; extra?: boolean }) => (
       <section>
-        <Suspense fallback={<i>page…</i>}>
-          <Wait on={gates.a} />
-        </Suspense>
+        <Part on={gates.a} fallback="page…" />
         {extra && <nav>new</nav>}
-        <Suspense fallback={<i>more…</i>}>
-          <Wait on={gates.b} />
-        </Suspense>
+        <Part on={gates.b} fallback="more…" />
       </section>
     )
     const Wait = ({ on }: { on: Promise<string> }) => <b>{use(on)}</b>

@@ -25,8 +25,8 @@ tests of React Three Fiber against the latest versions of both.
 
 An application that uses React Three Fiber pays more than for riakuto alone, in two ways:
 
-- **What riakuto adds for it.** Everything in `riakuto/compat/renderers` and `riakuto/compat/its-fine` is 23.4 KiB
-  (min+gzip), against 21.5 KiB for everything in `riakuto/compat`: about 1.8 KiB more, for React's internals and the
+- **What riakuto adds for it.** Everything in `riakuto/compat/renderers` and `riakuto/compat/its-fine` is 23.7 KiB
+  (min+gzip), against 21.9 KiB for everything in `riakuto/compat`: about 1.8 KiB more, for React's internals and the
   hooks that serve the other renderer's components. CI checks this size against a budget, as it does the others.
 - **The renderer that React Three Fiber brings.** Its own copy of react-reconciler is in the bundle on React too, so
   riakuto does not save it: the page has riakuto for its DOM and React's reconciler for the scene. (On React, the page

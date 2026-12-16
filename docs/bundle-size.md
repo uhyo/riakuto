@@ -1,19 +1,19 @@
 # Bundle size and tree shaking
 
 An application pays for what it imports. React is the same 67.6 KiB min+gzip whatever an application uses of it;
-riakuto starts at 11.0 KiB for a minimal application (a counter that uses only `createRoot`, `useState` and the JSX
+riakuto starts at 11.2 KiB for a minimal application (a counter that uses only `createRoot`, `useState` and the JSX
 runtime), and each feature adds its own code when the application uses it:
 
 | A minimal application (counter), and | min+gzip |
 | --- | --- |
-| nothing else | 11.0 KiB |
-| Suspense and `use` | 11.1 KiB |
-| `createPortal` | 11.3 KiB |
-| a class component | 12.6 KiB |
-| `hydrateRoot` | 12.8 KiB |
-| `<ViewTransition>` | 12.9 KiB |
-| a `ref` on a `<Fragment>` | 13.1 KiB |
-| everything in `riakuto/compat` | 21.5 KiB |
+| nothing else | 11.2 KiB |
+| Suspense and `use` | 11.4 KiB |
+| `createPortal` | 11.6 KiB |
+| a class component | 12.8 KiB |
+| `hydrateRoot` | 13.1 KiB |
+| `<ViewTransition>` | 13.1 KiB |
+| a `ref` on a `<Fragment>` | 13.3 KiB |
+| everything in `riakuto/compat` | 21.9 KiB |
 
 What keeps it that way:
 
@@ -37,7 +37,7 @@ What keeps it that way:
 To keep a bundle small:
 
 - **Write `<>...</>` for a Fragment without a `key` or a `ref`.** `Fragment` imported by name brings what a `ref` on
-  it needs (2.2 KiB), since a bundler cannot tell that no `ref` is given.
+  it needs (2.1 KiB), since a bundler cannot tell that no `ref` is given.
 - **Use named imports** like `import { useState } from 'react'`, and the automatic JSX runtime. A default import
   (`import React from 'react'`) can keep the whole namespace in the bundle.
 - **A class that bypasses the alias**, for example because a dependency bundles its own React, is not seen by

@@ -164,6 +164,8 @@ let actionLane = 0
 let actionCount = 0
 let actionThenable: Promise<void> | null = null
 let actionDone: () => void
+/** The event that `startTransition` was last called in: see `submit`. */
+let tEvent: any
 
 const tLane = () => {
   if (actionLane) return actionLane
@@ -389,11 +391,13 @@ function handleThrow(e: any) {
   rendering = null
   const thenable = e && typeof e.then === 'function'
   let b = wip
-  if (H && (e === H || (H.on_ && !thenable))) {
+  if (H && (e === H || ((H.on_ || H.first_) && !thenable))) {
     // The markup is not what the client renders (`miss_` threw), or what is hydrated failed. As
     // in React, the client renders the boundary whose content is being hydrated again, or else the
     // whole root, whose container is cleared in the commit. An error boundary does not catch what
-    // is thrown while hydrating: it may catch it then.
+    // is thrown while hydrating: it may catch it then. What the root's first render throws where
+    // the client renders (a boundary of the server that failed) has it render the whole root, as
+    // React does when it renders it again after an error.
     for (; b && !H.hydrating_(b); b = b.parent_) if (b.tag_ === T.Off) subLanes = b.pl_
     H.fail_(b, e)
     if (b) {
@@ -467,7 +471,8 @@ function handleThrow(e: any) {
 }
 
 /** No boundary, or a non-urgent render, which never hides content that is already visible: it waits for the data without committing anything. */
-const waits = (b: Fiber | null) => !b || (b.tag_ === T.Susp && !(rootLanes & L.Urgent) && b.alt_ && b.alt_.child_ && !b.alt_.state_)
+const waits = (b: Fiber | null) =>
+  !b || (b.tag_ === T.Susp && !(rootLanes & L.Urgent) && b.alt_ && (b.alt_.child_ ? !b.alt_.state_ : rootLanes & L.Transitions && (b.flags_ & F.Placement || b.lanes_)))
 
 const unwind = (b: Fiber) => {
   if (H && b.tag_ !== T.Off) b.tag_ === T.Err ? H.caught_(b) : H.restore_(b)
@@ -546,7 +551,8 @@ const lookup = (f: Fiber, ctx: any) => {
 function propagate(parent: Fiber, ctx: any, lanes: number): boolean {
   let found = false
   for (let f = parent.child_; f; f = f.sibling_) {
-    const self = !!f.deps_ && f.deps_.includes(ctx)
+    // What is in a boundary that is still as the server sent it is not known: it is rendered again.
+    const self = (!!f.deps_ && f.deps_.includes(ctx)) || dehydrated(f)
     if (self) {
       f.lanes_ |= lanes
       if (f.alt_) f.alt_.lanes_ |= lanes
@@ -660,7 +666,7 @@ function reconcile(parent: Fiber, kids: any) {
   parent.child_ = first
 }
 
-function beginSuspense(f: Fiber): Fiber | null {
+function beginSuspense(f: Fiber, lanes: number): Fiber | null {
   const cur = f.alt_
   const props = f.props_
   const curP = cur && cur.child_ // the Offscreen fiber wrapping the primary content
@@ -668,8 +674,12 @@ function beginSuspense(f: Fiber): Fiber | null {
   let P: Fiber
   // Nothing of it is in the DOM, so what is rendered has to be put there.
   let place: any = cur && !curP
-  // While it has no child, it is still as the server sent it, from `cur.node_` on.
-  const r = H && H.boundary_(f, cur && !curP && cur.node_, f.flags_ & F.Capture)
+  // While it has no child, it is still as the server sent it, from `cur.node_` on. As in React, when
+  // new props reach it, it is hydrated with the props it had first, and then rendered with the new
+  // ones (1); when that suspends, or the context changed, the client renders it instead (2), and a
+  // transition keeps it as it is (`waits`). Being tried again (`L.Retry`) is no change.
+  const changed = cur && (lanes & ~L.Retry || f.flags_ & F.Placement ? 2 : +(cur.props_ !== f.props_))
+  const r = H && H.boundary_(f, cur && !curP && cur.node_, f.flags_ & F.Capture, changed)
   if (typeof r === 'object') {
     // It stays like that, until its content arrives from the server or what suspended is ready.
     f.node_ = r[0]
@@ -680,8 +690,13 @@ function beginSuspense(f: Fiber): Fiber | null {
   if (r != null) place = r
   if (place) f.flags_ |= F.Placement
   if (!(f.flags_ & F.Capture)) {
+    let kids = props.children
+    if (r === 0 && changed === 1) {
+      kids = cur!.props_.children
+      f.lanes_ = rootLanes
+    }
     // Try the content.
-    P = curP ? clone(curP, { children: props.children }) : mk(T.Off, { children: props.children }, null)
+    P = curP ? clone(curP, { children: kids }) : mk(T.Off, { children: kids }, null)
     P.parent_ = f
     P.sibling_ = null
     f.child_ = P
@@ -761,6 +776,7 @@ function begin(f: Fiber): Fiber | null {
     if (cur && !cur.state_) f.flags_ |= F.Visibility | F.Passive
     return null
   }
+  const lanes = f.lanes_ & subLanes
   f.lanes_ = 0
   const props = f.props_
   let kids: any
@@ -860,7 +876,7 @@ function begin(f: Fiber): Fiber | null {
       break
     }
     case T.Susp:
-      return beginSuspense(f)
+      return beginSuspense(f, lanes)
     case T.Off:
       // Here, a hidden <Activity> is rendered with what it skipped, and stays hidden (`later`).
       later = type && props.mode === 'hidden'
@@ -967,6 +983,8 @@ const completeUnit = (f: Fiber) => {
 export interface Hydration {
   /** Hydrating: the fibers that are rendered now take their nodes from the markup. */
   readonly on_: boolean
+  /** The first render of the root, which hydrates it, has not been committed. */
+  readonly first_: boolean
   /** A render starts. */
   reset_(): void
   /** The root is rendered: its first render hydrates what is in `container`. */
@@ -1015,8 +1033,9 @@ export interface Hydration {
    * server sent it. Returns nothing when there is nothing to hydrate, 0 when the content is
    * hydrated, 1 when the client has to render the boundary, and when it stays as the server sent
    * it, where its markup starts, with a promise that is resolved when its content may have arrived.
+   * `changed`: 1 when new props reached it, 2 when it is not to be hydrated (see `beginSuspense`).
    */
-  boundary_(f: Fiber, at: any, captured: any): 0 | 1 | [start: any, arrival?: Promise<void>] | undefined
+  boundary_(f: Fiber, at: any, captured: any, changed: any): 0 | 1 | [start: any, arrival?: Promise<void>] | undefined
   /** A root or a Suspense boundary is complete. */
   end_(f: Fiber): void
   /** The nodes of a boundary that stayed as the server sent it. */
@@ -1386,8 +1405,18 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
     // first clears the container.
     if (!root.cur_.child_ && (!root.h || root.d)) clear(root.c)
     root.d = 1
+    // As in React, the focused element and the text that is selected in it are kept: moving the
+    // element (reordering a list, say) takes the focus from it.
+    const doc = root.c.ownerDocument || root.c
+    const a = doc.activeElement
+    const s = a && a.selectionStart
+    const e = a && a.selectionEnd
     snapshot(finished)
     mutate(finished)
+    if (a && a !== doc.activeElement && a.isConnected) {
+      if (s != null) a.setSelectionRange(s, e)
+      a.focus({ preventScroll: true })
+    }
     // The forms whose transition this is are reset, now that their elements have what it renders.
     for (const x of resets.splice(0)) x.s && x.l & lanes ? x.f.reset() : resets.push(x)
     if (H) H.commit_()
@@ -1843,6 +1872,8 @@ export function startTransition(scope: TransitionFunction): void
 export function startTransition(fn: () => any) {
   const prev = transition
   transition = true
+  // The event that this is called in, for a form whose `onSubmit` does so (see `submit`).
+  tEvent = (globalThis as any).event
   try {
     const r = fn()
     if (r && typeof r.then === 'function') {
@@ -1897,7 +1928,13 @@ const submit = (e: any) => {
   // what the form does: the browser goes there for an address. Then the button is not in the data.
   const a = by && (by._p ? by._p.formAction : by.getAttribute('formAction'))
   if (a != null && a !== !!a && typeof a !== 'symbol') (action = a), (by = null)
-  if (e.defaultPrevented || typeof action !== 'function') return
+  if (e.defaultPrevented) {
+    // As in React, an `onSubmit` that prevents the submit and starts a transition makes the form
+    // pending for `useFormStatus` while that transition runs (form.ts).
+    if (tEvent === e) S.fp?.(form, by, action, actionThenable)
+    return
+  }
+  if (typeof action !== 'function') return
   e.preventDefault()
   const data = new FormData(form, by)
   startTransition(async () => {

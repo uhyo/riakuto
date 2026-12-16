@@ -68,6 +68,8 @@ interface Boundary {
   m?: () => void
   /** When it failed: the digest that `onError` returned, written for the client. '' for `browser()`. */
   g?: string
+  /** The boundary whose fallback it is in, if any (see `fb`). */
+  u?: Boundary
 }
 /** Something that suspended, to be rendered into `o` when its promise settles. */
 interface Task {
@@ -83,6 +85,10 @@ interface Task {
   t: Trail | null
   /** The thenables that the component read before it suspended, for its next try. */
   u?: any[]
+  /** The boundary whose fallback it is in, if any (see `fb`). */
+  k?: Boundary
+  /** It was given up (see `less`). */
+  g?: 1
 }
 interface Request {
   /** The shell. */
@@ -184,6 +190,11 @@ interface Head {
 let head: Head | null = null
 /** How many fallbacks are being rendered, one inside the other: their titles, metas and links are not written. (Those of content that turns out not to be ready are, as in React.) */
 let fallbacks = 0
+/**
+ * The boundary whose fallback is being rendered, innermost, in a stream. As in React, what waits in
+ * a fallback is given up once the content of its boundary is ready (see `less`).
+ */
+let fb: Boundary | undefined
 const newHead = (): Head => ({ k: new Set(), b: ['', '', '', '', '', ''], s: new Map(), f: out(null), e: out(null), i: 0 })
 /** The HTML of what is collected, which is then collected anew. */
 /** Writes what is collected into the `<head>`, or into one at the start of the `<html>`, once the shell is done; what is left to put in front of everything. */
@@ -616,6 +627,9 @@ function hole(o: Out, x: Out | Boundary) {
   o.t = false
 }
 
+/** How many elements deep `node` is, in the task that it renders. */
+let depth = 0
+
 /** The thenables of the component that a task renders again, which it starts with. */
 let tried: any[] | undefined
 
@@ -627,7 +641,7 @@ function defer(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: num
   const r = req
   if (!r || !e || typeof e.then !== 'function') return false
   // The task renders `c` again, which is the last of the trail when it is an element.
-  const task: Task = { f: node, c, parent, h, o: out(o.b, o.t), id, z, t: trail && c.$$typeof === ELEMENT ? trail.parent_ : trail, u }
+  const task: Task = { f: node, c, parent, h, o: out(o.b, o.t), id, z, t: trail && c.$$typeof === ELEMENT ? trail.parent_ : trail, u, k: fb }
   task.o.a = segmentBefore(o)
   task.o.w = task
   hole(o, task.o)
@@ -659,7 +673,7 @@ function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host,
   const again = replayed(r, o)
   const was = again ? r.rp!.find((x) => x[0] === id && x[1] === z) : undefined
   if (was && was[3]) return skeleton(r, o, was, was[3], props, parent, h, id, z)
-  const b: Boundary = { id: was ? was[2] : again ? -1 : r.ids++, s: 0, n: 0, sent: !!was, f: out(o.b), o: null!, k: [id, z], d: again && !was }
+  const b: Boundary = { id: was ? was[2] : again ? -1 : r.ids++, s: 0, n: 0, sent: !!was, f: out(o.b), o: null!, k: [id, z], d: again && !was, u: fb }
   b.o = out(b)
   hole(o, b)
   const up = trail
@@ -681,7 +695,15 @@ function streamed(r: Request, o: Out, props: any, parent: Fiber | null, h: Host,
     head = savedHead
   }
   // The fallback belongs to what is around the boundary: that waits for it, and gets its errors.
-  if (b.s !== 1 && !again) fallback(b.f, props.fallback, parent, h, at(id, z, 1), 0)
+  if (b.s !== 1 && !again) {
+    const up = fb
+    fb = b
+    try {
+      fallback(b.f, props.fallback, parent, h, at(id, z, 1), 0)
+    } finally {
+      fb = up
+    }
+  }
 }
 
 /**
@@ -738,8 +760,19 @@ function less(r: Request, b: Boundary) {
     b.s = 1
     if (b.sent) r.q.push(b)
     b.m?.()
+    // What waits in its fallback is given up: what is around the boundary does not wait for it
+    // any more. (A boundary inside of that fallback is given up with it.)
+    for (const t of r.waits)
+      if (inFallback(t.k, b)) {
+        r.waits.delete(t)
+        t.g = 1
+        if (!t.o.b) r.n--
+        else if (!inFallback(t.o.b, b)) less(r, t.o.b)
+      }
   }
 }
+/** Whether `x` is in the fallback of `b`: `x` is `b` itself, or a boundary there, or the boundary of a fallback there. */
+const inFallback = (x: Boundary | undefined, b: Boundary): boolean => !!x && (x === b || inFallback(x.u, b))
 
 /** For `resume`: what is rendered into `o` was sent before, so it is rendered again and not sent. */
 const replayed = (r: Request, o: Out) => !!r.rp && (!o.b || !!o.b.d)
@@ -812,6 +845,10 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
     if (c !== '') text(o, '' + c, h.raw)
   } else if (t === 'object' && c) {
     if (c.$$typeof === ELEMENT) {
+      // As in React, a tree that is deeper than the stack has room for is rendered in parts, each by
+      // a task of its own, with a stack of its own.
+      if (depth > 199 && defer(o, c, parent, h, id, z, Promise.resolve())) return
+      const d = depth++
       const el = c
       const { type, props } = c
       const up = trail
@@ -860,6 +897,7 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
         }
       }
       trail = up
+      depth = d
     } else if (c.$$typeof === PORTAL) throw Error('Portals cannot be rendered on the server')
     else if (typeof c.then === 'function' || c._init) {
       let v
@@ -1147,6 +1185,8 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     plain = false
     trail = task.t
     tried = task.u
+    fb = task.k
+    depth = 0
     try {
       serverScope(() => {
         const f = () => task.f(task.o, task.c, task.parent, task.h, task.id, task.z)
@@ -1156,6 +1196,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
       req = saved
       plain = savedPlain
       head = savedHead
+      fb = undefined
     }
   }
 
@@ -1289,10 +1330,10 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
       const up = trail
       r.pinged = []
       for (const task of tasks) {
-        r.waits.delete(task)
         const b = task.o.b
-        // Nothing waits for it when the boundary has failed, or when the render has ended.
-        if (r.s > 1 || (b && b.s)) continue
+        r.waits.delete(task)
+        // Nothing waits for it when it was given up (see `less`), when the boundary has failed, or when the render has ended.
+        if (task.g || r.s > 1 || (b && b.s)) continue
         try {
           within(task)
         } catch (e) {
