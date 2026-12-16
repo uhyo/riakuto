@@ -1,7 +1,8 @@
 // Differences that React's own tests found (the larger ones of issues #120 to #141), checked against React and
 // riakuto/compat alike.
-import { startTransition, useState, useTransition, type ReactNode } from "react";
+import { Suspense, startTransition, use, useState, useTransition, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
+import { renderToReadableStream } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, deferred, mount, quiet } from "./util";
 
@@ -107,5 +108,64 @@ describe("focus and selection after a commit that moves the focused element (#13
     expect(c.querySelector("input")!.id).toBe("c");
     expect(document.activeElement).toBe(a);
     expect([a.selectionStart, a.selectionEnd]).toEqual([2, 5]);
+  });
+});
+
+const readStream = async (s: ReadableStream<Uint8Array>) => {
+  let out = "";
+  const r = s.getReader();
+  const dec = new TextDecoder();
+  for (;;) {
+    const { done, value } = await r.read();
+    if (done) return out + dec.decode();
+    out += dec.decode(value, { stream: true });
+  }
+};
+const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe("a fallback that suspends, on the server (#134)", () => {
+  it("is given up once the content of its boundary is ready", async () => {
+    const hello = tick(20).then(() => "Hello");
+    const never = new Promise<string>(() => {});
+    const Use = ({ p }: { p: Promise<string> }) => <>{use(p)}</>;
+    const stream = await renderToReadableStream(
+      <div>
+        <Suspense fallback="Loading Outer">
+          <Suspense
+            fallback={
+              <p>
+                <Use p={never} />
+                Inner
+              </p>
+            }
+          >
+            <b>
+              <Use p={hello} />
+            </b>
+          </Suspense>
+        </Suspense>
+      </div>,
+    );
+    const html = await Promise.race([readStream(stream), tick(1000).then(() => "timed out")]);
+    // React and riakuto stream the content in different forms, so only check that the stream ends.
+    expect(html).not.toBe("timed out");
+    expect(html).toContain("Hello");
+  });
+
+  it("does not hold back the shell, and allReady resolves", async () => {
+    const content = tick(20).then(() => "hello");
+    const never = new Promise<string>(() => {});
+    const Use = ({ p }: { p: Promise<string> }) => <>{use(p)}</>;
+    const stream = await Promise.race([
+      renderToReadableStream(
+        <Suspense fallback={<Use p={never} />}>
+          <Use p={content} />
+        </Suspense>,
+      ),
+      tick(1000).then(() => null),
+    ]);
+    expect(stream).not.toBeNull();
+    await stream!.allReady;
+    expect(await readStream(stream!)).toContain("hello");
   });
 });
