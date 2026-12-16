@@ -56,17 +56,25 @@ export const Profiler: ExoticComponent<ProfilerProps> = <any> Symbol.for('react.
 export const ErrorBoundary: ExoticComponent<ErrorBoundaryProps> = <any> Symbol.for('riakuto.error_boundary')
 
 import { DEV_ } from './env.js'
-import { staticChildren } from './dev.js'
+import { spreadKey, staticChildren } from './dev.js'
 
 /** This module's own copy of the flag: see env.ts. */
 const DEV = DEV_
 
-export const jsx = (type: any, props: any, key?: any): ReactElement<any, any> => (<any>{
-  $$typeof: ELEMENT,
-  type,
-  key: key === undefined ? null : '' + key,
-  props,
-})
+export const jsx = (type: any, props: any, key?: any): ReactElement<any, any> => {
+  // A key spread into the props (`<Row {...item} />`) is the element's key, and not a prop, as in React. It
+  // takes the place of one given apart: `key` is the default of the destructuring.
+  if ('key' in props) {
+    if (DEV && process.env.NODE_ENV !== 'production') spreadKey(type, props)
+    ;({ key = key, ...props } = props)
+  }
+  return <any>{
+    $$typeof: ELEMENT,
+    type,
+    key: key === undefined ? null : '' + key,
+    props,
+  }
+}
 /** `isStatic`: the children are written in the element one by one, so those need no keys. */
 export const jsxDEV = (type: any, props: any, key?: any, isStatic?: boolean): ReactElement<any, any> => {
   if (DEV && process.env.NODE_ENV !== 'production' && isStatic) staticChildren(props.children)
@@ -108,11 +116,12 @@ export function cloneElement<P, T extends string | JSXElementConstructor<any>>(
 ): ReactElement<P, T>
 export function cloneElement(el: any, config?: any, ...children: any[]): any {
   const props = { ...el.props }
-  let key = el.key
-  for (const k in config) k === 'key' ? (key = config[k]) : (props[k] = config[k])
+  let key = el.key ?? undefined
+  // As in React, a key or a ref that is undefined leaves the element's own, and a key that is null is "null".
+  for (const k in config) (config[k] === undefined && (k === 'key' || k === 'ref')) || (k === 'key' ? (key = config[k]) : (props[k] = config[k]))
   if (children.length) props.children = children.length > 1 ? children : children[0]
   if (DEV && process.env.NODE_ENV !== 'production') staticChildren(children)
-  return jsx(el.type, props, key === null ? undefined : key)
+  return jsx(el.type, props, key)
 }
 
 export function createContext<T>(defaultValue: T): Context<T> {
@@ -154,7 +163,8 @@ export const memo: Memo = (type: any, compare?: any): any => ({
 /** Kept only for compatibility: `ref` is a regular prop. */
 export const forwardRef =
   <T, P = {}>(render: ForwardRefRenderFunction<T, PropsWithoutRef<P>>): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<T>> => {
-    const f: ForwardRefExoticComponent<any> = (props: any) => render(props, props.ref ?? null)
+    // As in React, the props that it is given have no `ref`: spread on an element, they would put it there.
+    const f: ForwardRefExoticComponent<any> = ({ ref = null, ...props }: any) => render(props, ref)
     // Development: what it is called in a warning or a component stack, unless it is given another name.
     // `_fwd`: what React calls it where it says what was updated (see `updateNotInAct` in dev.ts).
     if (DEV && process.env.NODE_ENV !== 'production') (f as any)._fwd = f.displayName = render.displayName || render.name
@@ -163,12 +173,15 @@ export const forwardRef =
 
 /** The component of a lazy one that is loaded. Otherwise, throws what is waited for, or why it failed. */
 const readLazy = (t: any) => {
+  // A thenable may call back at once, in `then`: it is loaded then, as in React.
+  if (!t._p)
+    (t._p = t._l()).then(
+      (m: any) => { t._s = 1; t._r = m.default },
+      (e: any) => { t._s = 2; t._r = e },
+    )
   if (t._s === 1) return t._r
   if (t._s === 2) throw t._r
-  throw (t._p ||= t._l().then(
-    (m: any) => { t._s = 1; t._r = m.default },
-    (e: any) => { t._s = 2; t._r = e },
-  ))
+  throw t._p
 }
 // React's shape, which Flight also makes (as a component, or as a child that is still to come): the
 // reconciler calls `_init` with `_payload`, so that a bundle without `lazy` has no code to load one.

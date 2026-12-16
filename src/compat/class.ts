@@ -58,6 +58,8 @@ const legacy = (inst: any, name: string, a?: any, b?: any, c?: any) => {
   if (inst[(name = 'UNSAFE_' + name)]) inst[name](a, b, c)
 }
 
+const EMPTY = {}
+
 function make(C: any) {
   const proto = C.prototype
   // As in React, a class that uses one of the newer lifecycles does not get the legacy ones.
@@ -69,7 +71,9 @@ function make(C: any) {
     const defaults = C.defaultProps
     if (defaults) for (const k in defaults) if (props[k] === undefined) props[k] = defaults[k]
 
-    const ctx = C.contextType ? useContext(C.contextType) : undefined
+    // As in React, a class without a context to read gets an empty object.
+    const t = C.contextType
+    const ctx = t && typeof t === 'object' ? useContext(t) : EMPTY
     const holder = useRef<any>(null)
     let inst = holder.current
     if (!inst) {

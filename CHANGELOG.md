@@ -3,6 +3,44 @@
 Notable changes to riakuto, newest first. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a
 minor version may change the API.
 
+## Unreleased
+
+### Fixed
+
+Differences from React that React's own tests found:
+
+- `forwardRef` passes its render function the props without `ref`, as React 19 does, so spreading them puts no ref on
+  another element ([#120](https://github.com/uhyo/riakuto/issues/120)).
+- A `key` in the props object of `jsx()`, as in `<Row {...item} />` with a key in `item`, is the element's key and not
+  a prop, as in React; development warns about it as React does ([#121](https://github.com/uhyo/riakuto/issues/121)).
+- `cloneElement` keeps the key and the ref when they are given as `undefined`, and takes a `null` key as `'null'`, as
+  React does ([#122](https://github.com/uhyo/riakuto/issues/122)).
+- `this.context` of a class without a context (`contextType` missing, `null` or not a context) is an empty object, as
+  in React, instead of `undefined` ([#123](https://github.com/uhyo/riakuto/issues/123)).
+- A `formAction` of the button that is an address, also a `formaction` attribute written in HTML, is where the form
+  goes when the form's `action` is a function, as in React; the function is not called
+  ([#124](https://github.com/uhyo/riakuto/issues/124)).
+- A queued action of `useActionState` runs the action function of the render it was dispatched after, not the newest
+  one ([#125](https://github.com/uhyo/riakuto/issues/125)).
+- An attribute name that the DOM does not take (from spreading an object with any keys) is left out, as in React,
+  instead of throwing and unmounting the root; development warns about it
+  ([#127](https://github.com/uhyo/riakuto/issues/127)).
+- The handlers of a tree that was unmounted are not called, also in an event that was on its way when it was
+  unmounted ([#128](https://github.com/uhyo/riakuto/issues/128)).
+- Hydration takes text with `\r`, `\r\n` or `\0`, which the HTML parser changes, as the same text, as React does,
+  instead of rendering it again ([#130](https://github.com/uhyo/riakuto/issues/130)).
+- A `lazy` component whose thenable resolves inside `then` renders at once instead of throwing `undefined`
+  ([#131](https://github.com/uhyo/riakuto/issues/131)).
+- On the server, `use` in a lazy component that suspended while it loaded reads its own promise, not the previous
+  component's ([#133](https://github.com/uhyo/riakuto/issues/133)).
+- The server leaves `<title>`, `<meta>`, stylesheets with `precedence` and async scripts inside `<noscript>` where they
+  are, as React does, instead of putting them in the head ([#137](https://github.com/uhyo/riakuto/issues/137)).
+- `suppressHydrationWarning` also covers a text that the server did not render: it stays out until it changes, as in
+  React, and no error is reported ([#138](https://github.com/uhyo/riakuto/issues/138)).
+
+Everything in `riakuto/compat` is about 160 bytes (gzip) more (21.5 KiB), and a minimal application about 150 more
+(11.0 KiB).
+
 ## 0.4.0 - 2026-12-15
 
 ### Added

@@ -881,6 +881,12 @@ function begin(f: Fiber): Fiber | null {
   return f.child_
 }
 
+/** `only`: for a text that the server did not write, which only a text that is all an element has can be, as in React. */
+const suppressed = (f: Fiber, only?: any) => {
+  const p = hostFiber(f).props_
+  return p?.suppressHydrationWarning && !(only && typeof p.children === 'object')
+}
+
 function complete(f: Fiber) {
   const cur = f.alt_
   if (H) H.back_(f)
@@ -901,17 +907,19 @@ function complete(f: Fiber) {
       if (DEV && process.env.NODE_ENV !== 'production') checkNesting('#text', htmlAround(f), f.props_)
       const n = H && H.text_()
       if (n) {
-        // As in React, the text of the server stays in an element that says so.
-        if (n.data !== f.props_ && !hostFiber(f).props_?.suppressHydrationWarning) {
+        // As in React, the text of the server stays in an element that says so, and so does one that the
+        // parser has changed: line breaks are `\n` there, and there is no `\0`.
+        if (n.data !== ('' + f.props_).replace(/\r\n?/g, '\n').replace(/\0/g, '') && !suppressed(f)) {
           f.flags_ |= F.Update
           H!.miss_(f.props_, n)
         }
-      } else if (H && H.on_) {
+      } else if (H && H.on_ && !suppressed(f, 1)) {
         f.flags_ |= F.Placement
         H.miss_(f.props_)
       }
+      // Otherwise it is left out until it changes, as in React.
       f.node_ = n || document.createTextNode(f.props_)
-    } else if (cur && cur.props_ !== f.props_) f.flags_ |= F.Update
+    } else if (cur && cur.props_ !== f.props_) f.flags_ |= f.node_.parentNode ? F.Update : F.Update | F.Placement
   } else if (f.tag_ === T.Off) subLanes = f.pl_
   else if (H && (f.tag_ === T.Root || f.tag_ === T.Susp)) H.end_(f)
   if (hasRef(f) && ((cur && cur.props_.ref) != f.props_.ref || (!cur && f.props_.autoFocus))) f.flags_ |= F.Ref
@@ -1057,7 +1065,7 @@ const hostSibling = (f: Fiber): any => {
       if (f.flags_ & F.Placement || !f.child_ || f.tag_ === T.Portal || f.type_ === 'head') continue outer
       f = f.child_
     }
-    if (!(f.flags_ & F.Placement) && !f.node_._h) return f.node_
+    if (!(f.flags_ & F.Placement) && !f.node_._h && f.node_.parentNode) return f.node_
   }
 }
 
@@ -1146,6 +1154,8 @@ function unmount(f: Fiber, host: any) {
   if (f.fx_)
     for (const e of f.fx_) e.t & E.Passive ? dying.push(e.i) : destroy(e.i, f)
   const own = f.tag_ === T.Host || f.tag_ === T.Text
+  // As in React, the handlers of what is removed are not called, also for an event that is on its way.
+  if (own) f.node_._l = 0
   if (hasRef(f)) detachRef(f)
   if (f.tag_ === T.Single) single(f.node_, f.props_)
   S.fc?.(f, -1)
@@ -1883,9 +1893,12 @@ export const requestFormReset = (form: HTMLFormElement) => {
  */
 const submit = (e: any) => {
   const form = e.currentTarget
-  const by = e.submitter
-  let action = by?._p?.formAction
-  if (typeof action !== 'function') action = form._p.action
+  let by = e.submitter
+  let action = form._p.action
+  // As in React, a `formAction` of the button that is a function or an address (also one written in HTML) is
+  // what the form does: the browser goes there for an address. Then the button is not in the data.
+  const a = by && (by._p ? by._p.formAction : by.getAttribute('formAction'))
+  if (a != null && a !== !!a && typeof a !== 'symbol') (action = a), (by = null)
   if (e.defaultPrevented || typeof action !== 'function') return
   e.preventDefault()
   const data = new FormData(form, by)
@@ -1957,10 +1970,12 @@ export function useActionState(action: any, initial: any, permalink?: string): a
     // As in React, a call outside of a transition is not one: isPending stays as it is, and the
     // new state is an update like any other.
     const t = transition
+    // The action of the render that the call is made after, even when it runs later, as in React.
+    const a = inst.a
     // Calls are queued: each one receives the state produced by the previous one.
     const go = () =>
       (inst.q = inst.q.then(async (prev: S) => {
-        const r = inst.a(prev, payload)
+        const r = a(prev, payload)
         if (DEV && process.env.NODE_ENV !== 'production' && !t && r && typeof r.then === 'function')
           warn(
             'An async function with useActionState was called outside of a transition. This is likely not what you intended (for example, isPending will not update correctly). ' +
@@ -2219,10 +2234,11 @@ export function serverRender(type: any, props: any, parent: Fiber | null, id: st
   if (f.tag_ === T.Prov) parent = f
   else if (f.tag_ === T.Cons) kids = kids(lookup(f, type._c))
   else if (f.tag_ === T.Func) {
+    // Before a lazy one is loaded, which can suspend: what is tried again is this component's.
+    thens = tried || []
     let fn = type
     while (typeof fn !== 'function') fn = fn.$$typeof === MEMO ? fn._r : fn._init(fn._payload)
     if (DEV && process.env.NODE_ENV !== 'production' && !S.w) noClassSupport(fn)
-    thens = tried || []
     kids = renderWithHooks(f, S.w ? S.w(fn) : fn, props)
   }
   return [kids, parent, f]
