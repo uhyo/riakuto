@@ -59,3 +59,31 @@ describe("useFormStatus with an onSubmit that starts a transition (#126)", () =>
     expect(c.querySelector("p")!.textContent).toBe("idle");
   });
 });
+
+describe("onChange and an input event that changes nothing (#129)", () => {
+  it("is not called again for an input event that its handler dispatches", async () => {
+    const log: string[] = [];
+    function App() {
+      const [value, setValue] = useState("a");
+      return (
+        <input
+          value={value}
+          onChange={(e) => {
+            log.push(e.target.value);
+            setValue(e.target.value);
+            // An input mask that reports its own edit again.
+            e.target.dispatchEvent(new Event("input", { bubbles: true }));
+          }}
+        />
+      );
+    }
+    const { c } = await mount(<App />);
+    const input = c.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "ab");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(log).toEqual(["ab"]);
+    expect(input.value).toBe("ab");
+  });
+});
