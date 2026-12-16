@@ -37,6 +37,8 @@ export const S: {
   fl?: () => void
   fa?: (e: any) => void
   fs?: (form: any, data: FormData, action: any, result: any) => void
+  /** Set by form.ts: a submit that `onSubmit` prevented, in whose event a transition was started (see `submit` in core.ts), with the async actions that run, as one thenable. */
+  fp?: (form: any, by: any, action: any, running: any) => void
   /** Set by server.ts: `useActionState` on the server. */
   as?: (action: any, initial: any, permalink: any, f: any, h: any) => any
   /** Set by server.ts: the error that `use(browser(reason))` throws on the server. */

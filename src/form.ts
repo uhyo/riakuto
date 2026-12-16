@@ -28,8 +28,17 @@ const tell = (form: any, data: FormData, action: any, r: any) => {
   Promise.resolve(r).then(end, end)
 }
 
+/**
+ * `S.fp` in dom.ts: as in React, the form of a submit that its `onSubmit` prevented, and in whose
+ * event a transition was started, is pending while that transition (or the async actions that it
+ * joined) runs, with the action that it would have run, `null` for one that cannot be one.
+ */
+const prevented = (form: any, by: any, action: any, running: any) =>
+  startTransition(() => tell(form, new FormData(form, by), action == null || action === !!action || typeof action === 'symbol' ? null : action, running))
+
 export const useFormStatus = (): FormStatus => {
   S.fs = tell
+  S.fp = prevented
   const [status, set] = useOptimistic<FormStatus | 0>(0)
   // The closest form above. There is none on the server, where no action runs.
   const form = formOf()

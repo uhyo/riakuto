@@ -164,6 +164,8 @@ let actionLane = 0
 let actionCount = 0
 let actionThenable: Promise<void> | null = null
 let actionDone: () => void
+/** The event that `startTransition` was last called in: see `submit`. */
+let tEvent: any
 
 const tLane = () => {
   if (actionLane) return actionLane
@@ -1843,6 +1845,8 @@ export function startTransition(scope: TransitionFunction): void
 export function startTransition(fn: () => any) {
   const prev = transition
   transition = true
+  // The event that this is called in, for a form whose `onSubmit` does so (see `submit`).
+  tEvent = (globalThis as any).event
   try {
     const r = fn()
     if (r && typeof r.then === 'function') {
@@ -1897,7 +1901,13 @@ const submit = (e: any) => {
   // what the form does: the browser goes there for an address. Then the button is not in the data.
   const a = by && (by._p ? by._p.formAction : by.getAttribute('formAction'))
   if (a != null && a !== !!a && typeof a !== 'symbol') (action = a), (by = null)
-  if (e.defaultPrevented || typeof action !== 'function') return
+  if (e.defaultPrevented) {
+    // As in React, an `onSubmit` that prevents the submit and starts a transition makes the form
+    // pending for `useFormStatus` while that transition runs (form.ts).
+    if (tEvent === e) S.fp?.(form, by, action, actionThenable)
+    return
+  }
+  if (typeof action !== 'function') return
   e.preventDefault()
   const data = new FormData(form, by)
   startTransition(async () => {

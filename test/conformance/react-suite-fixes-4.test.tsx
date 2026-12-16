@@ -1,0 +1,61 @@
+// Differences that React's own tests found (the larger ones of issues #120 to #141), checked against React and
+// riakuto/compat alike.
+import { startTransition, useState, useTransition, type ReactNode } from "react";
+import { useFormStatus } from "react-dom";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, deferred, mount, quiet } from "./util";
+
+let restore: () => void;
+beforeEach(() => {
+  restore = quiet();
+});
+afterEach(() => restore());
+
+describe("useFormStatus with an onSubmit that starts a transition (#126)", () => {
+  it("is pending while the transition runs", async () => {
+    const wait = deferred();
+    function Status() {
+      const { pending, action } = useFormStatus();
+      return <p>{pending ? `pending ${String(action)}` : "idle"}</p>;
+    }
+    function App() {
+      const [, start] = useTransition();
+      const [n, setN] = useState(0);
+      return (
+        <form
+          action="/go"
+          onSubmit={(e) => {
+            e.preventDefault();
+            start(async () => {
+              await wait.promise;
+              startTransition(() => setN(1));
+            });
+          }}
+        >
+          <Status />
+          <i>{n}</i>
+        </form>
+      );
+    }
+    const { c } = await mount(<App />);
+    const form = c.querySelector("form")!;
+    await act(async () => void form.requestSubmit());
+    expect(c.querySelector("p")!.textContent).toMatch(/^pending .*\/go$/);
+    await act(async () => wait.resolve());
+    expect(c.querySelector("p")!.textContent).toBe("idle");
+    expect(c.querySelector("i")!.textContent).toBe("1");
+  });
+
+  it("is not pending when no transition is started", async () => {
+    function Status() {
+      return <p>{useFormStatus().pending ? "pending" : "idle"}</p>;
+    }
+    const { c } = await mount(
+      <form onSubmit={(e) => e.preventDefault()}>
+        <Status />
+      </form>,
+    );
+    await act(async () => void c.querySelector("form")!.requestSubmit());
+    expect(c.querySelector("p")!.textContent).toBe("idle");
+  });
+});
