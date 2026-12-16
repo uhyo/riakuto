@@ -298,7 +298,7 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       if (n) at = n.nextSibling
       return n
     },
-    boundary_(f, a, captured) {
+    boundary_(f, a, captured, changed) {
       if (a) {
         on = true
         for (at = a; !mark(at); at = at.nextSibling);
@@ -311,8 +311,8 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       const e = s && r[r.length - 1]
       if (s) at = e.nextSibling
       m[4] = 0
-      const x = failed.has(f)
-      if (k[0] === '?' ? s.ownerDocument.readyState === 'loading' : k === '$' && captured && !x) {
+      const x = (a && changed > 1) || failed.has(f)
+      if (!x && (k[0] === '?' ? !(a && changed) && s.ownerDocument.readyState === 'loading' : k === '$' && captured)) {
         // It stays as it is: until its content arrives from the server, or until what suspended is ready.
         on = m[0]
         if (k[0] !== '?') return [a || s]

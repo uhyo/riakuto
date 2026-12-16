@@ -469,7 +469,8 @@ function handleThrow(e: any) {
 }
 
 /** No boundary, or a non-urgent render, which never hides content that is already visible: it waits for the data without committing anything. */
-const waits = (b: Fiber | null) => !b || (b.tag_ === T.Susp && !(rootLanes & L.Urgent) && b.alt_ && b.alt_.child_ && !b.alt_.state_)
+const waits = (b: Fiber | null) =>
+  !b || (b.tag_ === T.Susp && !(rootLanes & L.Urgent) && b.alt_ && (b.alt_.child_ ? !b.alt_.state_ : rootLanes & L.Transitions && (b.flags_ & F.Placement || b.lanes_)))
 
 const unwind = (b: Fiber) => {
   if (H && b.tag_ !== T.Off) b.tag_ === T.Err ? H.caught_(b) : H.restore_(b)
@@ -548,7 +549,8 @@ const lookup = (f: Fiber, ctx: any) => {
 function propagate(parent: Fiber, ctx: any, lanes: number): boolean {
   let found = false
   for (let f = parent.child_; f; f = f.sibling_) {
-    const self = !!f.deps_ && f.deps_.includes(ctx)
+    // What is in a boundary that is still as the server sent it is not known: it is rendered again.
+    const self = (!!f.deps_ && f.deps_.includes(ctx)) || dehydrated(f)
     if (self) {
       f.lanes_ |= lanes
       if (f.alt_) f.alt_.lanes_ |= lanes
@@ -662,7 +664,7 @@ function reconcile(parent: Fiber, kids: any) {
   parent.child_ = first
 }
 
-function beginSuspense(f: Fiber): Fiber | null {
+function beginSuspense(f: Fiber, lanes: number): Fiber | null {
   const cur = f.alt_
   const props = f.props_
   const curP = cur && cur.child_ // the Offscreen fiber wrapping the primary content
@@ -670,8 +672,12 @@ function beginSuspense(f: Fiber): Fiber | null {
   let P: Fiber
   // Nothing of it is in the DOM, so what is rendered has to be put there.
   let place: any = cur && !curP
-  // While it has no child, it is still as the server sent it, from `cur.node_` on.
-  const r = H && H.boundary_(f, cur && !curP && cur.node_, f.flags_ & F.Capture)
+  // While it has no child, it is still as the server sent it, from `cur.node_` on. As in React, when
+  // new props reach it, it is hydrated with the props it had first, and then rendered with the new
+  // ones (1); when that suspends, or the context changed, the client renders it instead (2), and a
+  // transition keeps it as it is (`waits`). Being tried again (`L.Retry`) is no change.
+  const changed = cur && (lanes & ~L.Retry || f.flags_ & F.Placement ? 2 : +(cur.props_ !== f.props_))
+  const r = H && H.boundary_(f, cur && !curP && cur.node_, f.flags_ & F.Capture, changed)
   if (typeof r === 'object') {
     // It stays like that, until its content arrives from the server or what suspended is ready.
     f.node_ = r[0]
@@ -682,8 +688,13 @@ function beginSuspense(f: Fiber): Fiber | null {
   if (r != null) place = r
   if (place) f.flags_ |= F.Placement
   if (!(f.flags_ & F.Capture)) {
+    let kids = props.children
+    if (r === 0 && changed === 1) {
+      kids = cur!.props_.children
+      f.lanes_ = rootLanes
+    }
     // Try the content.
-    P = curP ? clone(curP, { children: props.children }) : mk(T.Off, { children: props.children }, null)
+    P = curP ? clone(curP, { children: kids }) : mk(T.Off, { children: kids }, null)
     P.parent_ = f
     P.sibling_ = null
     f.child_ = P
@@ -763,6 +774,7 @@ function begin(f: Fiber): Fiber | null {
     if (cur && !cur.state_) f.flags_ |= F.Visibility | F.Passive
     return null
   }
+  const lanes = f.lanes_ & subLanes
   f.lanes_ = 0
   const props = f.props_
   let kids: any
@@ -862,7 +874,7 @@ function begin(f: Fiber): Fiber | null {
       break
     }
     case T.Susp:
-      return beginSuspense(f)
+      return beginSuspense(f, lanes)
     case T.Off:
       // Here, a hidden <Activity> is rendered with what it skipped, and stays hidden (`later`).
       later = type && props.mode === 'hidden'
@@ -1017,8 +1029,9 @@ export interface Hydration {
    * server sent it. Returns nothing when there is nothing to hydrate, 0 when the content is
    * hydrated, 1 when the client has to render the boundary, and when it stays as the server sent
    * it, where its markup starts, with a promise that is resolved when its content may have arrived.
+   * `changed`: 1 when new props reached it, 2 when it is not to be hydrated (see `beginSuspense`).
    */
-  boundary_(f: Fiber, at: any, captured: any): 0 | 1 | [start: any, arrival?: Promise<void>] | undefined
+  boundary_(f: Fiber, at: any, captured: any, changed: any): 0 | 1 | [start: any, arrival?: Promise<void>] | undefined
   /** A root or a Suspense boundary is complete. */
   end_(f: Fiber): void
   /** The nodes of a boundary that stayed as the server sent it. */

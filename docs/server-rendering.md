@@ -62,6 +62,9 @@ What is rendered, and when, is the same.
   is hydrated when the parser has put the content in place. What has still not arrived when the document has loaded
   is rendered by the client: a stream that was aborted, or a browser without Declarative Partial Updates. A
   `<script type="module">` runs when the document has loaded; add `async` to hydrate earlier.
+- **A new context value for a boundary that is not hydrated yet** has the client render that boundary. (React
+  first tries to hydrate it with the old value.) New props are as in React: the boundary is hydrated with its old
+  props first, or shows its fallback when its content still suspends.
 - **Events from before an element was hydrated are not replayed.** (React replays some of them, such as a
   `mouseover`, for a boundary that it hydrates later.)
 - **`useSyncExternalStore` without a `getServerSnapshot`** uses `getSnapshot` when hydrating. (React renders the

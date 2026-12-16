@@ -2,7 +2,8 @@
 // riakuto/compat alike.
 import { Suspense, startTransition, use, useState, useTransition, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
-import { renderToReadableStream } from "react-dom/server";
+import { hydrateRoot } from "react-dom/client";
+import { renderToReadableStream, renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, deferred, mount, quiet } from "./util";
 
@@ -167,5 +168,58 @@ describe("a fallback that suspends, on the server (#134)", () => {
     expect(stream).not.toBeNull();
     await stream!.allReady;
     expect(await readStream(stream!)).toContain("hello");
+  });
+});
+
+describe("new props for a boundary that is not hydrated yet (#135)", () => {
+  const setup = () => {
+    const gate = deferred<string>();
+    let server = true;
+    const Content = ({ n }: { n: number }) => <b className={"n" + n}>{server ? "data" : use(gate.promise)}</b>;
+    const App = ({ n }: { n: number }) => (
+      <div>
+        <Suspense fallback={<i>wait</i>}>
+          <Content n={n} />
+        </Suspense>
+      </div>
+    );
+    const c = document.createElement("div");
+    c.innerHTML = renderToString(<App n={1} />);
+    document.body.append(c);
+    server = false;
+    const errors: unknown[] = [];
+    let root!: ReturnType<typeof hydrateRoot>;
+    const start = () =>
+      act(() => {
+        root = hydrateRoot(c, <App n={1} />, { onRecoverableError: (e) => errors.push(e) });
+      });
+    return { gate, App, c, errors, start, root: () => root };
+  };
+
+  it("hydrates it with its old props first, then renders the new ones", async () => {
+    const { gate, App, c, errors, start, root } = setup();
+    const b = c.querySelector("b");
+    await start();
+    await act(async () => {
+      root().render(<App n={2} />);
+      gate.resolve("data");
+    });
+    expect(c.querySelector("b")).toBe(b);
+    expect(b!.className).toBe("n2");
+    expect(c.textContent).toBe("data");
+    expect(errors).toEqual([]);
+    c.remove();
+  });
+
+  it("shows the fallback when it still suspends", async () => {
+    const { gate, App, c, errors, start, root } = setup();
+    await start();
+    await act(() => root().render(<App n={2} />));
+    expect(c.querySelector("b")).toBe(null);
+    expect(c.textContent).toBe("wait");
+    await act(() => gate.resolve("data"));
+    expect(c.querySelector("b")!.className).toBe("n2");
+    expect(errors).toEqual([]);
+    c.remove();
   });
 });
