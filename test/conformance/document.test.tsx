@@ -205,6 +205,39 @@ describe('hydrateRoot(document)', () => {
     void root
   })
 
+  it('gives a link or a script of a component in the head its own node, not that of a resource (#141)', async () => {
+    const App = () => (
+      <>
+        <link rel="stylesheet" href="s" precedence="default" />
+        <script async src="r" />
+        <html>
+          <head>
+            <link rel="stylesheet" href="s" />
+            <script src="sync" />
+          </head>
+          <body>hi</body>
+        </html>
+      </>
+    )
+    document.documentElement.innerHTML = renderToString(<App />).replace(/^<html[^>]*>|<\/html>$/g, '')
+    const mine = [...document.head.querySelectorAll('link:not([data-precedence]), script:not([async])')]
+    expect(mine.length).toBe(2)
+    const errors: unknown[] = []
+    const restore = quiet()
+    let root!: Root
+    try {
+      root = hydrateRoot(document, <App />, { onRecoverableError: (e) => errors.push(e) })
+      await act(async () => {})
+      expect(errors).toEqual([])
+      await act(async () => root.unmount())
+    } finally {
+      restore()
+    }
+    // The resources stay, and what the component rendered goes.
+    expect(mine.map((n) => n.isConnected)).toEqual([false, false])
+    expect(document.head.querySelectorAll('link[data-precedence], script[async]').length).toBe(2)
+  })
+
   it('renders the whole document on the client when the markup does not match, in the same html, head and body', async () => {
     document.documentElement.innerHTML = renderToString(<Doc><p>server</p></Doc>).replace(/^<html[^>]*>|<\/html>$/g, '')
     const { documentElement, head, body } = document

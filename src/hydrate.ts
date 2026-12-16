@@ -270,7 +270,22 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
     },
     element_(type, props) {
       // A hidden input of the server is the one that the client renders only when it has the same name, as in React.
-      const n = on && claim((n) => n.localName === type && (!hidden(n) || (props.type === 'hidden' && n.name === (props.name ?? '') + '')))
+      // Where others may put things (the head), as in React, a link is the one with the same `rel` and `href`, and an
+      // async script, the one with the same `src`; a resource is no element of a component's.
+      const n =
+        on &&
+        claim(
+          (n) =>
+            n.localName === type &&
+            (!hidden(n) || (props.type === 'hidden' && n.name === (props.name ?? '') + '')) &&
+            !(
+              foreign(n) &&
+              (n.matches('[data-precedence]') ||
+                (type === 'link'
+                  ? [n.getAttribute('rel'), n.getAttribute('href')] + '' !== [props.rel, props.href] + ''
+                  : type === 'script' && n.async && [n.getAttribute('src')] + '' !== [props.src] + ''))
+            ),
+        )
       if (n) at = n.firstChild
       return n
     },
