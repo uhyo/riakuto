@@ -37,9 +37,28 @@ Differences from React that React's own tests found:
   are, as React does, instead of putting them in the head ([#137](https://github.com/uhyo/riakuto/issues/137)).
 - `suppressHydrationWarning` also covers a text that the server did not render: it stays out until it changes, as in
   React, and no error is reported ([#138](https://github.com/uhyo/riakuto/issues/138)).
+- `useFormStatus` is pending while a transition that the form's `onSubmit` started after `preventDefault()` runs, as in
+  React ([#126](https://github.com/uhyo/riakuto/issues/126)).
+- `onChange` is called only when the control's value changed since the last event, as in React, also for an `input`
+  event that the page dispatches itself ([#129](https://github.com/uhyo/riakuto/issues/129)).
+- The focused element keeps its focus and its text selection when a commit moves it
+  ([#132](https://github.com/uhyo/riakuto/issues/132)).
+- On the server, a fallback that suspends is given up once its boundary's content is ready, so the stream ends and
+  `allReady` resolves, as in React ([#134](https://github.com/uhyo/riakuto/issues/134)).
+- A Suspense boundary that is not hydrated yet and gets new props is hydrated with its old props first, as in React,
+  and shows its fallback when it still suspends; a new context value still has the client render it
+  ([#135](https://github.com/uhyo/riakuto/issues/135)).
+- An error in the first render of a root that does not hydrate (as after a hydration error) renders the whole root on
+  the client, as in React, instead of reaching the nearest error boundary
+  ([#136](https://github.com/uhyo/riakuto/issues/136)).
+- On the server, a tree deeper than the stack has room for is streamed in parts, as in React, instead of failing
+  ([#139](https://github.com/uhyo/riakuto/issues/139)).
+- Hydrating the document's head, a `<link>` or an async `<script>` of a component takes its own node, not a stylesheet
+  with `precedence` or a different link or script, so unmounting it removes the right one
+  ([#141](https://github.com/uhyo/riakuto/issues/141)).
 
-Everything in `riakuto/compat` is about 170 bytes (gzip) more (21.5 KiB), and a minimal application about 160 more
-(11.0 KiB).
+Everything in `riakuto/compat` is about 570 bytes (gzip) more (21.9 KiB), and a minimal application about 400 more
+(11.2 KiB).
 
 ## 0.4.0 - 2026-12-15
 
