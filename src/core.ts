@@ -906,6 +906,7 @@ function complete(f: Fiber) {
     if (!f.node_) {
       if (DEV && process.env.NODE_ENV !== 'production') checkNesting('#text', htmlAround(f), f.props_)
       const n = H && H.text_()
+      f.node_ = n || document.createTextNode(f.props_)
       if (n) {
         // As in React, the text of the server stays in an element that says so, and so does one that the
         // parser has changed: line breaks are `\n` there, and there is no `\0`.
@@ -913,13 +914,10 @@ function complete(f: Fiber) {
           f.flags_ |= F.Update
           H!.miss_(f.props_, n)
         }
-      } else if (H && H.on_ && !suppressed(f, 1)) {
-        f.flags_ |= F.Placement
-        H.miss_(f.props_)
-      }
-      // Otherwise it is left out until it changes, as in React.
-      f.node_ = n || document.createTextNode(f.props_)
-    } else if (cur && cur.props_ !== f.props_) f.flags_ |= f.node_.parentNode ? F.Update : F.Update | F.Placement
+      } else if (H && H.on_)
+        // Under `suppressHydrationWarning`, it is left out until it changes (`_q`), as in React.
+        suppressed(f, 1) ? (f.node_._q = 1) : ((f.flags_ |= F.Placement), H.miss_(f.props_))
+    } else if (cur && cur.props_ !== f.props_) f.flags_ |= f.node_._q && !f.node_.parentNode ? F.Update | F.Placement : F.Update
   } else if (f.tag_ === T.Off) subLanes = f.pl_
   else if (H && (f.tag_ === T.Root || f.tag_ === T.Susp)) H.end_(f)
   if (hasRef(f) && ((cur && cur.props_.ref) != f.props_.ref || (!cur && f.props_.autoFocus))) f.flags_ |= F.Ref

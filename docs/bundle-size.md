@@ -10,7 +10,7 @@ runtime), and each feature adds its own code when the application uses it:
 | Suspense and `use` | 11.1 KiB |
 | `createPortal` | 11.3 KiB |
 | a class component | 12.6 KiB |
-| `hydrateRoot` | 12.7 KiB |
+| `hydrateRoot` | 12.8 KiB |
 | `<ViewTransition>` | 12.9 KiB |
 | a `ref` on a `<Fragment>` | 13.1 KiB |
 | everything in `riakuto/compat` | 21.5 KiB |

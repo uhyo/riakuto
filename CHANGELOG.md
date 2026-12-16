@@ -38,7 +38,7 @@ Differences from React that React's own tests found:
 - `suppressHydrationWarning` also covers a text that the server did not render: it stays out until it changes, as in
   React, and no error is reported ([#138](https://github.com/uhyo/riakuto/issues/138)).
 
-Everything in `riakuto/compat` is about 160 bytes (gzip) more (21.5 KiB), and a minimal application about 150 more
+Everything in `riakuto/compat` is about 170 bytes (gzip) more (21.5 KiB), and a minimal application about 160 more
 (11.0 KiB).
 
 ## 0.4.0 - 2026-12-15
