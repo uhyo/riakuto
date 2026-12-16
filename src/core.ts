@@ -1388,8 +1388,18 @@ function commitRoot(root: Root, finished: Fiber, lanes: number) {
     // first clears the container.
     if (!root.cur_.child_ && (!root.h || root.d)) clear(root.c)
     root.d = 1
+    // As in React, the focused element and the text that is selected in it are kept: moving the
+    // element (reordering a list, say) takes the focus from it.
+    const doc = root.c.ownerDocument || root.c
+    const a = doc.activeElement
+    const s = a && a.selectionStart
+    const e = a && a.selectionEnd
     snapshot(finished)
     mutate(finished)
+    if (a && a !== doc.activeElement && a.isConnected) {
+      if (s != null) a.setSelectionRange(s, e)
+      a.focus({ preventScroll: true })
+    }
     // The forms whose transition this is are reset, now that their elements have what it renders.
     for (const x of resets.splice(0)) x.s && x.l & lanes ? x.f.reset() : resets.push(x)
     if (H) H.commit_()

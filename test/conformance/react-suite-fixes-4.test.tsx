@@ -87,3 +87,25 @@ describe("onChange and an input event that changes nothing (#129)", () => {
     expect(input.value).toBe("ab");
   });
 });
+
+describe("focus and selection after a commit that moves the focused element (#132)", () => {
+  it("keeps them on an input of a list that is reordered", async () => {
+    function List({ items }: { items: string[] }) {
+      return (
+        <div>
+          {items.map((x) => (
+            <input key={x} id={x} defaultValue={"value " + x} />
+          ))}
+        </div>
+      );
+    }
+    const { c, render } = await mount(<List items={["a", "b", "c"]} />);
+    const a = c.querySelector<HTMLInputElement>("#a")!;
+    a.focus();
+    a.setSelectionRange(2, 5);
+    await render(<List items={["c", "b", "a"]} />);
+    expect(c.querySelector("input")!.id).toBe("c");
+    expect(document.activeElement).toBe(a);
+    expect([a.selectionStart, a.selectionEnd]).toEqual([2, 5]);
+  });
+});
