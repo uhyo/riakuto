@@ -74,17 +74,17 @@ export const reactAll = `
  * same change that needs it. scripts/order-search.mjs makes the sum of these small.
  */
 export const budgeted = [
-  ['riakuto', 19700, "export * from './dist/index'"],
+  ['riakuto', 19850, "export * from './dist/index'"],
   // Without what only some applications use. Named exports, so that a regression in tree shaking shows up here: `names`
   // is given every export of riakuto.
-  ['riakuto, no hydrateRoot or ViewTransition', 15970, (names) => `export { ${names.filter((n) => !['hydrateRoot', 'ViewTransition', 'addTransitionType'].includes(n)).join(', ')} } from './dist/index'`],
+  ['riakuto, no hydrateRoot or ViewTransition', 16120, (names) => `export { ${names.filter((n) => !['hydrateRoot', 'ViewTransition', 'addTransitionType'].includes(n)).join(', ')} } from './dist/index'`],
   // The ceiling for this one is a third of React's react + react-dom (all) (67.61 KiB / 3 = 22.54 KiB): never raise it past that.
-  ['riakuto/compat (all)', 21890, compatAll],
+  ['riakuto/compat (all)', 22050, compatAll],
   // What an application whose libraries bring a renderer of their own (React Three Fiber) aliases instead: `react` to
   // riakuto/compat/renderers, and `its-fine`. riakuto/compat (all) above has none of it.
   [
     'riakuto/compat/renderers + its-fine (all)',
-    23800,
+    23940,
     `
   export * as react from './dist/compat/renderers'
   export * as reactDom from './dist/compat/dom'
@@ -93,13 +93,13 @@ export const budgeted = [
   export * as itsFine from './dist/compat/its-fine'
 `,
   ],
-  ['Counter', 10770, client(false)],
-  ['Counter (compat)', 11080, client(true)],
-  ['Counter (compat, external classes)', 12540, `import 'riakuto/compat/external-classes'; ${client(true)}`],
+  ['Counter', 10920, client(false)],
+  ['Counter (compat)', 11230, client(true)],
+  ['Counter (compat, external classes)', 12690, `import 'riakuto/compat/external-classes'; ${client(true)}`],
   // A looser guard against accidentally pulling the client renderer into server builds.
   [
     'Counter (compat SSR)',
-    9230,
+    9270,
     `
   import { useState } from './dist/compat/index'
   import { jsx } from './dist/compat/jsx-runtime'

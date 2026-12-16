@@ -59,6 +59,19 @@ export const componentStack = (f: FiberLike | null, host: number) => {
 // Keys
 // ---------------------------------------------------------------------------------------------
 
+/** A `key` is spread into the props of an element, which React warns about. */
+export const spreadKey = (type: any, props: any) => {
+  const keys = Object.keys(props).filter((k) => k !== 'key')
+  const name = typeof type === 'string' ? type : nameOfType(type) || 'Component'
+  const rest = keys.map((k) => k + ': ...').join(', ')
+  warn(
+    'A props object containing a "key" prop is being spread into JSX:\n' +
+      `  let props = {key: someKey${rest && ', ' + rest}};\n  <${name} {...props} />\n` +
+      'React keys must be passed directly to JSX without using spread:\n' +
+      `  let props = {${rest}};\n  <${name} key={someKey} {...props} />`,
+  )
+}
+
 /** The arrays that are the children written in one JSX element: those need no keys. */
 const statics = new WeakSet<object>()
 export const staticChildren = (children: any) => {
@@ -256,6 +269,7 @@ export const checkProps = (type: string, props: any, created?: boolean) => {
       `Received \`${className}\` for a non-boolean attribute \`className\`.\n\nIf you want to write it to the DOM, pass a string instead: className="${className}" or className={value.toString()}.` +
         (className ? '' : '\n\nIf you used to conditionally omit it with className={condition && value}, pass className={condition ? value : undefined} instead.'),
     )
+  for (const k in props) if (/[\s"'<>/=\0-\x1f\x7f]|^$/.test(k)) warn(`Invalid attribute name: \`${k}\``)
   for (const k of ['src', 'href'])
     if (props[k] === '' && !(type === 'a' && k === 'href') && !type.includes('-'))
       warn(
@@ -335,7 +349,9 @@ export const checkAttributes = (node: any, probe: any, props: any) => {
   // browser send it somewhere until the client takes over), as React says.
   const acts = typeof props.action === 'function' ? /^(?:action|enctype|method|target)$/ : typeof props.formAction === 'function' ? /^(?:name|form(?:action|enctype|method|target))$/ : NEVER
   const differs = (name: string, c: any, s: any) => {
-    if (c !== s) diff += (c == null ? '' : `+   ${name}=${JSON.stringify(c)}\n`) + (s == null ? '' : `-   ${name}=${JSON.stringify(s)}\n`)
+    // As in React, line breaks and `\0` are compared as the HTML parser leaves them.
+    const norm = (v: any) => v?.replace(/\r\n?/g, '\n').replace(/\0|\uFFFD/g, '')
+    if (norm(c) !== norm(s)) diff += (c == null ? '' : `+   ${name}=${JSON.stringify(c)}\n`) + (s == null ? '' : `-   ${name}=${JSON.stringify(s)}\n`)
   }
   for (const name of new Set<string>([...probe.getAttributeNames(), ...node.getAttributeNames()]))
     if (!NOT_COMPARED.test(name) && !(name === 'href' && node.hasAttribute('xlink:href')) && !acts.test(name))

@@ -8,7 +8,7 @@
 // Suspense boundary is `<!--$-->content<!--/$-->`, and one whose content could not be rendered is
 // `<!--$!--><template></template>fallback<!--/$-->`, which tells the client to render the content.
 import { ELEMENT, PORTAL, Fragment, Suspense, Activity, RECOVERABLE } from './element.js'
-import { BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps, toValue, urlValue } from './dom.js'
+import { BAD_NAME, BOOLEAN, NON_DIMENSIONAL, S, SVG_KEBAB, hoistable, isResource, resourceKey, resourceProps, toValue, urlValue } from './dom.js'
 import { readThenable, serverRender, serverScope, thenables, type Fiber } from './core.js'
 import { DEV_ } from './env.js'
 import { componentStack } from './dev.js'
@@ -355,15 +355,18 @@ interface Host {
   sel: string[] | null
   raw: number
   math: boolean
-  /** In a `<picture>` or a `<noscript>`, where an image is not preloaded. */
-  pic?: boolean
+  /**
+   * 1: in a `<picture>`, where an image is not preloaded. 2: in a `<noscript>`, where nothing is preloaded,
+   * hoisted or made a resource either, as in React.
+   */
+  pic: number
 }
 /**
  * Elements whose content is text only, so that a comment between two texts would be shown as text.
  * 1: escaped as usual. 2, 3: not escaped at all, only kept from closing the element.
  */
 const RAW: Record<string, number | undefined> = { title: 1, script: 2, style: 3 }
-const ROOT: Host = { svg: false, sel: null, raw: 0, math: false }
+const ROOT: Host = { svg: false, sel: null, raw: 0, math: false, pic: 0 }
 /** Inside of a `<style>`. */
 const STYLE: Host = { ...ROOT, raw: 3 }
 
@@ -377,8 +380,6 @@ const at = (id: string, z: number, i: number) => (i ? id + (z || '') + 'x' + i.t
 
 const VOID = /^(?:area|base|br|col|embed|hr|img|input|keygen|link|meta|param|source|track|wbr)$/
 const TAG = /^[a-zA-Z][\w:.-]*$/
-/** A name that cannot be written as an attribute. */
-const BAD_NAME = /[\s"'<>/=\0-\x1f\x7f]|^$/
 const SKIP = /^(?:children|key|ref|dangerouslySetInnerHTML|innerHTML|defaultValue|defaultChecked|suppress\w+Warning)$/
 /** Attributes for which `true` and `false` are written out. `aria-*` and `data-*` are too. */
 const STRINGY = /^(?:contentEditable|draggable|spellCheck|value|autoReverse|externalResourcesRequired|focusable|preserveAlpha)$/
@@ -580,8 +581,8 @@ function host(o: Out, type: string, props: any, parent: Fiber | null, h: Host, i
     const inSvg = svg && type !== 'foreignObject'
     const raw = RAW[type] || 0
     const math = h.math || type === 'math'
-    const pic = !!h.pic || type === 'picture' || type === 'noscript'
-    list(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw && math === h.math && pic === !!h.pic ? h : { svg: inSvg, sel, raw, math, pic }, id, z)
+    const pic = type === 'noscript' ? 2 : h.pic || +(type === 'picture')
+    list(o, kids, parent, inSvg === h.svg && sel === h.sel && raw === h.raw && math === h.math && pic === h.pic ? h : { svg: inSvg, sel, raw, math, pic }, id, z)
   }
   // An HTML parser drops a newline at the very start of these elements.
   if (/^(?:pre|listing|textarea)$/.test(type)) {
@@ -816,7 +817,7 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
       const up = trail
       if (DEV && process.env.NODE_ENV !== 'production') trail = { tag_: +(typeof type === 'string'), type_: type, parent_: up }
       if (typeof type === 'string') {
-        const c = !h.svg && !h.math && head
+        const c = !h.svg && !h.math && h.pic < 2 && head
         if (c && isResource(type, props)) collect(type, props)
         else if (c && hoistable(type, props)) {
           if (!fallbacks) host(props.charSet != null || props.name === 'viewport' ? c.f : c.e, type, props, parent, h, id, z)

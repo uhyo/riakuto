@@ -69,6 +69,8 @@ export const NON_DIMENSIONAL =
   /^(moz|ms|webkit)?(animationIterationCount|aspectRatio|borderImage(Outset|Slice|Width)|box(Flex(Group)?|OrdinalGroup)|column(Count|s)|flex(Grow|Positive|Shrink|Negative|Order)?|grid(Area|(Row|Column)(End|Span|Start)?)|fontWeight|line(Clamp|Height)|(fill|flood|stop|stroke)?opacity|order|orphans|scale|tabSize|widows|zIndex|zoom|stroke(Dash(array|offset)|Miterlimit|Width))$/i
 export const SVG_KEBAB =
   /^(accent|alignment|arabic|baseline|cap|clip(?!PathU)|color|dominant|fill|flood|font|glyph(?!R)|horiz|image|letter|lighting|marker(?!H|W|U)|overline|paint|pointer|shape|stop|strikethrough|stroke|text(?!L)|transform|underline|unicode|units|v|vector|vert|word|writing|x(?!C))[A-Z]/
+/** A name that cannot be an attribute: the server leaves it out, and so does the client (`setAttribute` would throw). */
+export const BAD_NAME = /[\s"'<>/=\0-\x1f\x7f]|^$/
 const AS_ATTRIBUTE = /^(width|height|href|list|form|tabIndex|download|rowSpan|colSpan|role|popover|nonce|translate)$/
 /** Present or absent, depending on whether the value is truthy (also on the server). */
 export const BOOLEAN =
@@ -534,6 +536,6 @@ function setProp(node: any, key: string, value: any, old: any) {
     // Any other boolean is written only for an attribute that is one, as React knows them, or on a custom element.
     if (value == null || typeof value === 'function' || (value === !!value && !dashed && !(value && (custom || /^(capture|download)$/.test(key) || BOOLEAN.test(key)))))
       node.removeAttribute(key)
-    else node.setAttribute(key, value === true && !dashed ? '' : value)
+    else BAD_NAME.test(key) || node.setAttribute(key, value === true && !dashed ? '' : value)
   }
 }
