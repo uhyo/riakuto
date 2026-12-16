@@ -264,3 +264,19 @@ describe("an error boundary at the top that catches while the root is hydrated (
     c.remove();
   });
 });
+
+describe("a tree deeper than the stack, on the server (#139)", () => {
+  it("is streamed whole", async () => {
+    function Deep({ n }: { n: number }): ReactNode {
+      return n === 0 ? <b>bottom</b> : <Deep n={n - 1} />;
+    }
+    // Deep enough to overflow the stack when rendered in one go, as in React's own test.
+    const stream = await renderToReadableStream(
+      <div>
+        <Deep n={20000} />
+      </div>,
+    );
+    const html = await readStream(stream);
+    expect(html).toContain("<b>bottom</b>");
+  });
+});

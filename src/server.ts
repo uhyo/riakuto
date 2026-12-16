@@ -627,6 +627,9 @@ function hole(o: Out, x: Out | Boundary) {
   o.t = false
 }
 
+/** How many elements deep `node` is, in the task that it renders. */
+let depth = 0
+
 /** The thenables of the component that a task renders again, which it starts with. */
 let tried: any[] | undefined
 
@@ -842,6 +845,10 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
     if (c !== '') text(o, '' + c, h.raw)
   } else if (t === 'object' && c) {
     if (c.$$typeof === ELEMENT) {
+      // As in React, a tree that is deeper than the stack has room for is rendered in parts, each by
+      // a task of its own, with a stack of its own.
+      if (depth > 199 && defer(o, c, parent, h, id, z, Promise.resolve())) return
+      const d = depth++
       const el = c
       const { type, props } = c
       const up = trail
@@ -890,6 +897,7 @@ function node(o: Out, c: any, parent: Fiber | null, h: Host, id: string, z: numb
         }
       }
       trail = up
+      depth = d
     } else if (c.$$typeof === PORTAL) throw Error('Portals cannot be rendered on the server')
     else if (typeof c.then === 'function' || c._init) {
       let v
@@ -1178,6 +1186,7 @@ function start(children: ReactNode, options: RenderToReadableStreamOptions, pre 
     trail = task.t
     tried = task.u
     fb = task.k
+    depth = 0
     try {
       serverScope(() => {
         const f = () => task.f(task.o, task.c, task.parent, task.h, task.id, task.z)
