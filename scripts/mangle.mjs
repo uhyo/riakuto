@@ -39,7 +39,7 @@ export const groups = [
     fields: {
       on_: 'o', reset_: 'r', root_: 'c', miss_: 'm', hydrating_: 'h', fail_: 'f', single_: 'l', drop_: 'd',
       save_: 's', restore_: 'e', caught_: 'u', off_: 'x', back_: 'b', element_: 'n', close_: 'k', text_: 't',
-      boundary_: 'y', end_: 'a', range_: 'g', listen_: 'i', commit_: 'j', id_: 'p', form_: 'v',
+      boundary_: 'y', end_: 'a', range_: 'g', listen_: 'i', commit_: 'j', id_: 'p', form_: 'v', first_: 'w',
     },
     rest: [],
   },

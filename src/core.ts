@@ -391,11 +391,13 @@ function handleThrow(e: any) {
   rendering = null
   const thenable = e && typeof e.then === 'function'
   let b = wip
-  if (H && (e === H || (H.on_ && !thenable))) {
+  if (H && (e === H || ((H.on_ || H.first_) && !thenable))) {
     // The markup is not what the client renders (`miss_` threw), or what is hydrated failed. As
     // in React, the client renders the boundary whose content is being hydrated again, or else the
     // whole root, whose container is cleared in the commit. An error boundary does not catch what
-    // is thrown while hydrating: it may catch it then.
+    // is thrown while hydrating: it may catch it then. What the root's first render throws where
+    // the client renders (a boundary of the server that failed) has it render the whole root, as
+    // React does when it renders it again after an error.
     for (; b && !H.hydrating_(b); b = b.parent_) if (b.tag_ === T.Off) subLanes = b.pl_
     H.fail_(b, e)
     if (b) {
@@ -981,6 +983,8 @@ const completeUnit = (f: Fiber) => {
 export interface Hydration {
   /** Hydrating: the fibers that are rendered now take their nodes from the markup. */
   readonly on_: boolean
+  /** The first render of the root, which hydrates it, has not been committed. */
+  readonly first_: boolean
   /** A render starts. */
   reset_(): void
   /** The root is rendered: its first render hydrates what is in `container`. */

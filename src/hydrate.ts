@@ -180,6 +180,9 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
     get on_() {
       return on
     },
+    get first_() {
+      return first
+    },
     reset_() {
       on = false
       resume = away = null
@@ -193,6 +196,12 @@ function hydration(prefix: string, tell: HydrateRootOptions['onRecoverableError'
       return m && m[4]
     },
     fail_(f, e) {
+      // What the first render throws where it does not hydrate: as in React, the root is rendered
+      // again, and what that render found is forgotten.
+      if (!on && !f) {
+        errors = []
+        gaveUp.clear()
+      }
       errors.push(
         e === self
           ? Error(last)

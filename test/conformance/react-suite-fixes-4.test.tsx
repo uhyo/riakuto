@@ -1,6 +1,6 @@
 // Differences that React's own tests found (the larger ones of issues #120 to #141), checked against React and
 // riakuto/compat alike.
-import { Suspense, startTransition, use, useState, useTransition, type ReactNode } from "react";
+import { Component, Suspense, startTransition, use, useState, useTransition, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { hydrateRoot } from "react-dom/client";
 import { renderToReadableStream, renderToString } from "react-dom/server";
@@ -219,6 +219,47 @@ describe("new props for a boundary that is not hydrated yet (#135)", () => {
     expect(c.textContent).toBe("wait");
     await act(() => gate.resolve("data"));
     expect(c.querySelector("b")!.className).toBe("n2");
+    expect(errors).toEqual([]);
+    c.remove();
+  });
+});
+
+describe("an error boundary at the top that catches while the root is hydrated (#136)", () => {
+  it("leaves nothing of the server's markup", async () => {
+    class Catch extends Component<{ children: ReactNode }, { error: Error | null }> {
+      state = { error: null as Error | null };
+      static getDerivedStateFromError(error: Error) {
+        return { error };
+      }
+      render() {
+        return this.state.error ? <p>{this.state.error.message}</p> : this.props.children;
+      }
+    }
+    let client = false;
+    const Child = () => {
+      if (client) throw new Error("Oops");
+      return <>Yay</>;
+    };
+    const app = (
+      <Catch>
+        <header />
+        <Suspense fallback="Loading">
+          <main>
+            <Child />
+          </main>
+        </Suspense>
+        <footer />
+      </Catch>
+    );
+    const c = document.createElement("div");
+    c.innerHTML = renderToString(app);
+    document.body.append(c);
+    client = true;
+    const errors: unknown[] = [];
+    await act(() => {
+      hydrateRoot(c, app, { onRecoverableError: (e) => errors.push(e) });
+    });
+    expect(c.innerHTML).toBe("<p>Oops</p>");
     expect(errors).toEqual([]);
     c.remove();
   });
