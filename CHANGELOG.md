@@ -3,6 +3,18 @@
 Notable changes to riakuto, newest first. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a
 minor version may change the API.
 
+## Unreleased
+
+### Fixed
+
+- An update that no event made (a timer, a network response) waits for the transition that is being rendered, as in
+  React, instead of making it start again from the top. A transition is rendered again only for an update of an event.
+
+### Changed
+
+- When one of many siblings is updated (a row of a long list), the siblings that have nothing to do are passed over
+  instead of being worked on one by one: updating one row of 10,000 takes about half the time it did.
+
 ## 0.5.0 - 2026-12-18
 
 ### Fixed

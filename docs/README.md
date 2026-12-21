@@ -7,8 +7,8 @@ concurrent rendering, from a package that a bundler cuts down to what the applic
 
 | min+gzip | React 19.3 | riakuto |
 | --- | --- | --- |
-| Everything included (every export of `react`, `react-dom` and `react-dom/client`) | 67.6 KiB | **21.9 KiB** |
-| With tree shaking: minimal application (counter: only `createRoot`, `useState` and the JSX runtime) | 67.6 KiB | **11.2 KiB** |
+| Everything included (every export of `react`, `react-dom` and `react-dom/client`) | 67.6 KiB | **22.0 KiB** |
+| With tree shaking: minimal application (counter: only `createRoot`, `useState` and the JSX runtime) | 67.6 KiB | **11.3 KiB** |
 
 <!-- /size-chart -->
 
