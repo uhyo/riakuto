@@ -101,6 +101,30 @@ test('transition rendering is time-sliced and can be interrupted by urgent updat
   expect([...c.querySelectorAll('i')].every((i) => i.textContent === '1')).toBe(true)
 })
 
+test('a transition that something urgent interrupted is not rendered again where nothing changed', async () => {
+  let setN: any, setText: any
+  let rows = 0
+  const Slow = memo(({ n }: { n: number }) => { rows++; busy(1); return <i>{n}</i> })
+  function App() {
+    const [n, sn] = useState(0); setN = sn
+    const [text, st] = useState('a'); setText = st
+    return <div><p>{text}</p>{Array.from({ length: 60 }, (_, i) => <Slow key={i} n={n} />)}</div>
+  }
+  const { c } = await mount(<App />)
+  rows = 0
+  startTransition(() => setN(1))
+  await tick()
+  await tick()
+  const before = rows
+  expect(before).toBeGreaterThan(0)
+  expect(before).toBeLessThan(60)
+  flushSync(() => setText('b'))
+  await act()
+  // Each row is rendered for the transition once: those that the interrupted render had rendered are taken from it.
+  expect(rows).toBe(60)
+  expect(c.textContent).toBe('b' + '1'.repeat(60))
+})
+
 test('updates are rebased: urgent update on top of a pending transition', async () => {
   let set: any
   function App() {

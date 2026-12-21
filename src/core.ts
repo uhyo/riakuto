@@ -134,6 +134,15 @@ let fatal: any[] | null = null
  * asked for, and what it throws is found.
  */
 let pend = new Map<Fiber, Fiber[]>()
+/**
+ * What each component gave in a render that was not urgent (keyed by its committed fiber): its props,
+ * `subLanes`, hooks, effects, contexts and their values, children, `changed` and effect flags. When
+ * something urgent interrupts that render, the next render of the same lanes takes these instead of
+ * calling the components again, for those whose props and contexts are the same and that no update
+ * has reached since. Emptied when other lanes than those are rendered without being urgent.
+ */
+let kept = new Map<Fiber, any[]>()
+let keptLanes = 0
 let working = false
 /** Updates dispatched while a render is in progress; they join the queues once it finishes. */
 let interleaved: any[] = []
@@ -217,6 +226,8 @@ function scheduleUpdate(f: Fiber, lane: number, queue?: Queue, update?: Update) 
       )
     }
   }
+  kept.delete(f)
+  if (f.alt_) kept.delete(f.alt_)
   if (wipRoot) interleaved.push(f, lane, queue, update)
   else {
     if (queue) queue.p.push(update!)
@@ -308,6 +319,10 @@ function renderRoot(root: Root, lanes: number, sync: boolean): boolean {
     rootLanes = subLanes = lanes
     delayed = pinged = false
     pend.clear()
+    if (!(lanes & L.Urgent) && keptLanes !== lanes) {
+      kept.clear()
+      keptLanes = lanes
+    }
     if ((H = root.h)) H.reset_()
     flushInterleaved()
     wip = clone(root.cur_, null)
@@ -344,7 +359,10 @@ function renderRoot(root: Root, lanes: number, sync: boolean): boolean {
       root.suspended_ |= lanes
       root.pinged_ &= ~lanes
     }
-  } else commitRoot(root, root.cur_.alt_!, lanes)
+  } else {
+    if (lanes === keptLanes) kept.clear()
+    commitRoot(root, root.cur_.alt_!, lanes)
+  }
   return true
 }
 
@@ -835,7 +853,18 @@ function begin(f: Fiber): Fiber | null {
       // A class of compat calls what StrictMode calls twice itself, in the order of React.
       if (DEV && process.env.NODE_ENV !== 'production' && !S.w) noClassSupport(fn)
       const w = S.w ? S.w(fn) : fn
-      kids = renderWithHooks(f, w, props, w !== fn)
+      // What a render that was not urgent gave, before something urgent interrupted it: kept while
+      // nothing that it read has changed (see `kept`).
+      const k = cur && w === fn && !(rootLanes & L.Urgent) && (kept.get(cur) || kept.get(f))
+      if (k && k[1] === subLanes && (k[0] === props || (type.$$typeof === MEMO && type._e(k[0], props))) && (!k[4] || k[4].every((c: any, i: number) => is(lookup(f, c), k[5][i])))) {
+        ;[, , f.state_, f.fx_, f.deps_, f.cv_, kids, changed] = k
+        f.flags_ |= k[8]
+      } else {
+        kids = renderWithHooks(f, w, props, w !== fn)
+        // What an urgent render renders again is not kept: the effects that it runs make those of the
+        // interrupted render out of date.
+        if (cur) rootLanes & L.Urgent ? (kept.delete(cur), kept.delete(f)) : kept.set(cur, [props, subLanes, f.state_, f.fx_, f.deps_, f.cv_, kids, changed, f.flags_ & (F.Layout | F.Passive)])
+      }
       if (cur && cur.props_ === props && !changed) {
         // Nothing this component depends on changed: keep its children as they are, and its
         // effects (as in React, none of them runs).

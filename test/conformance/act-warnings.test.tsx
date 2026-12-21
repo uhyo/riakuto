@@ -151,7 +151,8 @@ it('throws what nothing catches to the caller of act, even with onUncaughtError'
   expect(said()).toEqual([])
 })
 
-// Where there is no setImmediate (a browser), a timer and React's MessageChannel come in no set order.
+// Where there is no setImmediate (a browser), a timer and React's MessageChannel come in no set order. The timer waits
+// a few milliseconds: one of 0 can come before act is done on a busy machine (CI), with React as with riakuto.
 it.skipIf(typeof setImmediate !== 'function')('does not wait, when awaited, for a timer that its callback set', async () => {
   let set!: (n: number) => void
   function Counter() {
@@ -163,7 +164,7 @@ it.skipIf(typeof setImmediate !== 'function')('does not wait, when awaited, for 
   const root = createRoot(c)
   await act(() => root.render(<Counter />))
   await act(() => {
-    setTimeout(() => set(1))
+    setTimeout(() => set(1), 5)
   })
   expect(c.textContent).toBe('0')
   expect(said()).toEqual([])
