@@ -3,24 +3,12 @@
 Notable changes to riakuto, newest first. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a
 minor version may change the API.
 
-## Unreleased
+## 0.5.0 - 2026-12-21
 
 ### Fixed
 
 - An update that no event made (a timer, a network response) waits for the transition that is being rendered, as in
   React, instead of making it start again from the top. A transition is rendered again only for an update of an event.
-
-### Changed
-
-- A transition that an update of an event interrupts while it is being rendered is rendered again, as before, but the
-  components that nothing has changed for since (the same props and contexts, and no update) are not called again:
-  what they gave in the interrupted render is taken. The same holds when a transition that suspended is rendered again.
-- When one of many siblings is updated (a row of a long list), the siblings that have nothing to do are passed over
-  instead of being worked on one by one: updating one row of 10,000 takes about half the time it did.
-
-## 0.5.0 - 2026-12-18
-
-### Fixed
 
 Differences from React that React's own tests found:
 
@@ -72,8 +60,16 @@ Differences from React that React's own tests found:
   with `precedence` or a different link or script, so unmounting it removes the right one
   ([#141](https://github.com/uhyo/riakuto/issues/141)).
 
-Everything in `riakuto/compat` is about 570 bytes (gzip) more (21.9 KiB), and a minimal application about 400 more
-(11.2 KiB).
+### Changed
+
+- A transition that an update of an event interrupts while it is being rendered is rendered again, as before, but the
+  components that nothing has changed for since (the same props and contexts, and no update) are not called again:
+  what they gave in the interrupted render is taken. The same holds when a transition that suspended is rendered again.
+- When one of many siblings is updated (a row of a long list), the siblings that have nothing to do are passed over
+  instead of being worked on one by one: updating one row of 10,000 takes about half the time it did.
+
+Everything in `riakuto/compat` is about 780 bytes (gzip) more (22.1 KiB), and a minimal application about 610 more
+(11.4 KiB).
 
 ## 0.4.0 - 2026-12-15
 
