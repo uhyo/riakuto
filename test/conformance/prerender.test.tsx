@@ -289,7 +289,8 @@ describe('resume', () => {
         </Suspense>
       </main>
     )
-    title = later('Title')
+    // Ready before the abort whatever the timing: a timer of a few milliseconds could come after it on a busy machine.
+    title = Promise.resolve('Title')
     const { html, postponed } = await aborted(<Page />)
     expect(html).toContain('Title')
     title = later('Title')
