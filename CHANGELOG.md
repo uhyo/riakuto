@@ -12,6 +12,9 @@ minor version may change the API.
 
 ### Changed
 
+- A transition that an update of an event interrupts while it is being rendered is rendered again, as before, but the
+  components that nothing has changed for since (the same props and contexts, and no update) are not called again:
+  what they gave in the interrupted render is taken. The same holds when a transition that suspended is rendered again.
 - When one of many siblings is updated (a row of a long list), the siblings that have nothing to do are passed over
   instead of being worked on one by one: updating one row of 10,000 takes about half the time it did.
 
