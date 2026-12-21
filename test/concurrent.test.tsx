@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import {
-  act, lazy, memo, startTransition, Suspense, use, useDeferredValue, useEffect, useLayoutEffect, useState, useTransition,
+  act, flushSync, lazy, memo, startTransition, Suspense, use, useDeferredValue, useEffect, useLayoutEffect, useState, useTransition,
 } from 'riakuto'
 import { click, deferred, mount, tick } from './util'
 
@@ -92,9 +92,8 @@ test('transition rendering is time-sliced and can be interrupted by urgent updat
   await tick()
   // Still rendering in the background: nothing committed yet.
   expect(c.querySelector('i')!.textContent).toBe('0')
-  setText('b')
-  await tick()
-  await tick()
+  // What an event does (here, flushSync) is rendered first.
+  flushSync(() => setText('b'))
   expect(c.querySelector('p')!.textContent).toBe('b')
   expect(c.querySelector('i')!.textContent).toBe('0')
   await act()

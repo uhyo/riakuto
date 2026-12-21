@@ -275,7 +275,9 @@ const nextLanes = (root: Root): number => {
   const u = root.pending_ & (~root.suspended_ | root.pinged_)
   // Transitions render one lane at a time, so one that is waiting for data never holds back another.
   const t = u & L.Transitions
-  return u & L.Sync || u & L.Default || (t & -t) || u & L.Retry || u
+  const n = u & L.Sync || u & L.Default || (t & -t) || u & L.Retry || u
+  // As in React, an update that no event made waits for the transition that is being rendered.
+  return n === L.Default && wip && wipRoot === root && rootLanes & u & L.Transitions ? rootLanes : n
 }
 
 function flush(sync: boolean) {
@@ -950,6 +952,17 @@ function complete(f: Fiber) {
   f.cl_ = f.type_ ? cl & ~f.state_ : cl
 }
 
+/**
+ * Passes over the fibers from `f` on that are as they were and have nothing to do (as `begin` would
+ * find), with what `complete` would give them, so that an update in one of many siblings does not go
+ * through all of them. Returns the first that is to be worked on.
+ */
+const skip = (f: Fiber | null): Fiber | null => {
+  for (; f && f.alt_ && f.alt_.props_ === f.props_ && !((f.lanes_ | f.cl_) & subLanes) && !(f.flags_ & F.Capture) && f.tag_ !== T.Off && !(H && H.on_); f = f.sibling_)
+    f.sub_ = f.alt_.sub_ & F.VT
+  return f
+}
+
 const completeUnit = (f: Fiber) => {
   for (;;) {
     if (pend.delete(f)) {
@@ -960,10 +973,7 @@ const completeUnit = (f: Fiber) => {
     }
     wip = f
     complete(f)
-    if (f.sibling_) {
-      wip = f.sibling_
-      return
-    }
+    if ((wip = skip(f.sibling_))) return
     if (!(f = f.parent_!)) {
       wip = null
       return
