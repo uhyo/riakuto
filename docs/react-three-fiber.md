@@ -33,7 +33,7 @@ An application that uses React Three Fiber pays more than for riakuto alone, in 
   has react-dom for its DOM and the same reconciler for the scene.)
 
 Most of such a page is three.js and React Three Fiber. A page with one `<Canvas>` and a box that changes color when
-it is clicked is 312.3 KiB (min+gzip) on React and 266.1 KiB on riakuto, with React Three Fiber 9.8.2 and three.js
+it is clicked is 312.3 KiB (min+gzip) on React and 266.8 KiB on riakuto, with React Three Fiber 9.8.2 and three.js
 0.187.0 (measured with esbuild, as the other sizes are; CI does not check these two).
 
 ## Differences from React

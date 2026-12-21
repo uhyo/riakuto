@@ -1,8 +1,8 @@
 # The core API: `riakuto`
 
 `riakuto/compat` is riakuto with what code written for React expects of it. An application written for riakuto can
-import `riakuto` itself, which is a little smaller (a minimal application, a counter, is 10.9 KiB, and everything
-19.8 KiB) and leaves out what is there only for React's sake:
+import `riakuto` itself, which is a little smaller (a minimal application, a counter, is 11.1 KiB, and everything
+20.0 KiB) and leaves out what is there only for React's sake:
 
 ```tsx
 import { createRoot, Suspense, useDeferredValue, useState } from 'riakuto'
